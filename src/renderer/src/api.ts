@@ -1,0 +1,56 @@
+import type {
+  AddHostInput,
+  FsUploadBytesInput,
+  HostKeyAnswerPayload,
+  HostSummary,
+  IpcResult,
+  SessionOpenInput,
+} from '../../shared/ipc'
+
+export class ApiError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+async function unwrap<T>(pending: Promise<IpcResult<T>>): Promise<T> {
+  const result = await pending
+  if (!result.ok) throw new ApiError(result.code, result.message)
+  return result.value
+}
+
+export const api = {
+  appInfo: () => unwrap(window.cmdpower.getAppInfo()),
+  listHosts: () => unwrap(window.cmdpower.listHosts()),
+  addHost: (input: AddHostInput): Promise<HostSummary> => unwrap(window.cmdpower.addHost(input)),
+  removeHost: (hostId: string) => unwrap(window.cmdpower.removeHost(hostId)),
+  setHostAlias: (hostId: string, name: string) => unwrap(window.cmdpower.setHostAlias({ hostId, name })),
+  listDir: (sessionId: string, path: string) => unwrap(window.cmdpower.listDir(sessionId, path)),
+  mkdir: (sessionId: string, path: string) => unwrap(window.cmdpower.mkdir(sessionId, path)),
+  rename: (sessionId: string, from: string, to: string) => unwrap(window.cmdpower.rename(sessionId, from, to)),
+  remove: (sessionId: string, path: string, kind: 'dir' | 'file') =>
+    unwrap(window.cmdpower.remove(sessionId, path, kind)),
+  openSession: (input: SessionOpenInput) => unwrap(window.cmdpower.openSession(input)),
+  closeSession: (sessionId: string) => unwrap(window.cmdpower.closeSession(sessionId)),
+  answerHostKey: (payload: HostKeyAnswerPayload) => unwrap(window.cmdpower.answerHostKey(payload)),
+  onHostKeyPrompt: (handler: Parameters<typeof window.cmdpower.onHostKeyPrompt>[0]) =>
+    window.cmdpower.onHostKeyPrompt(handler),
+  onSessionCwd: (handler: Parameters<typeof window.cmdpower.onSessionCwd>[0]) =>
+    window.cmdpower.onSessionCwd(handler),
+}
+
+export const transferApi = {
+  pickUploadFiles: () => unwrap(window.cmdpower.pickUploadFiles()),
+  pickDownloadDir: () => unwrap(window.cmdpower.pickDownloadDir()),
+  checkConflicts: (sessionId: string, remoteDir: string, names: string[]) =>
+    unwrap(window.cmdpower.checkConflicts(sessionId, remoteDir, names)),
+  upload: (sessionId: string, remoteDir: string, localPaths: string[], conflict: 'overwrite' | 'skip' | 'rename') =>
+    unwrap(window.cmdpower.upload(sessionId, remoteDir, localPaths, conflict)),
+  uploadBytes: (input: FsUploadBytesInput) => unwrap(window.cmdpower.uploadBytes(input)),
+  cancelTransfer: (transferId: string) => unwrap(window.cmdpower.cancelTransfer(transferId)),
+  download: (sessionId: string, remotePath: string, localDir: string) =>
+    unwrap(window.cmdpower.download(sessionId, remotePath, localDir)),
+  onProgress: (handler: Parameters<typeof window.cmdpower.onTransferProgress>[0]) =>
+    window.cmdpower.onTransferProgress(handler),
+}

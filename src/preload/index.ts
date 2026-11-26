@@ -1,0 +1,104 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import {
+  IPC,
+  TERMINAL_PORT_CHANNEL,
+  type AddHostInput,
+  type ConflictChoice,
+  type FsCheckConflictsResult,
+  type FsPickDownloadDirResult,
+  type FsPickUploadResult,
+  type FsUploadBytesInput,
+  type HostKeyAnswerPayload,
+  type HostKeyPromptPayload,
+  type HostSummary,
+  type IpcResult,
+  type RemoteEntryDto,
+  type RemoveHostResult,
+  type SessionCwdEvent,
+  type SessionOpenInput,
+  type SessionOpenResult,
+  type SetHostAliasInput,
+  type TerminalPortHandoff,
+  type TransferProgress,
+} from '../shared/ipc'
+
+export type AppInfo = {
+  version: string
+  platform: string
+  electron: string
+}
+
+/**
+ * MessagePort 过不了 contextBridge，按 Electron 官方做法转交给页面主世界：
+ * ipcRenderer 收到端口 → window.postMessage 带上 transfer。
+ * 渲染进程在 window 上监听并用 event.source === window 校验来源。
+ */
+ipcRenderer.on(TERMINAL_PORT_CHANNEL, (event: IpcRendererEvent, payload: TerminalPortHandoff) => {
+  window.postMessage({ type: TERMINAL_PORT_CHANNEL, sessionId: payload.sessionId }, '*', event.ports)
+})
+
+const api = {
+  getAppInfo: (): Promise<IpcResult<AppInfo>> => ipcRenderer.invoke(IPC.appInfo),
+  listHosts: (): Promise<IpcResult<HostSummary[]>> => ipcRenderer.invoke(IPC.hostsList),
+  addHost: (input: AddHostInput): Promise<IpcResult<HostSummary>> => ipcRenderer.invoke(IPC.hostsAdd, input),
+  removeHost: (hostId: string): Promise<IpcResult<RemoveHostResult>> =>
+    ipcRenderer.invoke(IPC.hostsRemove, hostId),
+  setHostAlias: (input: SetHostAliasInput): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.hostsSetAlias, input),
+  openSession: (input: SessionOpenInput): Promise<IpcResult<SessionOpenResult>> =>
+    ipcRenderer.invoke(IPC.sessionOpen, input),
+  closeSession: (sessionId: string): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.sessionClose, sessionId),
+  answerHostKey: (payload: HostKeyAnswerPayload): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.hostKeyAnswer, payload),
+  listDir: (sessionId: string, path: string): Promise<IpcResult<RemoteEntryDto[]>> =>
+    ipcRenderer.invoke(IPC.fsListDir, { sessionId, path }),
+  mkdir: (sessionId: string, path: string): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.fsMkdir, { sessionId, path }),
+  rename: (sessionId: string, from: string, to: string): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.fsRename, { sessionId, from, to }),
+  remove: (sessionId: string, path: string, kind: 'dir' | 'file'): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.fsRemove, { sessionId, path, kind }),
+  pickUploadFiles: (): Promise<IpcResult<FsPickUploadResult>> => ipcRenderer.invoke(IPC.fsPickUpload),
+  pickDownloadDir: (): Promise<IpcResult<FsPickDownloadDirResult>> => ipcRenderer.invoke(IPC.fsPickDownloadDir),
+  checkConflicts: (
+    sessionId: string,
+    remoteDir: string,
+    names: string[],
+  ): Promise<IpcResult<FsCheckConflictsResult>> =>
+    ipcRenderer.invoke(IPC.fsCheckConflicts, { sessionId, remoteDir, names }),
+  upload: (
+    sessionId: string,
+    remoteDir: string,
+    localPaths: string[],
+    conflict: ConflictChoice,
+  ): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.fsUpload, { sessionId, remoteDir, localPaths, conflict }),
+  uploadBytes: (input: FsUploadBytesInput): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.fsUploadBytes, input),
+  cancelTransfer: (transferId: string): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.fsCancel, transferId),
+  download: (sessionId: string, remotePath: string, localDir: string): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.fsDownload, { sessionId, remotePath, localDir }),
+  onTransferProgress: (handler: (progress: TransferProgress) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: TransferProgress): void => handler(progress)
+    ipcRenderer.on(IPC.fsProgress, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.fsProgress, listener)
+    }
+  },
+  onHostKeyPrompt: (handler: (payload: HostKeyPromptPayload) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, payload: HostKeyPromptPayload): void => handler(payload)
+    ipcRenderer.on(IPC.hostKeyPrompt, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.hostKeyPrompt, listener)
+    }
+  },
+  onSessionCwd: (handler: (event: SessionCwdEvent) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, event: SessionCwdEvent): void => handler(event)
+    ipcRenderer.on(IPC.sessionCwd, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.sessionCwd, listener)
+    }
+  },
+}
+
+export type CmdpowerApi = typeof api
+
+contextBridge.exposeInMainWorld('cmdpower', api)

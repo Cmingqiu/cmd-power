@@ -1,0 +1,184 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron, expect, test } from '@playwright/test'
+import { startTestSshServer, type TestServer } from '../fixtures/ssh-server'
+import { VirtualFs } from '../fixtures/virtual-fs'
+
+let server: TestServer
+let userData: string
+let uploadSource: string
+let downloadDir: string
+
+test.beforeAll(async () => {
+  userData = await mkdtemp(join(tmpdir(), 'cmdpower-e2e-'))
+  uploadSource = join(userData, 'incoming.txt')
+  await writeFile(uploadSource, 'uploaded-by-e2e', 'utf8')
+  downloadDir = join(userData, 'downloads')
+  await mkdir(downloadDir, { recursive: true })
+
+  server = await startTestSshServer({
+    sftp: new VirtualFs({
+      '/etc': 'dir',
+      '/etc/motd': 'hello cmdpower\n',
+      '/var': 'dir',
+      '/var/log': 'dir',
+      '/var/log/syslog': 'line\n',
+    }),
+  })
+
+  // 隔离的 HOME：让应用只看到这台测试机写下的 ~/.ssh/config。
+  await mkdir(join(userData, '.ssh'), { recursive: true })
+  await writeFile(
+    join(userData, '.ssh', 'config'),
+    ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
+    'utf8',
+  )
+})
+
+test.afterAll(async () => {
+  await server.close()
+  await rm(userData, { recursive: true, force: true })
+})
+
+test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () => {
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      CMDPOWER_USER_DATA: userData,
+      CMDPOWER_NO_WEBGL: '1',
+      USERPROFILE: userData,
+      HOME: userData,
+      // 绕开原生文件对话框：主进程在测试模式下直接使用这两个路径。
+      CMDPOWER_TEST_UPLOAD_PATH: uploadSource,
+      CMDPOWER_TEST_DOWNLOAD_DIR: downloadDir,
+    },
+  })
+
+  const page = await app.firstWindow()
+
+  // —— 路径一：来自 ~/.ssh/config 的导入主机（只读、无凭据、连接时补密码）——
+  await page.getByRole('button', { name: '主机' }).click()
+  const dialog = page.getByRole('dialog', { name: '主机管理' })
+  const importedHost = dialog.getByRole('button', { name: /imported-box/ })
+  await expect(importedHost).toBeVisible({ timeout: 10_000 })
+  await expect(importedHost).toContainText('来自 ~/.ssh/config')
+  await expect(dialog.getByRole('button', { name: '重命名' })).toBeVisible()
+
+  await importedHost.click()
+  const passwordDialog = page.getByRole('dialog', { name: '输入密码' })
+  await expect(passwordDialog).toBeVisible({ timeout: 10_000 })
+  await passwordDialog.getByLabel('密码').fill('test-password')
+  await passwordDialog.getByRole('button', { name: '连接' }).click()
+
+  const hostKeyDialog = page.getByRole('dialog', { name: '确认服务器指纹' })
+  await expect(hostKeyDialog).toBeVisible({ timeout: 15_000 })
+  await expect(hostKeyDialog).toContainText('SHA256:')
+  await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
+  await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('.xterm-rows')).toContainText('$', { timeout: 15_000 })
+
+  // 数据面：渲染进程经 MessagePort 发输入 → 远端回显 → 屏上可见。
+  const sent = await page.evaluate(() => {
+    const port = (window as unknown as { __termPort?: MessagePort }).__termPort
+    if (!port) return 'no-port'
+    port.postMessage({ t: 'input', data: new TextEncoder().encode('probe-1').buffer })
+    return 'sent'
+  })
+  expect(sent).toBe('sent')
+  await expect(page.locator('.xterm-rows')).toContainText('probe-1', { timeout: 10_000 })
+
+  // —— 右栏文件面板：懒加载目录树 ——
+  const filePanel = page.getByRole('complementary', { name: '远程文件' })
+  await expect(filePanel.getByRole('button', { name: /etc\// })).toBeVisible({ timeout: 15_000 })
+  await expect(filePanel.getByRole('button', { name: /var\// })).toBeVisible()
+
+  // —— 跟随远端 cwd（OSC 7）：先跟随，再手动浏览触发暂停，最后恢复 ——
+  await page.evaluate(() => {
+    const port = (window as unknown as { __termPort?: MessagePort }).__termPort
+    port?.postMessage({ t: 'input', data: new TextEncoder().encode('pwd-report:/var/log').buffer })
+  })
+  await expect(filePanel.getByText('跟随 /var/log')).toBeVisible({ timeout: 10_000 })
+
+  // 未展开前不应出现子项，展开后才加载；点击目录同时视为手动接管 → 暂停跟随。
+  await expect(filePanel.getByText('motd')).toHaveCount(0)
+  await filePanel.getByRole('button', { name: /etc\// }).click()
+  await expect(filePanel.getByText('motd')).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByText('已暂停跟随')).toBeVisible()
+
+  await filePanel.getByRole('button', { name: '恢复跟随' }).click()
+  await expect(filePanel.getByText('跟随 /var/log')).toBeVisible()
+
+  // —— 文件操作：新建目录 → 重命名 → 删除 ——
+  await filePanel.getByRole('button', { name: '新建目录' }).click()
+  const mkdirDialog = page.getByRole('dialog', { name: '新建目录' })
+  await mkdirDialog.getByLabel('目录名').fill('e2e-dir')
+  await mkdirDialog.getByRole('button', { name: '创建' }).click()
+  await expect(filePanel.getByRole('button', { name: /e2e-dir\// })).toBeVisible({ timeout: 10_000 })
+
+  await filePanel.getByRole('button', { name: /e2e-dir\// }).click()
+  await filePanel.getByRole('button', { name: '重命名' }).click()
+  const renameDialog = page.getByRole('dialog', { name: '重命名' })
+  await renameDialog.getByLabel('新名称').fill('e2e-renamed')
+  await renameDialog.getByRole('button', { name: '保存' }).click()
+  await expect(filePanel.getByRole('button', { name: /e2e-renamed\// })).toBeVisible({ timeout: 10_000 })
+
+  await filePanel.getByRole('button', { name: /e2e-renamed\// }).click()
+  await filePanel.getByRole('button', { name: '删除' }).click()
+  const removeDialog = page.getByRole('dialog', { name: '删除远端文件' })
+  await expect(removeDialog).toContainText('/e2e-renamed')
+  await removeDialog.getByRole('button', { name: '删除' }).click()
+  await expect(filePanel.getByRole('button', { name: /e2e-renamed\// })).toHaveCount(0, { timeout: 10_000 })
+
+  // —— 上传 → 同名冲突（跳过）→ 下载 ——
+  await filePanel.getByRole('button', { name: '上传' }).click()
+  const uploadedRow = filePanel.getByRole('button', { name: /incoming\.txt/ })
+  await expect(uploadedRow).toBeVisible({ timeout: 10_000 })
+
+  await filePanel.getByRole('button', { name: '上传' }).click()
+  const conflictDialog = page.getByRole('dialog', { name: '同名文件' })
+  await expect(conflictDialog).toBeVisible({ timeout: 10_000 })
+  await conflictDialog.getByRole('button', { name: '跳过' }).click()
+  await expect(filePanel.getByRole('button', { name: /incoming\.txt/ })).toHaveCount(1)
+
+  await uploadedRow.click()
+  await filePanel.getByRole('button', { name: '下载' }).click()
+  await expect
+    .poll(async () => readFile(join(downloadDir, 'incoming.txt'), 'utf8').catch(() => ''), { timeout: 10_000 })
+    .toBe('uploaded-by-e2e')
+
+  // —— 拖拽上传：渲染进程只能拿到文件字节，走 uploadBytes 通路 ——
+  await page.evaluate(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['dropped-by-e2e'], 'dropped.txt', { type: 'text/plain' }))
+    const target = document.querySelector('.file-tree')
+    if (!target) throw new Error('missing .file-tree')
+    target.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: transfer }))
+    target.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }))
+  })
+  await expect(filePanel.getByRole('button', { name: /dropped\.txt/ })).toBeVisible({ timeout: 10_000 })
+
+  // —— 路径二：应用内新增主机，密码进系统密钥库；指纹已在 known_hosts 里，不再弹窗 ——
+  await page.getByRole('button', { name: '主机' }).click()
+  await dialog.getByLabel('地址').fill('127.0.0.1')
+  await dialog.getByLabel('端口').fill(String(server.port))
+  await dialog.getByLabel('用户').fill('tester')
+  await dialog.getByLabel('密码', { exact: true }).fill('test-password')
+  await dialog.getByRole('button', { name: '添加主机' }).click()
+
+  const manualHost = dialog.getByRole('button', { name: /tester@127\.0\.0\.1/ })
+  await expect(manualHost).toBeVisible({ timeout: 10_000 })
+  await manualHost.click()
+
+  await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('dialog', { name: '输入密码' })).toHaveCount(0)
+
+  // —— 路径三：连接意外断开后，在原标签内重连 ——
+  server.dropConnections()
+  await expect(page.locator('[data-status="closed"]')).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: '重连' }).click()
+  await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+  await app.close()
+})

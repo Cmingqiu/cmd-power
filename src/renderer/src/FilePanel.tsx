@@ -1,0 +1,475 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { RemoteEntryDto } from '../../shared/ipc'
+import { api, transferApi } from './api'
+import { ConfirmDialog, ConflictDialog, PromptDialog } from './dialogs'
+import { cwdChain } from './follow'
+import { computeWindow } from './virtual-window'
+
+type DirState =
+  | { status: 'loading' }
+  | { status: 'ready'; entries: RemoteEntryDto[] }
+  | { status: 'error'; message: string }
+
+type Row = {
+  entry: RemoteEntryDto
+  depth: number
+}
+
+type PromptState =
+  | { mode: 'mkdir'; parent: string; value: string }
+  | { mode: 'rename'; entry: RemoteEntryDto; value: string }
+
+type PendingUpload =
+  | { kind: 'paths'; remoteDir: string; localPaths: string[]; names: string[] }
+  | { kind: 'bytes'; remoteDir: string; files: { name: string; data: ArrayBuffer }[]; names: string[] }
+
+type TransferState = { id: string; text: string }
+
+const ROW_HEIGHT = 24
+const OVERSCAN = 6
+
+export default function FilePanel(props: { sessionId?: string; cwd?: string }) {
+  const { sessionId } = props
+  const [dirs, setDirs] = useState<Record<string, DirState>>({ '/': { status: 'loading' } })
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(['/']))
+  const [showHidden, setShowHidden] = useState(false)
+  const [selected, setSelected] = useState<RemoteEntryDto | undefined>(undefined)
+  const [prompt, setPrompt] = useState<PromptState | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<RemoteEntryDto | null>(null)
+  const [conflict, setConflict] = useState<PendingUpload | null>(null)
+  const [transfer, setTransfer] = useState<TransferState | null>(null)
+  const [pausedFollow, setPausedFollow] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(360)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(
+    async (path: string): Promise<void> => {
+      if (!sessionId) return
+      setDirs((current) => ({ ...current, [path]: { status: 'loading' } }))
+      try {
+        const entries = await api.listDir(sessionId, path)
+        setDirs((current) => ({ ...current, [path]: { status: 'ready', entries } }))
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : String(caught)
+        setDirs((current) => ({ ...current, [path]: { status: 'error', message } }))
+      }
+    },
+    [sessionId],
+  )
+
+  // 首次挂载/换会话时加载根目录。setState 都在 await 之后，避免 effect 体内同步级联渲染。
+  useEffect(() => {
+    if (!sessionId) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const entries = await api.listDir(sessionId, '/')
+        if (!cancelled) setDirs({ '/': { status: 'ready', entries } })
+      } catch (caught) {
+        if (!cancelled) {
+          setDirs({ '/': { status: 'error', message: caught instanceof Error ? caught.message : String(caught) } })
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [sessionId])
+
+  // 传输进度由主进程推送；回调里更新状态，不在 effect 体内同步 setState。
+  useEffect(() => {
+    return transferApi.onProgress((progress) => {
+      const percent = progress.total > 0 ? Math.round((progress.transferred / progress.total) * 100) : 0
+      setTransfer({
+        id: progress.transferId,
+        text: `${progress.direction === 'upload' ? '上传' : '下载'} ${progress.name} ${percent}%`,
+      })
+      if (progress.total > 0 && progress.transferred >= progress.total) {
+        setTimeout(() => setTransfer(null), 600)
+      }
+    })
+  }, [])
+  useEffect(() => {
+    const element = listRef.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setViewportHeight(element.clientHeight))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  const followTo = useCallback(
+    (path: string): void => {
+      const chain = cwdChain(path)
+      if (chain.length === 0) return
+      setExpanded((current) => new Set([...current, ...chain]))
+      for (const link of chain) if (!dirs[link]) void load(link)
+    },
+    [dirs, load],
+  )
+
+  // 跟随远端 cwd：放到定时器里执行，避免 effect 体内同步 setState。
+  useEffect(() => {
+    const cwd = props.cwd
+    if (!cwd || pausedFollow) return
+    const timer = setTimeout(() => followTo(cwd), 0)
+    return () => clearTimeout(timer)
+  }, [props.cwd, pausedFollow, followTo])
+
+  const toggle = (path: string): void => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(path)) {
+        next.delete(path)
+        return next
+      }
+      next.add(path)
+      if (!dirs[path]) void load(path)
+      return next
+    })
+  }
+
+  const rows = useMemo<Row[]>(() => {
+    const result: Row[] = []
+    const walk = (path: string, depth: number): void => {
+      const state = dirs[path]
+      if (!state || state.status !== 'ready') return
+      for (const entry of state.entries) {
+        if (!showHidden && entry.isHidden) continue
+        result.push({ entry, depth })
+        if (entry.type === 'dir' && expanded.has(entry.path)) walk(entry.path, depth + 1)
+      }
+    }
+    walk('/', 0)
+    return result
+  }, [dirs, expanded, showHidden])
+
+  const { first, last } = computeWindow({
+    rowCount: rows.length,
+    scrollTop,
+    viewportHeight,
+    rowHeight: ROW_HEIGHT,
+    overscan: OVERSCAN,
+  })
+  const visibleRows = rows.slice(first, last)
+
+  const reloadParent = async (path: string): Promise<void> => {
+    await load(parentOf(path))
+  }
+
+  const startUpload = async (): Promise<void> => {
+    const { paths } = await transferApi.pickUploadFiles()
+    if (paths.length === 0) return
+    await beginUpload({ kind: 'paths', remoteDir: targetParent(), localPaths: paths, names: paths.map(baseNameOf) })
+  }
+
+  /** 选文件与拖拽共用同一套冲突检测与上传流程。 */
+  const beginUpload = async (pending: PendingUpload): Promise<void> => {
+    const { conflicts } = await transferApi.checkConflicts(sessionId ?? '', pending.remoteDir, pending.names)
+    if (conflicts.length > 0) {
+      setConflict({ ...pending, names: conflicts })
+      return
+    }
+    await executeUpload(pending, 'overwrite')
+  }
+
+  const executeUpload = async (pending: PendingUpload, conflictChoice: 'overwrite' | 'skip' | 'rename'): Promise<void> => {
+    await runAction(async () => {
+      if (pending.kind === 'paths') {
+        await transferApi.upload(sessionId ?? '', pending.remoteDir, pending.localPaths, conflictChoice)
+      } else {
+        for (const file of pending.files) {
+          await transferApi.uploadBytes({
+            sessionId: sessionId ?? '',
+            remoteDir: pending.remoteDir,
+            name: file.name,
+            data: file.data,
+            conflict: conflictChoice,
+          })
+        }
+      }
+      await load(pending.remoteDir)
+    })
+  }
+
+  // 拖拽上传：目标目录取当前选中目录，否则根目录。
+  const handleDrop = async (event: React.DragEvent<HTMLDivElement>): Promise<void> => {
+    event.preventDefault()
+    if (!sessionId) return
+    const dropped = Array.from(event.dataTransfer.files)
+    if (dropped.length === 0) return
+    const files = await Promise.all(
+      dropped.map(async (file) => ({ name: file.name, data: await file.arrayBuffer() })),
+    )
+    await beginUpload({
+      kind: 'bytes',
+      remoteDir: targetParent(),
+      files,
+      names: files.map((file) => file.name),
+    })
+  }
+
+  const startDownload = async (): Promise<void> => {
+    if (!selected || selected.type === 'dir') return
+    const { path } = await transferApi.pickDownloadDir()
+    if (!path) return
+    await runAction(async () => {
+      await transferApi.download(sessionId ?? '', selected.path, path)
+    })
+  }
+
+  const runAction = async (action: () => Promise<void>): Promise<void> => {
+    setActionError(null)
+    try {
+      await action()
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : String(caught))
+    }
+  }
+
+  const targetParent = (): string => {
+    if (!selected) return '/'
+    return selected.type === 'dir' ? selected.path : parentOf(selected.path)
+  }
+
+  const rootState = dirs['/']
+
+  return (
+    <div className="file-panel">
+      <div className="file-panel__bar">
+        <span className="file-panel__title">远端文件</span>
+        <label className="file-panel__toggle">
+          <input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} />
+          隐藏文件
+        </label>
+      </div>
+
+      <div className="file-panel__bar file-panel__follow">
+        <span className="file-panel__follow-text">
+          {pausedFollow
+            ? '已暂停跟随'
+            : props.cwd
+              ? `跟随 ${props.cwd}`
+              : sessionId
+                ? '跟随不可用（远端未上报目录）'
+                : ''}
+        </span>
+        {pausedFollow && (
+          <button type="button" onClick={() => setPausedFollow(false)}>
+            恢复跟随
+          </button>
+        )}
+      </div>
+
+      <div className="file-panel__bar file-panel__actions">
+        <button
+          type="button"
+          disabled={!sessionId}
+          onClick={() => setPrompt({ mode: 'mkdir', parent: targetParent(), value: '' })}
+        >
+          新建目录
+        </button>
+        <button
+          type="button"
+          disabled={!selected || selected.path === '/'}
+          onClick={() => {
+            if (selected) setPrompt({ mode: 'rename', entry: selected, value: selected.name })
+          }}
+        >
+          重命名
+        </button>
+        <button
+          type="button"
+          disabled={!selected || selected.path === '/'}
+          onClick={() => {
+            if (selected) setConfirmRemove(selected)
+          }}
+        >
+          删除
+        </button>
+        <button
+          type="button"
+          disabled={!sessionId}
+          onClick={() => void startUpload()}
+        >
+          上传
+        </button>
+        <button
+          type="button"
+          disabled={!selected || selected.type === 'dir'}
+          onClick={() => void startDownload()}
+        >
+          下载
+        </button>
+        <button
+          type="button"
+          disabled={!sessionId}
+          onClick={() => {
+            setDirs({})
+            void load('/')
+          }}
+        >
+          刷新
+        </button>
+      </div>
+
+      {transfer && (
+        <div className="file-panel__transfer">
+          {transfer.text}
+          <button
+            type="button"
+            onClick={() => {
+              void transferApi.cancelTransfer(transfer.id)
+            }}
+          >
+            取消
+          </button>
+        </div>
+      )}
+      {actionError && <div className="file-panel__error">{actionError}</div>}
+      {!sessionId && <div className="file-panel__empty">连接主机后显示远端目录</div>}
+      {sessionId && rootState?.status === 'error' && (
+        <div className="file-panel__error">无法读取根目录：{rootState.message}</div>
+      )}
+      {sessionId && rootState?.status === 'ready' && rows.length === 0 && (
+        <div className="file-panel__empty">目录为空</div>
+      )}
+
+      <div
+        className="file-tree"
+        role="tree"
+        ref={listRef}
+        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => void handleDrop(event)}
+      >
+        <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
+          {visibleRows.map(({ entry, depth }, index) => {
+            const rowIndex = first + index
+            const dirState = dirs[entry.path]
+            const isSelected = selected?.path === entry.path
+            return (
+              <div
+                key={entry.path}
+                role="treeitem"
+                aria-expanded={entry.type === 'dir' ? expanded.has(entry.path) : undefined}
+                aria-selected={isSelected}
+                style={{ position: 'absolute', top: rowIndex * ROW_HEIGHT, left: 0, right: 0, height: ROW_HEIGHT }}
+              >
+                <button
+                  type="button"
+                  className={`file-row file-row--${entry.type}${isSelected ? ' file-row--selected' : ''}${
+                    props.cwd === entry.path ? ' file-row--cwd' : ''
+                  }`}
+                  style={{ paddingLeft: 8 + depth * 14 }}
+                  title={entry.path}
+                  onClick={() => {
+                    setSelected(entry)
+                    // 手动浏览目录即视为接管面板，暂停自动跟随。
+                    if (entry.type === 'dir') {
+                      setPausedFollow(true)
+                      toggle(entry.path)
+                    }
+                  }}
+                >
+                  <span className="file-row__marker">
+                    {entry.type === 'dir' ? (expanded.has(entry.path) ? '▾' : '▸') : entry.type === 'symlink' ? '↳' : ' '}
+                  </span>
+                  <span className="file-row__name">
+                    {entry.name}
+                    {entry.type === 'dir' ? '/' : ''}
+                  </span>
+                  {entry.type === 'file' && <span className="file-row__size">{formatSize(entry.size)}</span>}
+                  {dirState?.status === 'loading' && <span className="file-row__note">…</span>}
+                  {dirState?.status === 'error' && (
+                    <span className="file-row__note file-row__note--error" title={dirState.message}>
+                      无权限或不可读
+                    </span>
+                  )}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {prompt && (
+        <PromptDialog
+          title={prompt.mode === 'mkdir' ? '新建目录' : '重命名'}
+          label={prompt.mode === 'mkdir' ? '目录名' : '新名称'}
+          initialValue={prompt.value}
+          confirmText={prompt.mode === 'mkdir' ? '创建' : '保存'}
+          onCancel={() => setPrompt(null)}
+          onSubmit={(value) => {
+            const name = value.trim()
+            if (!name) return
+            const current = prompt
+            setPrompt(null)
+            void runAction(async () => {
+              if (current.mode === 'mkdir') {
+                await api.mkdir(sessionId ?? '', joinPath(current.parent, name))
+                await load(current.parent)
+              } else {
+                const from = current.entry.path
+                await api.rename(sessionId ?? '', from, joinPath(parentOf(from), name))
+                await reloadParent(from)
+              }
+            })
+          }}
+        />
+      )}
+
+      {conflict && (
+        <ConflictDialog
+          names={conflict.names}
+          onCancel={() => setConflict(null)}
+          onChoose={(choice) => {
+            const current = conflict
+            setConflict(null)
+            void executeUpload(current, choice)
+          }}
+        />
+      )}
+
+      {confirmRemove && (
+        <ConfirmDialog
+          title="删除远端文件"
+          message={`将删除 ${confirmRemove.type === 'dir' ? '目录' : '文件'}：${confirmRemove.path}。此操作不可撤销。`}
+          confirmText="删除"
+          onCancel={() => setConfirmRemove(null)}
+          onConfirm={() => {
+            const target = confirmRemove
+            setConfirmRemove(null)
+            void runAction(async () => {
+              await api.remove(sessionId ?? '', target.path, target.type === 'dir' ? 'dir' : 'file')
+              setSelected(undefined)
+              await load(parentOf(target.path))
+            })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function parentOf(path: string): string {
+  const index = path.lastIndexOf('/')
+  if (index <= 0) return '/'
+  return path.slice(0, index)
+}
+
+function joinPath(parent: string, name: string): string {
+  return parent === '/' ? `/${name}` : `${parent}/${name}`
+}
+
+function baseNameOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return index >= 0 ? path.slice(index + 1) : path
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
