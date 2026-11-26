@@ -1,0 +1,9 @@
+allowBuilds:
+  cpu-features: false
+  electron-winstaller: true
+  ssh2: false
+minimumReleaseAgeExclude:
+  - '@types/node@26.6.11'
+  - '@vitest/mocker@5.1.2'
+  - '@vitest/spy@5.1.2'
+  - vitest@5.1.2

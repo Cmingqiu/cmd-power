@@ -1,0 +1,78 @@
+# 项目：cmdpower
+# 当前仓库只有技能目录（.agents/skills）与 openspec 配置；尚无代码。
+# 代码目录出现后再按实际技术栈补充对应片段（见文件末尾）。
+
+# ---- 操作系统 / 编辑器 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# ---- 密钥与本地配置 ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+secrets/
+*.local.md
+
+# ---- 日志与临时文件 ----
+*.log
+logs/
+tmp/
+temp/
+.cache/
+*.tmp
+
+# ---- Superpowers 运行时产物（技能目录本身要提交） ----
+docs/superpowers/specs/
+docs/superpowers/plans/
+.superpowers/
+.DS_Store
+
+# ---- Node / Electron ----
+node_modules/
+dist/
+build/
+out/
+release/
+coverage/
+.pnpm-store/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ---- Python（有 pyproject.toml 时启用） ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- .NET（有 *.csproj / *.sln 时启用） ----
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# ---- 测试与浏览器产物 ----
+playwright-report/
+test-results/
+blob-report/
+.allure/
+
+# ---- 本地验证截图 ----
+shot-*.png
