@@ -589,6 +589,12 @@ textarea {
   width: auto;
 }
 
+.host-form__error {
+  margin-top: 2px;
+  color: #ffb4b4;
+  font-size: 12px;
+}
+
 .host-list__rename {
   display: flex;
   gap: 8px;

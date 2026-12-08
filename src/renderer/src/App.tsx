@@ -85,6 +85,7 @@ export default function App() {
   const status: Status = active?.status ?? 'idle'
   const statusDetail = active ? (active.detail ?? active.host.name) : undefined
 
+  /** 只由弹窗内的操作触发刷新：失败上抛，由弹窗就地显示原因（全屏遮罩会盖住全局错误条）。 */
   const refreshHosts = useCallback(async (): Promise<void> => {
     setHosts(await api.listHosts())
   }, [])
@@ -311,36 +312,24 @@ export default function App() {
 
   const addHost = useCallback(
     async (input: AddHostInput): Promise<void> => {
-      try {
-        await api.addHost(input)
-        await refreshHosts()
-      } catch (caught) {
-        setError(describe(caught))
-      }
+      await api.addHost(input)
+      await refreshHosts()
     },
     [refreshHosts],
   )
 
   const removeHost = useCallback(
     async (hostId: string): Promise<void> => {
-      try {
-        await api.removeHost(hostId)
-        await refreshHosts()
-      } catch (caught) {
-        setError(describe(caught))
-      }
+      await api.removeHost(hostId)
+      await refreshHosts()
     },
     [refreshHosts],
   )
 
   const renameHost = useCallback(
     async (hostId: string, name: string): Promise<void> => {
-      try {
-        await api.setHostAlias(hostId, name)
-        await refreshHosts()
-      } catch (caught) {
-        setError(describe(caught))
-      }
+      await api.setHostAlias(hostId, name)
+      await refreshHosts()
     },
     [refreshHosts],
   )

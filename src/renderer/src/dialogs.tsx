@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AddHostInput, HostKeyPromptPayload, HostSummary } from '../../shared/ipc'
+import { describeFailure } from './error-text'
 
 export function HostsDialog(props: {
   hosts: HostSummary[]
@@ -21,9 +22,31 @@ export function HostsDialog(props: {
   const [busy, setBusy] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renamingValue, setRenamingValue] = useState('')
+  /** 弹窗是全屏遮罩，全局错误条被它盖住；失败原因必须在弹窗内就地显示。 */
+  const [failure, setFailure] = useState<string | null>(null)
+
+  /** 删除/重命名同样只在弹窗里发生，失败也要落在弹窗内。 */
+  const run = async (action: () => Promise<void>): Promise<boolean> => {
+    setFailure(null)
+    try {
+      await action()
+      return true
+    } catch (caught) {
+      setFailure(describeFailure(caught))
+      return false
+    }
+  }
 
   const submit = async (): Promise<void> => {
-    if (!host.trim() || !username.trim()) return
+    if (!host.trim() || !username.trim()) {
+      setFailure('请填写地址和用户')
+      return
+    }
+    if (authKind === 'privateKey' && !privateKeyPath.trim()) {
+      setFailure('请填写私钥路径')
+      return
+    }
+    setFailure(null)
     setBusy(true)
     try {
       const auth: AddHostInput['auth'] =
@@ -41,6 +64,8 @@ export function HostsDialog(props: {
       setUsername('')
       setPassword('')
       setPrivateKeyPath('')
+    } catch (caught) {
+      setFailure(describeFailure(caught))
     } finally {
       setBusy(false)
     }
@@ -70,7 +95,9 @@ export function HostsDialog(props: {
                   className="host-list__rename"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    void props.onRename(item.id, renamingValue).then(() => setRenamingId(null))
+                    void run(() => props.onRename(item.id, renamingValue)).then((saved) => {
+                      if (saved) setRenamingId(null)
+                    })
                   }}
                 >
                   <input
@@ -103,7 +130,7 @@ export function HostsDialog(props: {
                   重命名
                 </button>
               ) : (
-                <button type="button" className="host-list__remove" onClick={() => void props.onRemove(item.id)}>
+                <button type="button" className="host-list__remove" onClick={() => void run(() => props.onRemove(item.id))}>
                   删除
                 </button>
               )}
@@ -117,6 +144,8 @@ export function HostsDialog(props: {
             event.preventDefault()
             void submit()
           }}
+          // 开始改动输入就收起上一条提示，避免提示和当前输入对不上。
+          onInput={() => setFailure(null)}
         >
           <div className="host-form__row">
             <label>
@@ -170,6 +199,12 @@ export function HostsDialog(props: {
               记住凭据（系统密钥库）
             </label>
           </div>
+
+          {failure && (
+            <div className="host-form__error" role="alert">
+              {failure}
+            </div>
+          )}
 
           <div className="dialog__actions">
             <button type="submit" disabled={busy}>
