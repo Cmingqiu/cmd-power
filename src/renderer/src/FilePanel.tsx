@@ -95,30 +95,46 @@ export default function FilePanel(props: {
     [recordVisits],
   )
 
-  // 首次连接与断线重连都会换 sessionId：重连后把根目录和已展开的目录重新读一遍，
-  // 这样面板恢复的是用户断开前正在看的路径，而不是回到根目录。
-  useEffect(() => {
-    if (!sessionId) return
-    let cancelled = false
-    const targets = ['/', ...expandedRef.current].filter((path, index, all) => all.indexOf(path) === index)
-    void (async () => {
+  /**
+   * 整树重读：串行读给定目录集合，成功就地替换该节点、失败只把该节点置错误态。
+   * 连接/重连后恢复已展开链与工具栏「刷新」共用这一入口，避免两套实现漂移。
+   * 返回值给「刷新」校准选中项用：会话已切换时返回 undefined。
+   */
+  const reloadTree = useCallback(
+    async (targets: readonly string[]): Promise<{ present: Set<string>; failures: number } | undefined> => {
+      const session = sessionRef.current
+      if (!session) return undefined
+      const present = new Set<string>()
+      let failures = 0
       for (const path of targets) {
         try {
-          const entries = await api.listDir(sessionId, path)
-          if (cancelled) return
+          const entries = await api.listDir(session, path)
+          if (sessionRef.current !== session) return undefined
           setDirs((current) => ({ ...current, [path]: { status: 'ready', entries } }))
           recordVisits(path, entries)
+          for (const entry of entries) present.add(entry.path)
         } catch (caught) {
-          if (cancelled) return
+          if (sessionRef.current !== session) return undefined
+          failures += 1
           const message = caught instanceof Error ? caught.message : String(caught)
           setDirs((current) => ({ ...current, [path]: { status: 'error', message } }))
         }
       }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [sessionId, recordVisits])
+      return { present, failures }
+    },
+    [recordVisits],
+  )
+
+  /** 根目录 + 所有已展开目录，去重后就是「整树重读」的读取集合。 */
+  const treePaths = useCallback((): string[] => {
+    return ['/', ...expandedRef.current].filter((path, index, all) => all.indexOf(path) === index)
+  }, [])
+
+  // 首次连接与断线重连都会换 sessionId：重读根目录与已展开链，恢复断开前正在看的路径。
+  useEffect(() => {
+    if (!sessionId) return
+    void reloadTree(treePaths())
+  }, [sessionId, reloadTree, treePaths])
 
   // 传输进度由主进程推送；按会话过滤，多主机的面板才不会互相串进度。
   useEffect(() => {
@@ -199,6 +215,14 @@ export default function FilePanel(props: {
 
   const reloadParent = async (path: string): Promise<void> => {
     await load(parentOf(path))
+  }
+
+  /** 刷新 = 整树重读：保留展开态与选中、不清空已有列表；选中项已不存在时清空选中。 */
+  const refreshTree = async (): Promise<void> => {
+    const result = await reloadTree(treePaths())
+    // 有目录读失败时无法判断「选中项是否已不存在」，只更新能读到的节点，不动选中。
+    if (!result || result.failures > 0) return
+    setSelected((current) => (current && !result.present.has(current.path) ? undefined : current))
   }
 
   const startUpload = async (): Promise<void> => {
@@ -350,10 +374,7 @@ export default function FilePanel(props: {
         <button
           type="button"
           disabled={!sessionId}
-          onClick={() => {
-            setDirs({})
-            void load('/')
-          }}
+          onClick={() => void refreshTree()}
         >
           刷新
         </button>

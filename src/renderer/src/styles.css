@@ -452,11 +452,6 @@ textarea {
   height: 100%;
 }
 
-.file-pane__hint {
-  padding: 10px 12px;
-  color: var(--text-dim);
-}
-
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -666,11 +661,6 @@ textarea {
   width: auto;
 }
 
-.file-panel__refresh {
-  padding: 2px 8px;
-  font-size: 12px;
-}
-
 .file-panel__empty {
   padding: 10px 12px;
   color: var(--text-dim);
@@ -747,12 +737,16 @@ textarea {
 }
 
 .file-panel__actions {
-  gap: 6px;
+  /* 面板拖窄时整行换行，但不允许按钮收缩把词拆开。 */
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .file-panel__actions button {
-  padding: 2px 8px;
+  flex: none;
+  padding: 2px 5px;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .file-panel__follow {
