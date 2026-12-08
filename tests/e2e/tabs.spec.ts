@@ -85,7 +85,8 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   const manualHost = hostsDialog.getByRole('button', { name: /manual-box/ })
   await expect(manualHost).toBeVisible({ timeout: 10_000 })
   await manualHost.click()
-  await expect(page.getByRole('tab')).toHaveCount(2)
+  // 启动时的本地标签 + 两台 SSH 主机标签。
+  await expect(page.getByRole('tab')).toHaveCount(3)
   await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
 
   // 面板跟随活动标签的主机：切到第二台主机后只显示它的面板实例。
@@ -99,17 +100,18 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   for (let count = 2; count < 8; count += 1) {
     await page.getByRole('button', { name: '新建标签' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /manual-box/ }).click()
-    await expect(page.getByRole('tab')).toHaveCount(count + 1)
+    await expect(page.getByRole('tab')).toHaveCount(count + 2)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
   }
   const tabbar = page.getByRole('tablist', { name: '终端标签' })
-  await expect(tabbar.getByRole('tab')).toHaveCount(8)
+  await expect(tabbar.getByRole('tab')).toHaveCount(9)
   // 标签栏在放不下时横向滚动，而不是把标签压扁。
   expect(await tabbar.evaluate((element) => getComputedStyle(element).overflowX)).toBe('auto')
 
   // —— 输入只到达自己的远端会话 ——
-  await sendToPort(page, 0, 'probe-first-tab')
-  await sendToPort(page, 7, 'probe-last-tab')
+  // 端口 0 是本地标签，SSH 标签从 1 开始。
+  await sendToPort(page, 1, 'probe-first-tab')
+  await sendToPort(page, 8, 'probe-last-tab')
   await expect(activeRows(page)).toContainText('probe-last-tab', { timeout: 10_000 })
   await expect(activeRows(page)).not.toContainText('probe-first-tab')
 
@@ -118,9 +120,11 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   await expect(activeRows(page)).not.toContainText('probe-last-tab')
 
   // —— 关闭一个标签，其余标签仍可交互；同一主机只建一条连接 ——
+  // 9 个标签时标签栏横向滚动（标签不压缩），最后一个标签仍可点关闭。
   await page.getByRole('button', { name: '关闭 manual-box (7)' }).click()
-  await expect(page.getByRole('tab')).toHaveCount(7)
-  await sendToPort(page, 0, 'probe-after-close')
+  await expect(page.getByRole('tab')).toHaveCount(8)
+  // 端口 0 是本地标签，剩下的 SSH 标签仍从 1 开始。
+  await sendToPort(page, 1, 'probe-after-close')
   await expect(activeRows(page)).toContainText('probe-after-close', { timeout: 10_000 })
 
   const stats = server.stats()

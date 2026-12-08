@@ -77,7 +77,8 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await expect(hostKeyDialog).toContainText('SHA256:')
   await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
   await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('.xterm-rows')).toContainText('$', { timeout: 15_000 })
+  // 启动时的本地标签也是一个终端：断言只作用于当前活动的 SSH 标签。
+  await expect(page.locator('.terminal-layer--active .xterm-rows')).toContainText('$', { timeout: 15_000 })
 
   // 数据面：渲染进程经 MessagePort 发输入 → 远端回显 → 屏上可见。
   const sent = await page.evaluate(() => {
@@ -87,7 +88,7 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
     return 'sent'
   })
   expect(sent).toBe('sent')
-  await expect(page.locator('.xterm-rows')).toContainText('probe-1', { timeout: 10_000 })
+  await expect(page.locator('.terminal-layer--active .xterm-rows')).toContainText('probe-1', { timeout: 10_000 })
 
   // —— 右栏文件面板：懒加载目录树 ——
   const filePanel = page.getByRole('complementary', { name: '远程文件' })

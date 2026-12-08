@@ -81,7 +81,8 @@ test('连接失败的三种路径都有可读文案与对应错误码', async ()
     expect(failureText).toMatch(/端口被拒绝|无法连接/)
 
     await page.getByRole('button', { name: '关闭 dead-box' }).click()
-    await expect(page.getByRole('tab')).toHaveCount(1)
+    // 启动时的本地标签仍在，关掉这台主机后剩两个标签。
+    await expect(page.getByRole('tab')).toHaveCount(2)
 
     // —— 路径三：连接意外中断后可重连，历史输出保留 ——
     server.dropConnections()

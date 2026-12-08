@@ -84,7 +84,8 @@ test('中文经 MessagePort/UTF-8 完整显示', async () => {
   try {
     const page = await app.firstWindow()
     await connect(page)
-    await sendToPort(page, 0, '中文测试\n')
+    // 启动即有本地标签，端口按接入顺序排列：0=本地，1=这条 SSH 会话。
+    await sendToPort(page, 1, '中文测试\n')
     await expect(activeRows(page)).toContainText('中文测试', { timeout: 10_000 })
   } finally {
     await app.close()

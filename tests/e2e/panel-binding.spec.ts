@@ -84,11 +84,13 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
     await page.getByRole('button', { name: '新建标签' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
     await enterPassword(page)
-    await expect(page.getByRole('tab')).toHaveCount(2)
+    // 启动时的本地标签 + 两个 SSH 标签。
+    await expect(page.getByRole('tab')).toHaveCount(3)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
 
     // 隐藏标签一上报的 cwd 只更新缓存，不驱动面板。
-    await sendToPort(page, 0, 'pwd-report:/var/log')
+    // 端口 0 是本地标签，第一个 SSH 标签在端口 1、第二个在端口 2。
+    await sendToPort(page, 1, 'pwd-report:/var/log')
     await expect(activePanel(page).getByText('跟随 /var/log')).toHaveCount(0)
 
     // 切回标签一，面板跟随它自己的 cwd。
@@ -97,7 +99,7 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
     await expect(activePanel(page).locator('.file-row--cwd')).toContainText('log')
 
     // 非活动标签二上报 cwd，不改变面板。
-    await sendToPort(page, 1, 'pwd-report:/etc')
+    await sendToPort(page, 2, 'pwd-report:/etc')
     await expect(activePanel(page).getByText('跟随 /var/log')).toBeVisible()
     await expect(activePanel(page).getByText('跟随 /etc')).toHaveCount(0)
 
@@ -124,7 +126,7 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
     await hostsDialog.getByLabel('密码', { exact: true }).fill('test-password')
     await hostsDialog.getByRole('button', { name: '添加主机' }).click()
     await hostsDialog.getByRole('button', { name: /second-box/ }).click()
-    await expect(page.getByRole('tab')).toHaveCount(3)
+    await expect(page.getByRole('tab')).toHaveCount(4)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
 
     const hostBPanelId = await activePanel(page).getAttribute('data-host-id')

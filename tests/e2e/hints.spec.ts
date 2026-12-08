@@ -247,7 +247,8 @@ test('虚影跟随滚动：光标离开视口时隐藏，滚回底部重新显�
     await connect(page)
 
     // 制造足够的回滚内容，让光标能滚出视口。
-    for (let index = 0; index < 60; index += 1) await sendToPort(page, 0, `tick-${index}\n`)
+    // 端口 0 是启动时的本地标签，这条 SSH 会话在端口 1。
+    for (let index = 0; index < 60; index += 1) await sendToPort(page, 1, `tick-${index}\n`)
     await expect(activeRows(page)).toContainText('tick-59', { timeout: 10_000 })
 
     // 建立一条历史命令，保证这个用例单独运行时也有候选。

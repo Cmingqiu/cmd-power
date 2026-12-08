@@ -141,7 +141,7 @@ test('真实 Linux：tmux 嵌套、连续方向键、双标签并行输出', asy
     await enter(page)
     await page.getByRole('button', { name: '新建标签' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /real-target/ }).click()
-    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(page.getByRole('tab')).toHaveCount(3)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 30_000 })
     await type(page, "printf 'tab2-alive\\n'")
     await enter(page)
@@ -244,7 +244,7 @@ test('真实 Linux：中文、vim/htop 全屏、OSC 7 跟随、大目录', async
 
     await page.getByRole('button', { name: '新建标签' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /real-target/ }).click()
-    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(page.getByRole('tab')).toHaveCount(3)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 30_000 })
 
     await type(page, 'cd /tmp/cmdpower-accept')

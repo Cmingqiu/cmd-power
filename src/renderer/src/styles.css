@@ -89,7 +89,8 @@ select:focus {
   align-items: stretch;
   gap: 2px;
   padding: 0 6px;
-  min-height: 32px;
+  /* 高度固定：出横向滚动条时不改变标签栏高度，终端可见区域才不会随标签数变化。 */
+  height: 32px;
   flex: none;
   overflow-x: auto;
   border-bottom: 1px solid var(--border);
@@ -97,9 +98,24 @@ select:focus {
   user-select: none;
 }
 
+.tabbar::-webkit-scrollbar {
+  height: 6px;
+}
+
+.tabbar::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.tabbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .tab {
   display: flex;
   align-items: center;
+  /* 放不下时让标签栏横向滚动，而不是把标签压扁到关闭按钮与相邻标签重叠。 */
+  flex: none;
   min-width: 0;
   border-bottom: 2px solid transparent;
 }

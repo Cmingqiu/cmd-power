@@ -73,7 +73,8 @@ test('有未完成下载时关标签先确认：取消保留标签，传输完�
     await expect(confirm).toContainText('未完成的上传或下载')
     await confirm.getByRole('button', { name: '取消', exact: true }).click()
     await expect(confirm).toBeHidden()
-    await expect(page.getByRole('tab')).toHaveCount(1)
+    // 启动时的本地标签 + 这台 SSH 标签。
+    await expect(page.getByRole('tab')).toHaveCount(2)
 
     // 传输仍然完成，文件内容完整。
     await expect
@@ -83,7 +84,8 @@ test('有未完成下载时关标签先确认：取消保留标签，传输完�
     // 没有进行中的传输后，关闭不再确认。
     await page.getByRole('button', { name: '关闭 imported-box' }).click()
     await expect(page.getByRole('dialog', { name: '关闭标签' })).toHaveCount(0)
-    await expect(page.getByRole('tab')).toHaveCount(0)
+    // 只剩启动时的本地标签。
+    await expect(page.getByRole('tab')).toHaveCount(1)
   } finally {
     await app.close()
   }

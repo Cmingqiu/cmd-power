@@ -157,7 +157,8 @@ test('设置持久化、热生效、提示开关、搜索与登录脚本', async
     await expect(passwordDialog).toBeVisible({ timeout: 10_000 })
     await passwordDialog.getByLabel('密码').fill('test-password')
     await passwordDialog.getByRole('button', { name: '连接' }).click()
-    await expect(page.getByRole('tab')).toHaveCount(2)
+    // 启动时的本地标签 + 两个 SSH 标签。
+    await expect(page.getByRole('tab')).toHaveCount(3)
     await expect(activeRows(page)).toContainText('init-marker', { timeout: 20_000 })
 
     // —— 缓冲区搜索与清屏 ——
