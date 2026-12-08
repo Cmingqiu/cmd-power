@@ -200,7 +200,18 @@ export type AppSettings = {
   snippets: string[]
   /** 每主机连接后执行的初始化命令（登录脚本）。 */
   initCommands: Record<string, string>
+  /** 文件面板宽度（像素），拖动分隔条后写入。 */
+  filePanelWidth: number
+  /** 本地终端的 shell 路径；留空按 pwsh → powershell → cmd 自动探测。 */
+  localShell: string
+  /** 本地终端的 shell 参数；空格分隔，支持双引号包裹。 */
+  localShellArgs: string
 }
+
+/** 文件面板宽度：上下限与默认值。主进程校验与渲染层夹取共用同一组常量。 */
+export const FILE_PANEL_MIN_WIDTH = 220
+export const FILE_PANEL_MAX_WIDTH = 1200
+export const FILE_PANEL_DEFAULT_WIDTH = 300
 
 export type SettingsPatch = Partial<AppSettings>
 
@@ -220,6 +231,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: 'dark',
   snippets: [],
   initCommands: {},
+  filePanelWidth: FILE_PANEL_DEFAULT_WIDTH,
+  localShell: '',
+  localShellArgs: '',
 }
 
 /** 远端家目录：用于 `~` 路径候选，拿不到时为空。 */

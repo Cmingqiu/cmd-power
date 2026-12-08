@@ -52,6 +52,9 @@ describe('SettingsStore', () => {
           pasteNewline: 'replace',
           snippets: 'not-an-array',
           initCommands: ['nope'],
+          filePanelWidth: 5000,
+          localShell: 42,
+          localShellArgs: ['--login'],
         }),
         'utf8',
       )
@@ -64,6 +67,32 @@ describe('SettingsStore', () => {
       expect(settings.pasteNewline).toBe('keep')
       expect(settings.snippets).toEqual([])
       expect(settings.initCommands).toEqual({})
+      expect(settings.filePanelWidth).toBe(DEFAULT_SETTINGS.filePanelWidth)
+      expect(settings.localShell).toBe('')
+      expect(settings.localShellArgs).toBe('')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('面板宽度与本地 shell 设置能持久化，越界夹到安全范围', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      await store.update({
+        filePanelWidth: 420,
+        localShell: '  C:\\Program Files\\Git\\bin\\bash.exe  ',
+        localShellArgs: ' -i ',
+      })
+      const reopened = await new SettingsStore(directory).read()
+      expect(reopened.filePanelWidth).toBe(420)
+      expect(reopened.localShell).toBe('C:\\Program Files\\Git\\bin\\bash.exe')
+      expect(reopened.localShellArgs).toBe('-i')
+
+      await store.update({ filePanelWidth: 100 })
+      expect((await store.read()).filePanelWidth).toBe(DEFAULT_SETTINGS.filePanelWidth)
+      await store.update({ filePanelWidth: 50_000 })
+      expect((await store.read()).filePanelWidth).toBe(DEFAULT_SETTINGS.filePanelWidth)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

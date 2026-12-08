@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import {
   DEFAULT_APP_SETTINGS,
+  FILE_PANEL_MAX_WIDTH,
+  FILE_PANEL_MIN_WIDTH,
   type AcceptKeySetting,
   type AppSettings,
   type PasteNewlinePolicy,
@@ -39,6 +41,11 @@ function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback
 }
 
+/** 文本设置：非字符串或纯空白一律回落默认值，避免把空路径当成"用户选的 shell"。 */
+function text(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value.trim() : fallback
+}
+
 /** 设置文件可能被手改或来自旧版本：任何字段坏了都回落默认值，不让应用起不来。 */
 export function normalizeSettings(raw: unknown): AppSettings {
   const value = (raw ?? {}) as Partial<Record<keyof AppSettings, unknown>>
@@ -71,6 +78,14 @@ export function normalizeSettings(raw: unknown): AppSettings {
     theme: pick(value.theme, THEMES, DEFAULT_SETTINGS.theme),
     snippets,
     initCommands,
+    filePanelWidth: integer(
+      value.filePanelWidth,
+      DEFAULT_SETTINGS.filePanelWidth,
+      FILE_PANEL_MIN_WIDTH,
+      FILE_PANEL_MAX_WIDTH,
+    ),
+    localShell: text(value.localShell, DEFAULT_SETTINGS.localShell),
+    localShellArgs: text(value.localShellArgs, DEFAULT_SETTINGS.localShellArgs),
   }
 }
 
