@@ -163,15 +163,24 @@ test('切到本地标签再切回 SSH：面板展开态与暂停跟随都保留'
       await expect(page.getByText('已暂停跟随')).toBeVisible()
       await expect(activePanel(page).getByRole('button', { name: /motd/ })).toBeVisible()
 
+      // 记录当前面板宽度：切走再切回时必须恢复（用户故事 18）。
+      const widthBefore = await page
+        .getByRole('complementary', { name: '远程文件' })
+        .evaluate((element) => element.getBoundingClientRect().width)
+
       // 切到本地标签：面板与分隔条隐藏、终端占满，但面板实例仍挂载。
       await openLocalTabFromHostsDialog(page)
       await expect(page.getByRole('tab')).toHaveCount(3)
       await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
 
-      // 切回 SSH 标签：展开链与暂停跟随都还在，不用重新点开。
+      // 切回 SSH 标签：面板宽度、展开链与暂停跟随都还在，不用重新点开。
       await page.getByRole('tab', { name: /imported-box$/ }).click()
       await expect(page.getByText('已暂停跟随')).toBeVisible({ timeout: 10_000 })
       await expect(activePanel(page).getByRole('button', { name: /motd/ })).toBeVisible()
+      const widthAfter = await page
+        .getByRole('complementary', { name: '远程文件' })
+        .evaluate((element) => element.getBoundingClientRect().width)
+      expect(Math.abs(widthAfter - widthBefore)).toBeLessThanOrEqual(1)
     } finally {
       await app.close()
     }

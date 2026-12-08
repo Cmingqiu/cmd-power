@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AppSettings, HostSummary, SettingsPatch } from '../../shared/ipc'
 import { api } from './api'
+import { LOCAL_HOST_ID } from './tabs'
 
 const OSC7_TEMPLATE = `PROMPT_COMMAND='printf "\\033]7;file://%s%s\\033\\\\" "$HOSTNAME" "$PWD"'`
 
@@ -116,6 +117,8 @@ export default function SettingsDialog(props: Props) {
                   {host.name}
                 </option>
               ))}
+              {/* 本地终端的命令历史也挂在伪主机 id 上，保留它的清空入口。 */}
+              <option value={LOCAL_HOST_ID}>本地终端</option>
             </select>
             <button type="button" onClick={() => props.onClearHostHistory(clearHostId)}>
               清空该主机历史

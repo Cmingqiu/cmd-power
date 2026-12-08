@@ -4,7 +4,7 @@ import type { TerminalPortCommand, TerminalPortMessage } from '../../shared/ipc'
 import { openLocalShell } from '../local/shell'
 import type { ConnectRequest } from './connect'
 import type { PooledConnection, SshPool } from './pool'
-import { openShell, type ShellSession } from './session'
+import { openShell, type ShellEvent, type ShellSession } from './session'
 import { createOsc7Scanner } from './osc7'
 import { RemoteFs, SftpError } from './sftp'
 
@@ -44,17 +44,32 @@ export type OpenLocalSessionResult = {
   shellName: string
 }
 
-type SessionRecord = {
-  kind: 'ssh' | 'local'
-  dispose: () => void
-  /** 仅 SSH 会话：连接占用与按会话复用的 SFTP 通道。 */
-  lease?: PooledConnection
-  fs?: RemoteFs
-}
+/** 会话记录按来源区分：SSH 会话必有连接占用（SFTP 也挂在它上面），本地会话没有。 */
+type SessionRecord =
+  | { kind: 'ssh'; lease: PooledConnection; fs?: RemoteFs; dispose: () => void }
+  | { kind: 'local'; dispose: () => void }
 
 export type SessionManagerOptions = {
   /** 远端 shell 上报当前目录时回调（OSC 7）。 */
   onCwd?: (sessionId: string, path: string) => void
+}
+
+/** shell 事件 → 终端数据面的终态消息：SSH 与本地会话共用同一映射。 */
+function portEvent(event: ShellEvent): TerminalPortMessage {
+  if (event.type === 'exit') {
+    return event.signal ? { t: 'exit', code: event.code, signal: event.signal } : { t: 'exit', code: event.code }
+  }
+  return { t: 'close', reason: event.reason }
+}
+
+/** 把端口上的输入/resize 命令接到 shell：每次都取当前实例，shell 尚未就绪或已关闭时静默丢弃。 */
+function attachCommands(sink: TerminalSink, shell: () => ShellSession | undefined): () => void {
+  return sink.onCommand((command: TerminalPortCommand) => {
+    const current = shell()
+    if (!current) return
+    if (command.t === 'input') current.write(Buffer.from(command.data))
+    else current.resize(command.cols, command.rows)
+  })
 }
 
 /**
@@ -92,6 +107,7 @@ export class SessionManager {
     const finish = (message: TerminalPortMessage): void => {
       if (closed) return
       closed = true
+      const record = this.sessions.get(sessionId)
       this.conclude(sessionId, message, {
         sink: request.sink,
         detach: () => {
@@ -99,7 +115,7 @@ export class SessionManager {
           detachLost?.()
         },
         shell,
-        fs: this.sessions.get(sessionId)?.fs,
+        fs: record?.kind === 'ssh' ? record.fs : undefined,
         lease,
       })
     }
@@ -120,18 +136,11 @@ export class SessionManager {
           if (process.env['CMDPOWER_DEBUG']) {
             console.log('[session] event', JSON.stringify(event))
           }
-          if (event.type === 'exit') {
-            finish(event.signal ? { t: 'exit', code: event.code, signal: event.signal } : { t: 'exit', code: event.code })
-            return
-          }
-          finish({ t: 'close', reason: event.reason })
+          finish(portEvent(event))
         },
       })
 
-      detachCommand = request.sink.onCommand((command) => {
-        if (command.t === 'input') shell?.write(Buffer.from(command.data))
-        else shell?.resize(command.cols, command.rows)
-      })
+      detachCommand = attachCommands(request.sink, () => shell)
 
       // 登录脚本不等用户输入：连接建立后立刻执行，等价于 XShell 的登录脚本。
       const initCommand = request.initCommand?.trim()
@@ -141,13 +150,11 @@ export class SessionManager {
         finish({ t: 'close', reason: 'connection-lost' })
       })
 
-      this.sessions.set(sessionId, {
+      this.remember(sessionId, {
         kind: 'ssh',
         lease,
         dispose: () => finish({ t: 'close', reason: 'local-closed' }),
-      })
-      // shell 可能在登记前就退出：finish 已经跑过时不能再留下一条死记录。
-      if (closed) this.sessions.delete(sessionId)
+      }, closed)
 
       return sessionId
     } catch (error) {
@@ -187,26 +194,17 @@ export class SessionManager {
           request.sink.post({ t: 'output', data }, [data])
         },
         onEvent: (event) => {
-          if (event.type === 'exit') {
-            finish(event.signal ? { t: 'exit', code: event.code, signal: event.signal } : { t: 'exit', code: event.code })
-            return
-          }
-          finish({ t: 'close', reason: event.reason })
+          finish(portEvent(event))
         },
       })
       shell = local
 
-      detachCommand = request.sink.onCommand((command) => {
-        if (command.t === 'input') local.write(Buffer.from(command.data))
-        else local.resize(command.cols, command.rows)
-      })
+      detachCommand = attachCommands(request.sink, () => shell)
 
-      this.sessions.set(sessionId, {
+      this.remember(sessionId, {
         kind: 'local',
         dispose: () => finish({ t: 'close', reason: 'local-closed' }),
-      })
-      // shell 可能在登记前就退出：finish 已经跑过时不能再留下一条死记录。
-      if (closed) this.sessions.delete(sessionId)
+      }, closed)
 
       return { sessionId, shellName: local.name }
     } catch (error) {
@@ -228,9 +226,7 @@ export class SessionManager {
     const record = this.sessions.get(sessionId)
     if (!record) throw new Error(`会话不存在: ${sessionId}`)
     if (record.kind === 'local') throw new SftpError('E_SFTP_UNSUPPORTED', '本地终端没有远端文件系统')
-    const { lease } = record
-    if (!lease) throw new SftpError('E_SFTP_UNSUPPORTED', '该会话没有可用的连接')
-    if (!record.fs) record.fs = await RemoteFs.open(lease.connection)
+    if (!record.fs) record.fs = await RemoteFs.open(record.lease.connection)
     return record.fs
   }
 
@@ -249,6 +245,12 @@ export class SessionManager {
   closeAll(): void {
     for (const record of [...this.sessions.values()]) record.dispose()
     this.sessions.clear()
+  }
+
+  /** 登记会话；shell 可能在登记前就已退出，这时 finish 已经跑过，不能再留下一条死记录。 */
+  private remember(sessionId: string, record: SessionRecord, closed: boolean): void {
+    this.sessions.set(sessionId, record)
+    if (closed) this.sessions.delete(sessionId)
   }
 
   /**

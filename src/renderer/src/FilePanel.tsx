@@ -98,29 +98,32 @@ export default function FilePanel(props: {
   /**
    * 整树重读：串行读给定目录集合，成功就地替换该节点、失败只把该节点置错误态。
    * 连接/重连后恢复已展开链与工具栏「刷新」共用这一入口，避免两套实现漂移。
-   * 返回值给「刷新」校准选中项用：会话已切换时返回 undefined。
+   * `read` 记录真正读成功的目录，供刷新校准选中项时判断「可不可以断定它不存在」。
+   * 会话已切换时返回 undefined。
    */
   const reloadTree = useCallback(
-    async (targets: readonly string[]): Promise<{ present: Set<string>; failures: number } | undefined> => {
+    async (
+      targets: readonly string[],
+    ): Promise<{ present: Set<string>; read: Set<string> } | undefined> => {
       const session = sessionRef.current
       if (!session) return undefined
       const present = new Set<string>()
-      let failures = 0
+      const read = new Set<string>()
       for (const path of targets) {
         try {
           const entries = await api.listDir(session, path)
           if (sessionRef.current !== session) return undefined
           setDirs((current) => ({ ...current, [path]: { status: 'ready', entries } }))
           recordVisits(path, entries)
+          read.add(path)
           for (const entry of entries) present.add(entry.path)
         } catch (caught) {
           if (sessionRef.current !== session) return undefined
-          failures += 1
           const message = caught instanceof Error ? caught.message : String(caught)
           setDirs((current) => ({ ...current, [path]: { status: 'error', message } }))
         }
       }
-      return { present, failures }
+      return { present, read }
     },
     [recordVisits],
   )
@@ -220,9 +223,13 @@ export default function FilePanel(props: {
   /** 刷新 = 整树重读：保留展开态与选中、不清空已有列表；选中项已不存在时清空选中。 */
   const refreshTree = async (): Promise<void> => {
     const result = await reloadTree(treePaths())
-    // 有目录读失败时无法判断「选中项是否已不存在」，只更新能读到的节点，不动选中。
-    if (!result || result.failures > 0) return
-    setSelected((current) => (current && !result.present.has(current.path) ? undefined : current))
+    if (!result) return
+    setSelected((current) => {
+      if (!current) return current
+      // 只有选中项所在目录这次读成功了，才能断定它「已不存在」；父目录读失败时不动选中。
+      if (!result.read.has(parentOf(current.path)) || result.present.has(current.path)) return current
+      return undefined
+    })
   }
 
   const startUpload = async (): Promise<void> => {

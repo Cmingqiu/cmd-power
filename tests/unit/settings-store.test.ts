@@ -67,7 +67,8 @@ describe('SettingsStore', () => {
       expect(settings.pasteNewline).toBe('keep')
       expect(settings.snippets).toEqual([])
       expect(settings.initCommands).toEqual({})
-      expect(settings.filePanelWidth).toBe(DEFAULT_SETTINGS.filePanelWidth)
+      // 越界宽度夹到边界（连续量），而不是整整回落默认值。
+      expect(settings.filePanelWidth).toBe(1200)
       expect(settings.localShell).toBe('')
       expect(settings.localShellArgs).toBe('')
     } finally {
@@ -81,18 +82,22 @@ describe('SettingsStore', () => {
       const store = new SettingsStore(directory)
       await store.update({
         filePanelWidth: 420,
-        localShell: '  C:\\Program Files\\Git\\bin\\bash.exe  ',
-        localShellArgs: ' -i ',
+        localShell: 'C:\\Program Files\\Git\\bin\\bash.exe',
+        localShellArgs: '-i --login',
       })
       const reopened = await new SettingsStore(directory).read()
       expect(reopened.filePanelWidth).toBe(420)
       expect(reopened.localShell).toBe('C:\\Program Files\\Git\\bin\\bash.exe')
-      expect(reopened.localShellArgs).toBe('-i')
+      expect(reopened.localShellArgs).toBe('-i --login')
+
+      // 设置框是受控输入：首尾空格必须原样保留，否则用户敲下一段参数时空格会被吃掉。
+      await store.update({ localShellArgs: '-NoLogo -NoProfile ' })
+      expect((await store.read()).localShellArgs).toBe('-NoLogo -NoProfile ')
 
       await store.update({ filePanelWidth: 100 })
-      expect((await store.read()).filePanelWidth).toBe(DEFAULT_SETTINGS.filePanelWidth)
+      expect((await store.read()).filePanelWidth).toBe(220)
       await store.update({ filePanelWidth: 50_000 })
-      expect((await store.read()).filePanelWidth).toBe(DEFAULT_SETTINGS.filePanelWidth)
+      expect((await store.read()).filePanelWidth).toBe(1200)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

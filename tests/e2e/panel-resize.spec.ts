@@ -70,8 +70,7 @@ async function connect(page: Page): Promise<void> {
 }
 
 /** 第一段：无 SSH 标签 → 连接 → 三列布局 → 拖动变宽 → 返回拖动后的面板宽度。 */
-async function resizeSession(): Promise<number> {
-  const app = await launch()
+async function resizeSession(): Promise<number> {  const app = await launch()
   try {
     const page = await app.firstWindow()
     await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
@@ -115,6 +114,63 @@ async function resizeSession(): Promise<number> {
     await app.close()
   }
 }
+
+/** 从分隔条中点水平拖动 deltaX 像素（负值向左 = 面板变宽）。 */
+async function dragSplitter(page: Page, deltaX: number): Promise<void> {
+  const handle = await splitter(page).boundingBox()
+  if (!handle) throw new Error('分隔条没有 boundingBox')
+  const x = Math.round(handle.x + handle.width / 2)
+  const y = Math.round(handle.y + handle.height / 2)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + deltaX, y, { steps: 10 })
+  await page.mouse.up()
+}
+
+test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字不折行；窗口缩小后重新夹取', async () => {
+  test.setTimeout(240_000)
+  const app = await launch()
+  try {
+    const page = await app.firstWindow()
+    await connect(page)
+    await expect(activePanel(page)).toBeVisible({ timeout: 15_000 })
+    const maxWidth = Math.min(1200, Math.floor((await windowWidth(page)) * 0.6))
+
+    // 往左拖到底：最宽只能到 60% 视口宽（不超过 1200）。拖拽距离留在窗口内，避免指针跑出视口。
+    await dragSplitter(page, -600)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(maxWidth + 1)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(maxWidth - 6)
+
+    // 往右拖到底：最窄 220；六个按钮仍保持单行高度（文字没有被拆开），只是整行换行。
+    await dragSplitter(page, 600)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(221)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(219)
+    const buttons = await page.locator('.file-panel__actions button').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect()
+        return { height: box.height, top: Math.round(box.top) }
+      }),
+    )
+    expect(buttons).toHaveLength(6)
+    for (const button of buttons) expect(button.height).toBeLessThan(26)
+    expect(new Set(buttons.map((button) => button.top)).size).toBeGreaterThan(1)
+
+    // 窗口缩小时按 60vw 重新夹取，面板不会把终端挤到不可用。
+    await dragSplitter(page, -600)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(300)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 700))
+    await expect.poll(() => windowWidth(page), { timeout: 10_000 }).toBeLessThan(1000)
+    const narrowMax = Math.floor((await windowWidth(page)) * 0.6)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(narrowMax + 1)
+    expect(await panelWidth(page)).toBeGreaterThan(narrowMax - 6)
+
+    // 复位成默认宽度：本文件的用例共用同一个 userData，别把「最宽」留给下一个用例。
+    await splitter(page).dblclick()
+    await expect.poll(savedPanelWidth, { timeout: 10_000 }).toBe(300)
+  } finally {
+    await app.close()
+  }
+})
 
 test.beforeAll(async () => {
   userData = await mkdtemp(join(tmpdir(), 'cmdpower-panel-resize-'))

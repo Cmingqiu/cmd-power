@@ -33,6 +33,12 @@ function integer(value: unknown, fallback: number, min: number, max: number): nu
     : fallback
 }
 
+/** 连续量（如面板宽度）：非法回落默认值，越界夹到范围内——手改文件写出 5000 时用 1200 而不是默认值。 */
+function clampedInteger(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(Math.max(Math.round(value), min), max)
+}
+
 function decimal(value: unknown, fallback: number, min: number, max: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback
 }
@@ -41,9 +47,12 @@ function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback
 }
 
-/** 文本设置：非字符串或纯空白一律回落默认值，避免把空路径当成"用户选的 shell"。 */
+/**
+ * 文本设置：非字符串回落默认值，不做 trim——设置框是受控输入，落盘即 trim 会把用户正在敲的
+ * 首尾空格吃掉（例如参数 `-NoLogo -NoProfile` 敲到一半空格就消失）；去空白由使用方在读时做。
+ */
 function text(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value.trim() : fallback
+  return typeof value === 'string' ? value : fallback
 }
 
 /** 设置文件可能被手改或来自旧版本：任何字段坏了都回落默认值，不让应用起不来。 */
@@ -78,7 +87,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     theme: pick(value.theme, THEMES, DEFAULT_SETTINGS.theme),
     snippets,
     initCommands,
-    filePanelWidth: integer(
+    filePanelWidth: clampedInteger(
       value.filePanelWidth,
       DEFAULT_SETTINGS.filePanelWidth,
       FILE_PANEL_MIN_WIDTH,

@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
+import { openLocalShell } from '../../src/main/local/shell'
 import { SshPool } from '../../src/main/ssh/pool'
 import { SessionManager, type TerminalSink } from '../../src/main/ssh/sessions'
 import type { TerminalPortCommand, TerminalPortMessage } from '../../src/shared/ipc'
@@ -46,6 +47,25 @@ function outputText(sink: FakeSink): string {
     .filter((message): message is { t: 'output'; data: ArrayBuffer } => message.t === 'output')
     .map((message) => Buffer.from(message.data).toString('utf8'))
     .join('')
+}
+
+/** 进程是否还活着：0 号信号只做存在性检查，不真正投递。 */
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitUntil(predicate: () => boolean, timeoutMs = 10_000): Promise<boolean> {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (predicate()) return true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return predicate()
 }
 
 async function waitForOutput(sink: FakeSink, needle: string, timeoutMs = 10_000): Promise<string> {
@@ -118,5 +138,24 @@ describeOnWindows('SessionManager 本地会话', () => {
 
     manager.close(sessionId)
     expect(manager.size).toBe(0)
+  })
+
+  it('关掉本地 shell 时真的杀掉进程，不留孤儿进程', async () => {
+    const shell = await openLocalShell({
+      cols: 80,
+      rows: 24,
+      // cmd /k 会一直停在提示符，正好用来验证 close 是杀进程而不是只关通道。
+      localShell: 'cmd.exe',
+      localShellArgs: '/k',
+      onOutput: () => {},
+      onEvent: () => {},
+    })
+    const pid = shell.pid
+    expect(pid).toBeGreaterThan(0)
+    expect(isAlive(pid)).toBe(true)
+
+    shell.close()
+
+    expect(await waitUntil(() => !isAlive(pid))).toBe(true)
   })
 })
