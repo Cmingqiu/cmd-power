@@ -1,6 +1,7 @@
 allowBuilds:
   cpu-features: false
   electron-winstaller: true
+  node-pty: false
   ssh2: false
 minimumReleaseAgeExclude:
   - '@types/node@26.6.11'
