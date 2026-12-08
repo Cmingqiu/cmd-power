@@ -461,8 +461,10 @@ export default function App() {
   }
 
   const hostIds = hostIdsOf(tabs)
-  /** 文件面板只属于 SSH 标签：活动标签是本地时整块（含分隔条）不渲染，终端占满。 */
-  const hasFilePanel = active?.kind === 'ssh'
+  /** 有 SSH 主机就挂载面板：按主机实例常挂载，切到本地标签再切回时浏览状态不丢。 */
+  const hasFilePanel = hostIds.length > 0
+  /** 只有活动标签是 SSH 时才显示；本地标签下隐藏面板与分隔条，终端占满。 */
+  const showFilePanel = active?.kind === 'ssh'
 
   return (
     <div className="app">
@@ -513,7 +515,11 @@ export default function App() {
         className="workspace"
         style={
           hasFilePanel
-            ? { gridTemplateColumns: `minmax(0, 1fr) auto ${effectivePanelWidth}px` }
+            ? {
+                gridTemplateColumns: showFilePanel
+                  ? `minmax(0, 1fr) auto ${effectivePanelWidth}px`
+                  : 'minmax(0, 1fr)',
+              }
             : undefined
         }
       >
@@ -551,28 +557,33 @@ export default function App() {
             })}
           </div>
           {tabs.tabs.length === 0 && (
-            <div className="terminal-hint">点击右上角「主机」添加并连接一台服务器</div>
+            <div className="terminal-hint">
+              点击右上角「主机」连接服务器，或从「主机」对话框开一个本地终端。
+            </div>
           )}
         </section>
         {hasFilePanel && (
           <>
-            <div
-              className="workspace__splitter"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="调整文件面板宽度"
-              aria-valuenow={Math.round(effectivePanelWidth)}
-              aria-valuemin={FILE_PANEL_MIN_WIDTH}
-              aria-valuemax={panelWidthMax}
-              tabIndex={0}
-              onPointerDown={startSplitterDrag}
-              onPointerMove={moveSplitter}
-              onPointerUp={endSplitterDrag}
-              onPointerCancel={endSplitterDrag}
-              onDoubleClick={() => commitPanelWidth(FILE_PANEL_DEFAULT_WIDTH)}
-              onKeyDown={onSplitterKeyDown}
-            />
-            <aside className="file-pane" aria-label="远程文件">
+            {showFilePanel && (
+              <div
+                className="workspace__splitter"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调整文件面板宽度"
+                aria-valuenow={Math.round(effectivePanelWidth)}
+                aria-valuemin={FILE_PANEL_MIN_WIDTH}
+                aria-valuemax={panelWidthMax}
+                tabIndex={0}
+                onPointerDown={startSplitterDrag}
+                onPointerMove={moveSplitter}
+                onPointerUp={endSplitterDrag}
+                onPointerCancel={endSplitterDrag}
+                onDoubleClick={() => commitPanelWidth(FILE_PANEL_DEFAULT_WIDTH)}
+                onKeyDown={onSplitterKeyDown}
+              />
+            )}
+            {/* 常挂载只隐藏：切回 SSH 标签时展开链与暂停跟随不丢；display:none 同时移出可访问性树。 */}
+            <aside className="file-pane" aria-label="远程文件" style={showFilePanel ? undefined : { display: 'none' }}>
               {hostIds.map((hostId) => {
                 const hostTabs = tabs.tabs.filter((tab) => tab.host.id === hostId)
                 const activeForHost = active?.host.id === hostId ? active : undefined

@@ -10,6 +10,12 @@ type Props = {
   onNew: () => void
 }
 
+/** 标签悬浮提示：本地标签没有主机地址，用实际 shell 名代替 username@host:port。 */
+function tabTooltip(tab: Tab): string {
+  if (tab.kind === 'local') return tab.shellName ? `${tab.title} · ${tab.shellName}` : tab.title
+  return `${tab.title} · ${tab.host.username}@${tab.host.host}:${tab.host.port}`
+}
+
 /** 标签栏：单击切换、双击重命名、× 关闭；数量超出宽度时横向滚动。 */
 export default function TabBar({ tabs, activeId, onActivate, onClose, onRename, onNew }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -49,7 +55,7 @@ export default function TabBar({ tabs, activeId, onActivate, onClose, onRename, 
                 role="tab"
                 aria-selected={active}
                 className="tab__label"
-                title={`${tab.title} · ${tab.host.username}@${tab.host.host}:${tab.host.port}`}
+                title={tabTooltip(tab)}
                 onClick={() => onActivate(tab.id)}
                 onDoubleClick={() => {
                   setEditingId(tab.id)

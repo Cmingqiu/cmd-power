@@ -1,7 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { startTestSshServer } from '../fixtures/ssh-server'
+import { VirtualFs } from '../fixtures/virtual-fs'
 
 /** 每个用例独立数据目录：本地 shell 设置会在用例间持久化，不能互相污染。 */
 async function launchApp(): Promise<{ app: ElectronApplication; userData: string }> {
@@ -64,6 +66,28 @@ async function waitForSetting(userData: string, key: string, value: string): Pro
     .toBe(value)
 }
 
+/** 当前活动的文件面板：同一时间只应有一个可访问的实例。 */
+function activePanel(page: Page) {
+  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+}
+
+/** 连上一台导入主机（补密码 + 首次信任指纹）。 */
+async function connectImportedHost(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '主机' }).click()
+  await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
+  const passwordDialog = page.getByRole('dialog', { name: '输入密码' })
+  await expect(passwordDialog).toBeVisible({ timeout: 10_000 })
+  await passwordDialog.getByLabel('密码').fill('test-password')
+  await passwordDialog.getByRole('button', { name: '连接' }).click()
+  const hostKeyDialog = page.getByRole('dialog', { name: '确认服务器指纹' })
+  const promptVisible = await hostKeyDialog
+    .waitFor({ state: 'visible', timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (promptVisible) await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
+  await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+}
+
 test('启动即有本地终端：能执行命令、不显示文件面板，可再开一个并切换 shell', async () => {
   test.setTimeout(180_000)
   const { app, userData } = await launchApp()
@@ -71,7 +95,10 @@ test('启动即有本地终端：能执行命令、不显示文件面板，可�
     const page = await app.firstWindow()
 
     // —— 启动自动开一个本地标签并连上真 PTY ——
-    await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible({ timeout: 20_000 })
+    const localTab = page.getByRole('tab', { name: '本地终端', exact: true })
+    await expect(localTab).toBeVisible({ timeout: 20_000 })
+    // 本地标签没有主机地址，tooltip 不能出现伪主机的 @localhost:0
+    await expect(localTab).not.toHaveAttribute('title', /@localhost/)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     // 本地标签没有远端目录，文件面板整块（含分隔条）不渲染
     await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
@@ -100,6 +127,56 @@ test('启动即有本地终端：能执行命令、不显示文件面板，可�
     await expect(page.locator('[data-status="connected"]')).toContainText('cmd', { timeout: 20_000 })
   } finally {
     await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('切到本地标签再切回 SSH：面板展开态与暂停跟随都保留', async () => {
+  test.setTimeout(180_000)
+  const server = await startTestSshServer({
+    sftp: new VirtualFs({ '/etc': 'dir', '/etc/motd': 'hello\n' }),
+  })
+  const userData = await mkdtemp(join(tmpdir(), 'cmdpower-local-'))
+  try {
+    await mkdir(join(userData, '.ssh'), { recursive: true })
+    await writeFile(
+      join(userData, '.ssh', 'config'),
+      ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
+      'utf8',
+    )
+    const app = await electron.launch({
+      args: ['.'],
+      env: {
+        ...process.env,
+        CMDPOWER_USER_DATA: userData,
+        CMDPOWER_NO_WEBGL: '1',
+        USERPROFILE: userData,
+        HOME: userData,
+      },
+    })
+    try {
+      const page = await app.firstWindow()
+      await connectImportedHost(page)
+
+      // 手动展开 /etc 即接管面板并暂停跟随，这是切标签后要保留的浏览状态。
+      await activePanel(page).getByRole('button', { name: /etc\// }).click()
+      await expect(page.getByText('已暂停跟随')).toBeVisible()
+      await expect(activePanel(page).getByRole('button', { name: /motd/ })).toBeVisible()
+
+      // 切到本地标签：面板与分隔条隐藏、终端占满，但面板实例仍挂载。
+      await openLocalTabFromHostsDialog(page)
+      await expect(page.getByRole('tab')).toHaveCount(3)
+      await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
+
+      // 切回 SSH 标签：展开链与暂停跟随都还在，不用重新点开。
+      await page.getByRole('tab', { name: /imported-box$/ }).click()
+      await expect(page.getByText('已暂停跟随')).toBeVisible({ timeout: 10_000 })
+      await expect(activePanel(page).getByRole('button', { name: /motd/ })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await server.close()
     await rm(userData, { recursive: true, force: true })
   }
 })
