@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
   DEFAULT_APP_SETTINGS,
+  FILE_PANEL_DEFAULT_WIDTH,
+  FILE_PANEL_MIN_WIDTH,
   TERMINAL_PORT_CHANNEL,
   type AddHostInput,
   type AppSettings,
@@ -14,6 +17,7 @@ import { ApiError, api } from './api'
 import { ConfirmDialog, HostKeyDialog, HostsDialog, PasswordDialog } from './dialogs'
 import { describeFailure } from './error-text'
 import FilePanel from './FilePanel'
+import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
 import { PathHistory } from './path-history'
@@ -51,6 +55,19 @@ const STATUS_TEXT: Record<Status, string> = {
 /** 等待凭据期间仍算「连接中」，但不再重复发起连接。 */
 const WAITING_CREDENTIAL = '等待输入凭据'
 
+/** 分隔条方向键每次微调的像素数。 */
+const SPLITTER_STEP = 16
+
+type SplitterDrag = {
+  pointerId: number
+  startX: number
+  startWidth: number
+  /** rAF 句柄，0 表示当前没有待执行的帧。 */
+  frame: number
+  /** 最新一次 pointermove 算出的宽度，等下一帧再写进 state。 */
+  pending: number
+}
+
 export default function App() {
   const [info, setInfo] = useState<AppInfoView | null>(null)
   const [hosts, setHosts] = useState<HostSummary[]>([])
@@ -66,6 +83,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [homeDirs, setHomeDirs] = useState<Record<string, string>>({})
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null)
+  const [panelWidth, setPanelWidth] = useState(FILE_PANEL_DEFAULT_WIDTH)
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
 
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
@@ -80,10 +99,14 @@ export default function App() {
   const homeFetchedRef = useRef(new Set<string>())
   /** 已经把端口接到终端的会话。 */
   const attachedRef = useRef(new Set<string>())
+  /** 分隔条拖动中的临时状态；不在 React state 里，避免 pointermove 逐帧触发渲染。 */
+  const splitterDragRef = useRef<SplitterDrag | null>(null)
 
   const active = activeTab(tabs)
   const status: Status = active?.status ?? 'idle'
   const statusDetail = active ? (active.detail ?? active.host.name) : undefined
+  const panelWidthMax = filePanelMaxWidth(viewportWidth)
+  const effectivePanelWidth = clampFilePanelWidth(panelWidth, viewportWidth)
 
   /** 只由弹窗内的操作触发刷新：失败上抛，由弹窗就地显示原因（全屏遮罩会盖住全局错误条）。 */
   const refreshHosts = useCallback(async (): Promise<void> => {
@@ -121,6 +144,19 @@ export default function App() {
     return () => {
       cancelled = true
     }
+  }, [])
+
+  // 设置是宽度的唯一真值：启动读回、落盘回显都从这里同步到本地状态。
+  useEffect(() => {
+    setPanelWidth(settings.filePanelWidth)
+  }, [settings.filePanelWidth])
+
+  // 60% 上限依赖窗口宽度；窗口缩放后重新夹取，终端不会被挤到不可用。
+  useEffect(() => {
+    const onWindowResize = (): void => setViewportWidth(window.innerWidth)
+    onWindowResize()
+    window.addEventListener('resize', onWindowResize)
+    return () => window.removeEventListener('resize', onWindowResize)
   }, [])
 
   // 端口由 preload 用 window.postMessage 转交，这里校验来源并缓存，等标签拿到 sessionId 再接线。
@@ -282,6 +318,61 @@ export default function App() {
       .catch((caught) => setError(describeFailure(caught)))
   }, [])
 
+  /** 宽度只有拖动结束/键盘/双击落定时才写盘，拖动过程中只改本地状态。 */
+  const commitPanelWidth = useCallback(
+    (next: number): void => {
+      const clamped = clampFilePanelWidth(next, viewportWidth)
+      setPanelWidth(clamped)
+      if (clamped !== settings.filePanelWidth) updateSettings({ filePanelWidth: clamped })
+    },
+    [settings.filePanelWidth, updateSettings, viewportWidth],
+  )
+
+  const startSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    event.currentTarget.focus()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    splitterDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: effectivePanelWidth,
+      frame: 0,
+      pending: effectivePanelWidth,
+    }
+  }
+
+  /** 拖动中每帧最多更新一次宽度：pointermove 很密，逐条 setState 会让终端反复重排。 */
+  const moveSplitter = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = splitterDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    drag.pending = clampFilePanelWidth(drag.startWidth - (event.clientX - drag.startX), viewportWidth)
+    if (drag.frame !== 0) return
+    drag.frame = window.requestAnimationFrame(() => {
+      drag.frame = 0
+      setPanelWidth(drag.pending)
+    })
+  }
+
+  const endSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = splitterDragRef.current
+    if (!drag) return
+    if (drag.frame !== 0) {
+      window.cancelAnimationFrame(drag.frame)
+      drag.frame = 0
+    }
+    splitterDragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    commitPanelWidth(drag.pending)
+  }
+
+  const onSplitterKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    commitPanelWidth(effectivePanelWidth + (event.key === 'ArrowLeft' ? SPLITTER_STEP : -SPLITTER_STEP))
+  }
+
   const clearHistory = useCallback((): void => {
     void api.history
       .clear()
@@ -342,6 +433,8 @@ export default function App() {
   }
 
   const hostIds = hostIdsOf(tabs)
+  /** 文件面板与分隔条只在有主机（SSH）标签时存在；否则终端独占整行。 */
+  const hasFilePanel = hostIds.length > 0
 
   return (
     <div className="app">
@@ -388,7 +481,14 @@ export default function App() {
         </div>
       )}
 
-      <main className="workspace">
+      <main
+        className="workspace"
+        style={
+          hasFilePanel
+            ? { gridTemplateColumns: `minmax(0, 1fr) auto ${effectivePanelWidth}px` }
+            : undefined
+        }
+      >
         <section className="terminal-pane" aria-label="终端">
           <div className="terminal-stack">
             {tabs.tabs.map((tab) => {
@@ -426,33 +526,52 @@ export default function App() {
             <div className="terminal-hint">点击右上角「主机」添加并连接一台服务器</div>
           )}
         </section>
-        <aside className="file-pane" aria-label="远程文件">
-          {hostIds.length === 0 && <div className="file-pane__hint">连接主机后显示远端目录</div>}
-          {hostIds.map((hostId) => {
-            const hostTabs = tabs.tabs.filter((tab) => tab.host.id === hostId)
-            const activeForHost = active?.host.id === hostId ? active : undefined
-            // 同一主机共享连接，活动标签正在重连时先用同主机其它标签的会话撑住面板。
-            const sessionId = activeForHost?.sessionId ?? hostTabs.find((tab) => tab.sessionId)?.sessionId
-            const visible = Boolean(activeForHost)
-            return (
-              <div
-                key={hostId}
-                className="file-pane__host"
-                data-host-id={hostId}
-                aria-hidden={!visible}
-                style={{ display: visible ? 'block' : 'none' }}
-              >
-                <FilePanel
-                  sessionId={sessionId}
-                  cwd={activeForHost?.cwd}
-                  connectionState={activeForHost?.status ?? 'connecting'}
-                  followEnabled={settings.followEnabled}
-                  onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
-                />
-              </div>
-            )
-          })}
-        </aside>
+        {hasFilePanel && (
+          <>
+            <div
+              className="workspace__splitter"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整文件面板宽度"
+              aria-valuenow={Math.round(effectivePanelWidth)}
+              aria-valuemin={FILE_PANEL_MIN_WIDTH}
+              aria-valuemax={panelWidthMax}
+              tabIndex={0}
+              onPointerDown={startSplitterDrag}
+              onPointerMove={moveSplitter}
+              onPointerUp={endSplitterDrag}
+              onPointerCancel={endSplitterDrag}
+              onDoubleClick={() => commitPanelWidth(FILE_PANEL_DEFAULT_WIDTH)}
+              onKeyDown={onSplitterKeyDown}
+            />
+            <aside className="file-pane" aria-label="远程文件">
+              {hostIds.map((hostId) => {
+                const hostTabs = tabs.tabs.filter((tab) => tab.host.id === hostId)
+                const activeForHost = active?.host.id === hostId ? active : undefined
+                // 同一主机共享连接，活动标签正在重连时先用同主机其它标签的会话撑住面板。
+                const sessionId = activeForHost?.sessionId ?? hostTabs.find((tab) => tab.sessionId)?.sessionId
+                const visible = Boolean(activeForHost)
+                return (
+                  <div
+                    key={hostId}
+                    className="file-pane__host"
+                    data-host-id={hostId}
+                    aria-hidden={!visible}
+                    style={{ display: visible ? 'block' : 'none' }}
+                  >
+                    <FilePanel
+                      sessionId={sessionId}
+                      cwd={activeForHost?.cwd}
+                      connectionState={activeForHost?.status ?? 'connecting'}
+                      followEnabled={settings.followEnabled}
+                      onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
+                    />
+                  </div>
+                )
+              })}
+            </aside>
+          </>
+        )}
       </main>
 
       {dialogOpen && (

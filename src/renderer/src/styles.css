@@ -244,8 +244,27 @@ select:focus {
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 300px;
+  /* 无文件面板时终端独占整行；有面板时 App 用内联样式给出三列：终端 / 分隔条 / 面板宽度。 */
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
+}
+
+.workspace__splitter {
+  width: 5px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.workspace__splitter:hover,
+.workspace__splitter:focus-visible {
+  background: var(--accent);
+  opacity: 0.5;
+  outline: none;
 }
 
 .terminal-pane {
