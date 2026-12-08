@@ -15,6 +15,7 @@ export const IPC = {
   clipboardRead: 'clipboard:read',
   clipboardWrite: 'clipboard:write',
   sessionOpen: 'session:open',
+  sessionOpenLocal: 'session:openLocal',
   sessionClose: 'session:close',
   sessionResize: 'session:resize',
   sessionCwd: 'session:cwd',
@@ -76,6 +77,18 @@ export type SessionOpenInput = {
 
 export type SessionOpenResult = {
   sessionId: string
+}
+
+/** 本地终端：不连 SSH，直接在本机 PTY 里起 shell。 */
+export type SessionOpenLocalInput = {
+  cols: number
+  rows: number
+}
+
+export type SessionOpenLocalResult = {
+  sessionId: string
+  /** 实际运行的 shell 名（pwsh / powershell / cmd / 自定义文件名）。 */
+  shellName: string
 }
 
 export type RemoveHostResult = {

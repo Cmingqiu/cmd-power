@@ -7,6 +7,7 @@ export const ERROR_TEXT: Record<string, string> = {
   E_KEY_PASSPHRASE: '私钥口令错误',
   E_METHOD_REJECTED: '服务器拒绝了这个认证方式',
   E_HOSTKEY_MISMATCH: '服务器公钥与已记录的不一致，已阻断连接（存在中间人风险）',
+  E_LOCAL_SHELL: '本地终端启动失败：请检查设置里的 shell 路径是否存在',
   E_UNKNOWN: '连接失败：未知原因',
 }
 

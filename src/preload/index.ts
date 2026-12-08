@@ -21,6 +21,8 @@ import {
   type RemoveHostResult,
   type SessionCwdEvent,
   type SessionOpenInput,
+  type SessionOpenLocalInput,
+  type SessionOpenLocalResult,
   type SessionOpenResult,
   type SessionTransfersResult,
   type SetHostAliasInput,
@@ -60,6 +62,8 @@ const api = {
     ipcRenderer.invoke(IPC.historyClearHost, hostId),
   openSession: (input: SessionOpenInput): Promise<IpcResult<SessionOpenResult>> =>
     ipcRenderer.invoke(IPC.sessionOpen, input),
+  openLocalSession: (input: SessionOpenLocalInput): Promise<IpcResult<SessionOpenLocalResult>> =>
+    ipcRenderer.invoke(IPC.sessionOpenLocal, input),
   closeSession: (sessionId: string): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.sessionClose, sessionId),
   answerHostKey: (payload: HostKeyAnswerPayload): Promise<IpcResult<null>> =>
     ipcRenderer.invoke(IPC.hostKeyAnswer, payload),

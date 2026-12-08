@@ -17,6 +17,7 @@
     "test:e2e": "electron-vite build && playwright test"
   },
   "dependencies": {
+    "node-pty": "^1.1.0",
     "ssh2": "^1.17.0",
     "zod": "^4.6.7"
   },
@@ -54,11 +55,14 @@
     },
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.pdb",
+      "!**/node_modules/node-pty/prebuilds/darwin-*"
     ],
     "asar": true,
     "asarUnpack": [
-      "**/*.node"
+      "**/*.node",
+      "**/node_modules/node-pty/**"
     ],
     "npmRebuild": false,
     "win": {

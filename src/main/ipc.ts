@@ -28,6 +28,8 @@ import {
   type KnownHostDto,
   type RemoveHostResult,
   type SessionOpenInput,
+  type SessionOpenLocalInput,
+  type SessionOpenLocalResult,
   type SessionOpenResult,
   type SessionTransfersResult,
   type SettingsPatch,
@@ -78,6 +80,11 @@ const sessionOpenSchema = z.object({
   cols: z.number().int().positive(),
   rows: z.number().int().positive(),
   password: z.string().optional(),
+})
+
+const sessionOpenLocalSchema = z.object({
+  cols: z.number().int().positive(),
+  rows: z.number().int().positive(),
 })
 
 const setAliasSchema = z.object({
@@ -285,6 +292,37 @@ export function registerIpc(deps: IpcDependencies): {
     }
   }
 
+  /** 本地终端：不连 SSH，直接在本机 PTY 里起 shell；失败码固定 E_LOCAL_SHELL。 */
+  const openLocalSession = async (input: SessionOpenLocalInput): Promise<IpcResult<SessionOpenLocalResult>> => {
+    const window = deps.getWindow()
+    if (!window) return failure('E_NO_WINDOW', '窗口不存在')
+
+    const settings = await deps.settings.read()
+    const sessionId = randomUUID()
+    const { port1, port2 } = new MessageChannelMain()
+    const sink = sinkFor(port2)
+
+    // 先把端口交给渲染进程，再起 shell：输出会先在端口里排队，不会丢首屏。
+    window.webContents.postMessage(TERMINAL_PORT_CHANNEL, { type: TERMINAL_PORT_CHANNEL, sessionId }, [port1])
+
+    try {
+      const { shellName } = await sessions.openLocal({
+        sessionId,
+        sink,
+        cols: input.cols,
+        rows: input.rows,
+        localShell: settings.localShell,
+        localShellArgs: settings.localShellArgs,
+      })
+      return ok({ sessionId, shellName })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      sink.post({ t: 'error', code: 'E_LOCAL_SHELL', message })
+      sink.close()
+      return failure('E_LOCAL_SHELL', message)
+    }
+  }
+
   ipcMain.handle(IPC.appInfo, () =>
     ok({ version: app.getVersion(), platform: process.platform, electron: process.versions.electron }),
   )
@@ -384,6 +422,15 @@ export function registerIpc(deps: IpcDependencies): {
     if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
     return await openSession(parsed.data)
   })
+
+  ipcMain.handle(
+    IPC.sessionOpenLocal,
+    async (_event, raw: unknown): Promise<IpcResult<SessionOpenLocalResult>> => {
+      const parsed = sessionOpenLocalSchema.safeParse(raw)
+      if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
+      return await openLocalSession(parsed.data)
+    },
+  )
 
   ipcMain.handle(IPC.sessionClose, (_event, sessionId: unknown): IpcResult<boolean> => {
     if (typeof sessionId !== 'string') return failure('E_BAD_INPUT', '参数不合法')

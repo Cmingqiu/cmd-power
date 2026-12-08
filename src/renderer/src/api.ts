@@ -9,6 +9,7 @@ import type {
   IpcResult,
   KnownHostDto,
   SessionOpenInput,
+  SessionOpenLocalInput,
   SettingsPatch,
 } from '../../shared/ipc'
 
@@ -37,6 +38,7 @@ export const api = {
   remove: (sessionId: string, path: string, kind: 'dir' | 'file') =>
     unwrap(window.cmdpower.remove(sessionId, path, kind)),
   openSession: (input: SessionOpenInput) => unwrap(window.cmdpower.openSession(input)),
+  openLocalSession: (input: SessionOpenLocalInput) => unwrap(window.cmdpower.openLocalSession(input)),
   closeSession: (sessionId: string) => unwrap(window.cmdpower.closeSession(sessionId)),
   answerHostKey: (payload: HostKeyAnswerPayload) => unwrap(window.cmdpower.answerHostKey(payload)),
   listKnownHosts: (): Promise<KnownHostDto[]> => unwrap(window.cmdpower.listKnownHosts()),
