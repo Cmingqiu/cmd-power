@@ -1,0 +1,98 @@
+import { readFile } from 'node:fs/promises'
+import { describe, expect, it } from 'vitest'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DEFAULT_SETTINGS, SettingsStore } from '../../src/main/store/settings'
+
+async function tempDir(): Promise<string> {
+  return await mkdtemp(join(tmpdir(), 'cmdpower-settings-'))
+}
+
+describe('SettingsStore', () => {
+  it('没有设置文件时返回完整默认值', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      expect(await store.read()).toEqual(DEFAULT_SETTINGS)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('写入后重建实例仍能读到（持久化）', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      await store.update({ fontSize: 16, acceptKey: 'right-arrow', hintsEnabled: false })
+      const reopened = new SettingsStore(directory)
+      const settings = await reopened.read()
+      expect(settings.fontSize).toBe(16)
+      expect(settings.acceptKey).toBe('right-arrow')
+      expect(settings.hintsEnabled).toBe(false)
+      // 未涉及字段保持默认值。
+      expect(settings.scrollback).toBe(DEFAULT_SETTINGS.scrollback)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('非法值与超范围值在读取时回落到默认值或安全范围', async () => {
+    const directory = await tempDir()
+    try {
+      await writeFile(
+        join(directory, 'settings.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          fontSize: 999,
+          lineHeight: 0.1,
+          scrollback: -10,
+          acceptKey: 'space',
+          cursorStyle: 'beam',
+          pasteNewline: 'replace',
+          snippets: 'not-an-array',
+          initCommands: ['nope'],
+        }),
+        'utf8',
+      )
+      const settings = await new SettingsStore(directory).read()
+      expect(settings.fontSize).toBe(DEFAULT_SETTINGS.fontSize)
+      expect(settings.lineHeight).toBe(DEFAULT_SETTINGS.lineHeight)
+      expect(settings.scrollback).toBe(DEFAULT_SETTINGS.scrollback)
+      expect(settings.acceptKey).toBe('tab')
+      expect(settings.cursorStyle).toBe('block')
+      expect(settings.pasteNewline).toBe('keep')
+      expect(settings.snippets).toEqual([])
+      expect(settings.initCommands).toEqual({})
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('更新只合并给定字段，并原样保存片段与按主机初始化命令', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      const first = await store.update({ snippets: ['git status', 'docker compose up -d'] })
+      expect(first.snippets).toEqual(['git status', 'docker compose up -d'])
+      const second = await store.update({ initCommands: { 'ssh-config:box': 'export LANG=C.UTF-8' } })
+      expect(second.snippets).toEqual(['git status', 'docker compose up -d'])
+      expect(second.initCommands['ssh-config:box']).toBe('export LANG=C.UTF-8')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('配置文件损坏时回到默认值并备份', async () => {
+    const directory = await tempDir()
+    try {
+      await writeFile(join(directory, 'settings.json'), '{broken', 'utf8')
+      const settings = await new SettingsStore(directory).read()
+      expect(settings).toEqual(DEFAULT_SETTINGS)
+      const backup = await readFile(join(directory, 'settings.json.corrupt'), 'utf8').catch(() => '')
+      expect(backup).toBe('{broken')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})

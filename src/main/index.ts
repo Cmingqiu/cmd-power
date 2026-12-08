@@ -6,8 +6,20 @@ import { knownHostsPath, registerIpc } from './ipc'
 import { KnownHostsFile } from './ssh/known-hosts'
 import { SshPool } from './ssh/pool'
 import { HostsStore } from './store/hosts'
+import { HistoryStore } from './store/history'
+import { SettingsStore } from './store/settings'
 
 const RENDERER_DEV_URL = process.env['ELECTRON_RENDERER_URL']
+
+/** 生产环境在主进程侧再加一层 CSP，比 index.html 的 meta 更严：不放行内联脚本、不放行 data: 图片。 */
+const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self'",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+].join('; ')
 
 // 端到端测试用独立的数据目录，避免污染真实用户数据。
 if (process.env['CMDPOWER_USER_DATA']) {
@@ -63,6 +75,15 @@ function withTestFlags(url: string): string {
 }
 
 app.whenReady().then(() => {
+  // 开发态由 Vite dev server 承担页面来源与 HMR，生产态才收紧 CSP。
+  if (!RENDERER_DEV_URL) {
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [PRODUCTION_CSP] },
+      })
+    })
+  }
+
   // 终端的复制粘贴依赖剪贴板读写；只放开这两项，其余权限一律拒绝。
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
     callback(permission === 'clipboard-read' || permission === 'clipboard-sanitized-write')
@@ -70,10 +91,12 @@ app.whenReady().then(() => {
 
   const userData = app.getPath('userData')
   const hosts = new HostsStore(userData, createSafeStorageCipher())
+  const history = new HistoryStore(userData)
+  const settings = new SettingsStore(userData)
   const catalog = new HostCatalog({ hosts, aliasesFile: join(userData, 'config-aliases.json') })
   const knownHosts = new KnownHostsFile(knownHostsPath())
   const pool = new SshPool()
-  const services = registerIpc({ hosts, catalog, knownHosts, pool, getWindow: () => mainWindow })
+  const services = registerIpc({ hosts, history, settings, catalog, knownHosts, pool, getWindow: () => mainWindow })
   disposeServices = () => {
     services.dispose()
     pool.dispose()

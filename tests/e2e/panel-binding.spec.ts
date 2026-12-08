@@ -1,0 +1,151 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { startTestSshServer, type TestServer } from '../fixtures/ssh-server'
+import { VirtualFs } from '../fixtures/virtual-fs'
+
+let server: TestServer
+let userData: string
+
+/** 活动标签对应的文件面板：同一时间应当只有一个是可访问的。 */
+function activePanel(page: Page) {
+  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+}
+
+async function sendToPort(page: Page, index: number, text: string): Promise<void> {
+  await page.evaluate(
+    ({ portIndex, value }) => {
+      const ports = (window as unknown as { __termPorts?: MessagePort[] }).__termPorts
+      const port = ports?.[portIndex]
+      if (!port) throw new Error(`端口 ${portIndex} 尚未就绪`)
+      port.postMessage({ t: 'input', data: new TextEncoder().encode(value).buffer })
+    },
+    { portIndex: index, value: text },
+  )
+}
+
+async function enterPassword(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: '输入密码' })
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  await dialog.getByLabel('密码').fill('test-password')
+  await dialog.getByRole('button', { name: '连接' }).click()
+}
+
+test.beforeAll(async () => {
+  userData = await mkdtemp(join(tmpdir(), 'cmdpower-panel-'))
+  server = await startTestSshServer({
+    sftp: new VirtualFs({
+      '/etc': 'dir',
+      '/etc/motd': 'hello\n',
+      '/var': 'dir',
+      '/var/log': 'dir',
+      '/var/log/syslog': 'line\n',
+    }),
+  })
+  await mkdir(join(userData, '.ssh'), { recursive: true })
+  await writeFile(
+    join(userData, '.ssh', 'config'),
+    ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
+    'utf8',
+  )
+})
+
+test.afterAll(async () => {
+  await server.close()
+  await rm(userData, { recursive: true, force: true })
+})
+
+test('文件面板只跟随活动标签，主机切换后保留各自的浏览状态，断线后提示并在重连后恢复', async () => {
+  test.setTimeout(180_000)
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      CMDPOWER_USER_DATA: userData,
+      CMDPOWER_NO_WEBGL: '1',
+      USERPROFILE: userData,
+      HOME: userData,
+    },
+  })
+
+  try {
+    const page = await app.firstWindow()
+
+    // 标签一：导入主机（补密码 + 首次信任指纹）
+    await page.getByRole('button', { name: '主机' }).click()
+    await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
+    await enterPassword(page)
+    await page.getByRole('dialog', { name: '确认服务器指纹' }).getByRole('button', { name: '信任并继续' }).click()
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    const hostAPanelId = await activePanel(page).getAttribute('data-host-id')
+
+    // 标签二：同一主机的第二个标签
+    await page.getByRole('button', { name: '新建标签' }).click()
+    await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
+    await enterPassword(page)
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+    // 隐藏标签一上报的 cwd 只更新缓存，不驱动面板。
+    await sendToPort(page, 0, 'pwd-report:/var/log')
+    await expect(activePanel(page).getByText('跟随 /var/log')).toHaveCount(0)
+
+    // 切回标签一，面板跟随它自己的 cwd。
+    await page.getByRole('tab', { name: /imported-box$/ }).click()
+    await expect(activePanel(page).getByText('跟随 /var/log')).toBeVisible({ timeout: 10_000 })
+    await expect(activePanel(page).locator('.file-row--cwd')).toContainText('log')
+
+    // 非活动标签二上报 cwd，不改变面板。
+    await sendToPort(page, 1, 'pwd-report:/etc')
+    await expect(activePanel(page).getByText('跟随 /var/log')).toBeVisible()
+    await expect(activePanel(page).getByText('跟随 /etc')).toHaveCount(0)
+
+    // 切到标签二，面板跟随到 /etc。
+    await page.getByRole('tab', { name: 'imported-box (2)' }).click()
+    await expect(activePanel(page).getByText('跟随 /etc')).toBeVisible({ timeout: 10_000 })
+
+    // 手动展开目录即暂停跟随；这是按主机保存的状态。
+    await activePanel(page).getByRole('button', { name: /var\// }).click()
+    await expect(activePanel(page).getByText('已暂停跟随')).toBeVisible()
+
+    // 切标签不影响暂停状态，cwd 变化也不会把面板拽走。
+    await page.getByRole('tab', { name: /imported-box$/ }).click()
+    await expect(activePanel(page).getByText('已暂停跟随')).toBeVisible()
+    await expect(activePanel(page).getByText('跟随 /var/log')).toHaveCount(0)
+
+    // 第二台主机：面板换成它自己的实例，切回来时保留原来的暂停状态与展开项。
+    await page.getByRole('button', { name: '主机' }).click()
+    const hostsDialog = page.getByRole('dialog', { name: '主机管理' })
+    await hostsDialog.getByLabel('名称').fill('second-box')
+    await hostsDialog.getByLabel('地址').fill('127.0.0.1')
+    await hostsDialog.getByLabel('端口').fill(String(server.port))
+    await hostsDialog.getByLabel('用户').fill('tester')
+    await hostsDialog.getByLabel('密码', { exact: true }).fill('test-password')
+    await hostsDialog.getByRole('button', { name: '添加主机' }).click()
+    await hostsDialog.getByRole('button', { name: /second-box/ }).click()
+    await expect(page.getByRole('tab')).toHaveCount(3)
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+    const hostBPanelId = await activePanel(page).getAttribute('data-host-id')
+    expect(hostBPanelId).not.toBe(hostAPanelId)
+
+    await page.getByRole('tab', { name: /imported-box$/ }).click()
+    await expect(activePanel(page)).toHaveAttribute('data-host-id', hostAPanelId ?? '')
+    await expect(activePanel(page).getByText('已暂停跟随')).toBeVisible()
+
+    // —— 断线：面板必须停止读取并明确提示 ——
+    server.dropConnections()
+    await expect(page.locator('[data-status="closed"]')).toBeVisible({ timeout: 20_000 })
+    await expect(activePanel(page).getByText('连接已断开')).toBeVisible()
+
+    // —— 重连：面板恢复，保留原来的暂停状态与已展开的目录 ——
+    await page.getByRole('button', { name: '重连' }).click()
+    await enterPassword(page)
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    await expect(activePanel(page).getByText('已暂停跟随')).toBeVisible({ timeout: 10_000 })
+    await expect(activePanel(page).getByRole('button', { name: /var\// })).toBeVisible({ timeout: 10_000 })
+  } finally {
+    await app.close()
+  }
+})

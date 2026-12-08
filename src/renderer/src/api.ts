@@ -1,10 +1,15 @@
 import type {
   AddHostInput,
+  AppSettings,
   FsUploadBytesInput,
+  HistoryEntryDto,
+  HistoryRecordInput,
   HostKeyAnswerPayload,
   HostSummary,
   IpcResult,
+  KnownHostDto,
   SessionOpenInput,
+  SettingsPatch,
 } from '../../shared/ipc'
 
 export class ApiError extends Error {
@@ -34,6 +39,27 @@ export const api = {
   openSession: (input: SessionOpenInput) => unwrap(window.cmdpower.openSession(input)),
   closeSession: (sessionId: string) => unwrap(window.cmdpower.closeSession(sessionId)),
   answerHostKey: (payload: HostKeyAnswerPayload) => unwrap(window.cmdpower.answerHostKey(payload)),
+  listKnownHosts: (): Promise<KnownHostDto[]> => unwrap(window.cmdpower.listKnownHosts()),
+  removeKnownHost: (pattern: string) => unwrap(window.cmdpower.removeKnownHost(pattern)),
+  settings: {
+    get: (): Promise<AppSettings> => unwrap(window.cmdpower.getSettings()),
+    update: (patch: SettingsPatch): Promise<AppSettings> => unwrap(window.cmdpower.updateSettings(patch)),
+  },
+  clipboard: {
+    read: (): Promise<string> => unwrap(window.cmdpower.readClipboard()),
+    write: (text: string): Promise<null> => unwrap(window.cmdpower.writeClipboard(text)),
+  },
+  homeDir: (sessionId: string): Promise<string | undefined> =>
+    unwrap(window.cmdpower.homeDir(sessionId)).then((result) => result.path),
+  hasActiveTransfers: (sessionId: string): Promise<number> =>
+    unwrap(window.cmdpower.hasActiveTransfers(sessionId)).then((result) => result.active),
+  cancelSessionTransfers: (sessionId: string) => unwrap(window.cmdpower.cancelSessionTransfers(sessionId)),
+  history: {
+    list: (): Promise<HistoryEntryDto[]> => unwrap(window.cmdpower.listHistory()),
+    record: (input: HistoryRecordInput): Promise<HistoryEntryDto[]> => unwrap(window.cmdpower.recordHistory(input)),
+    clear: (): Promise<null> => unwrap(window.cmdpower.clearHistory()),
+    clearHost: (hostId: string): Promise<null> => unwrap(window.cmdpower.clearHistoryForHost(hostId)),
+  },
   onHostKeyPrompt: (handler: Parameters<typeof window.cmdpower.onHostKeyPrompt>[0]) =>
     window.cmdpower.onHostKeyPrompt(handler),
   onSessionCwd: (handler: Parameters<typeof window.cmdpower.onSessionCwd>[0]) =>

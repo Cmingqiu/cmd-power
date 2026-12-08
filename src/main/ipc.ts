@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { app, dialog, ipcMain, MessageChannelMain, type BrowserWindow } from 'electron'
+import { app, clipboard, dialog, ipcMain, MessageChannelMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
 import {
   IPC,
   TERMINAL_PORT_CHANNEL,
   type AddHostInput,
+  type AppSettings,
   type FsCheckConflictsInput,
   type FsCheckConflictsResult,
   type FsDownloadInput,
+  type FsHomeDirResult,
   type FsListInput,
   type FsMkdirInput,
   type FsPickDownloadDirResult,
@@ -17,14 +19,18 @@ import {
   type FsRenameInput,
   type FsUploadBytesInput,
   type FsUploadInput,
+  type HistoryEntryDto,
   type RemoteEntryDto,
   type HostKeyAnswerPayload,
   type HostKeyPromptPayload,
   type HostSummary,
   type IpcResult,
+  type KnownHostDto,
   type RemoveHostResult,
   type SessionOpenInput,
   type SessionOpenResult,
+  type SessionTransfersResult,
+  type SettingsPatch,
   type TerminalPortCommand,
   type TerminalPortMessage,
   type TransferProgress,
@@ -32,14 +38,18 @@ import {
 import { uniqueName } from './fs/unique-name'
 import { HostCatalog, type ResolvedHost } from './hosts/catalog'
 import { ConnectError, type ConnectRequest } from './ssh/connect'
-import { hostPattern, type KnownHostsFile } from './ssh/known-hosts'
+import { fingerprintSha256, hostPattern, type KnownHostsFile } from './ssh/known-hosts'
 import type { SshPool } from './ssh/pool'
 import { SessionManager, type TerminalSink } from './ssh/sessions'
 import { SftpError } from './ssh/sftp'
 import type { HostsStore } from './store/hosts'
+import type { HistoryStore } from './store/history'
+import type { SettingsStore } from './store/settings'
 
 export type IpcDependencies = {
   hosts: HostsStore
+  history: HistoryStore
+  settings: SettingsStore
   catalog: HostCatalog
   knownHosts: KnownHostsFile
   pool: SshPool
@@ -73,6 +83,11 @@ const sessionOpenSchema = z.object({
 const setAliasSchema = z.object({
   hostId: z.string().min(1),
   name: z.string(),
+})
+
+const historyRecordSchema = z.object({
+  command: z.string().min(1),
+  hostId: z.string().min(1),
 })
 
 const fsListSchema = z.object({ sessionId: z.string().min(1), path: z.string().min(1) })
@@ -133,7 +148,17 @@ function fsFailure(error: unknown): IpcResult<never> {
 
 const CREDENTIAL_MISSING = failure('E_AUTH_REQUIRED', '该主机没有保存凭据，请重新输入')
 
-export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; dispose: () => void } {
+/** 端到端测试用：给传输一个可观测的进行中窗口，用来验证「关标签前确认」。 */
+async function delayForTestTransfer(): Promise<void> {
+  const delayMs = Number(process.env['CMDPOWER_TEST_TRANSFER_DELAY_MS'] ?? 0)
+  if (!Number.isFinite(delayMs) || delayMs <= 0) return
+  await new Promise((resolve) => setTimeout(resolve, delayMs))
+}
+
+export function registerIpc(deps: IpcDependencies): {
+  sessions: SessionManager
+  dispose: () => void
+} {
   const sessions = new SessionManager(deps.pool, {
     onCwd: (sessionId, path) => {
       if (process.env['CMDPOWER_DEBUG']) console.log('[ipc] cwd', sessionId, path)
@@ -141,8 +166,14 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
     },
   })
   const pendingHostKeys = new Map<string, (accepted: boolean) => void>()
-  /** 进行中的传输：transferId → AbortController，用于「取消」。 */
-  const transfers = new Map<string, AbortController>()
+  /** 进行中的传输：transferId → 所属会话 + AbortController，用于取消与关标签前确认。 */
+  const transfers = new Map<string, { sessionId: string; controller: AbortController }>()
+
+  const activeTransfers = (sessionId: string): number => {
+    let count = 0
+    for (const entry of transfers.values()) if (entry.sessionId === sessionId) count += 1
+    return count
+  }
 
   const emitProgress = (progress: TransferProgress): void => {
     deps.getWindow()?.webContents.send(IPC.fsProgress, progress)
@@ -215,6 +246,7 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
 
     const resolved = await deps.catalog.resolve(input.hostId, input.password)
     if (!resolved.ok) return resolveAuthReason(resolved.reason)
+    const settings = await deps.settings.read()
 
     const sessionId = randomUUID()
     const { port1, port2 } = new MessageChannelMain()
@@ -241,6 +273,7 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
         rows: input.rows,
         sink,
         sessionId,
+        initCommand: settings.initCommands[input.hostId],
       })
       return ok({ sessionId })
     } catch (error) {
@@ -295,6 +328,57 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
     return ok(null)
   })
 
+  ipcMain.handle(IPC.knownHostsList, async (): Promise<IpcResult<KnownHostDto[]>> => {
+    const entries = await deps.knownHosts.list()
+    return ok(
+      entries.map((entry) => ({
+        host: entry.host,
+        keyType: entry.keyType,
+        fingerprint: fingerprintSha256(entry.keyBase64),
+      })),
+    )
+  })
+
+  ipcMain.handle(IPC.knownHostsRemove, async (_event, pattern: unknown): Promise<IpcResult<boolean>> => {
+    if (typeof pattern !== 'string' || pattern.length === 0) return failure('E_BAD_INPUT', '参数不合法')
+    return ok(await deps.knownHosts.remove(pattern))
+  })
+
+  ipcMain.handle(IPC.historyList, async (): Promise<IpcResult<HistoryEntryDto[]>> => ok(await deps.history.list()))
+
+  ipcMain.handle(IPC.historyRecord, async (_event, raw: unknown): Promise<IpcResult<HistoryEntryDto[]>> => {
+    const parsed = historyRecordSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
+    return ok(await deps.history.record(parsed.data))
+  })
+
+  ipcMain.handle(IPC.historyClear, async (): Promise<IpcResult<null>> => {
+    await deps.history.clear()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.historyClearHost, async (_event, hostId: unknown): Promise<IpcResult<null>> => {
+    if (typeof hostId !== 'string' || hostId.length === 0) return failure('E_BAD_INPUT', '参数不合法')
+    await deps.history.clearForHost(hostId)
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.settingsGet, async (): Promise<IpcResult<AppSettings>> => ok(await deps.settings.read()))
+
+  ipcMain.handle(IPC.clipboardRead, async (): Promise<IpcResult<string>> => ok(await clipboard.readText()))
+
+  ipcMain.handle(IPC.clipboardWrite, (_event, text: unknown): IpcResult<null> => {
+    if (typeof text !== 'string') return failure('E_BAD_INPUT', '参数不合法')
+    clipboard.writeText(text)
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.settingsUpdate, async (_event, raw: unknown): Promise<IpcResult<AppSettings>> => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return failure('E_BAD_INPUT', '参数不合法')
+    // 字段级校验与回落由 SettingsStore 的 normalize 负责：手改坏的配置不会让应用起不来。
+    return ok(await deps.settings.update(raw as SettingsPatch))
+  })
+
   ipcMain.handle(IPC.sessionOpen, async (_event, raw: unknown): Promise<IpcResult<SessionOpenResult>> => {
     const parsed = sessionOpenSchema.safeParse(raw)
     if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
@@ -304,6 +388,32 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
   ipcMain.handle(IPC.sessionClose, (_event, sessionId: unknown): IpcResult<boolean> => {
     if (typeof sessionId !== 'string') return failure('E_BAD_INPUT', '参数不合法')
     return ok(sessions.close(sessionId))
+  })
+
+  ipcMain.handle(IPC.sessionHasTransfers, (_event, sessionId: unknown): IpcResult<SessionTransfersResult> => {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return failure('E_BAD_INPUT', '参数不合法')
+    return ok({ active: activeTransfers(sessionId) })
+  })
+
+  ipcMain.handle(IPC.sessionCancelTransfers, (_event, sessionId: unknown): IpcResult<boolean> => {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return failure('E_BAD_INPUT', '参数不合法')
+    let cancelled = false
+    for (const entry of transfers.values()) {
+      if (entry.sessionId !== sessionId) continue
+      entry.controller.abort()
+      cancelled = true
+    }
+    return ok(cancelled)
+  })
+
+  ipcMain.handle(IPC.fsHomeDir, async (_event, sessionId: unknown): Promise<IpcResult<FsHomeDirResult>> => {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return failure('E_BAD_INPUT', '参数不合法')
+    try {
+      return ok({ path: await sessions.homeDir(sessionId) })
+    } catch {
+      // 拿不到家目录只是 `~` 候选不可用，不影响终端与文件面板。
+      return ok({})
+    }
   })
 
   ipcMain.handle(IPC.fsListDir, async (_event, raw: unknown): Promise<IpcResult<RemoteEntryDto[]>> => {
@@ -389,7 +499,7 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
     const input = parsed.data as FsUploadInput
     const transferId = randomUUID()
     const controller = new AbortController()
-    transfers.set(transferId, controller)
+    transfers.set(transferId, { sessionId: input.sessionId, controller })
     try {
       const fs = await sessions.remoteFs(input.sessionId)
       const existing = new Set((await fs.listDir(input.remoteDir)).map((entry) => entry.name))
@@ -466,9 +576,9 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
 
   ipcMain.handle(IPC.fsCancel, (_event, transferId: unknown): IpcResult<boolean> => {
     if (typeof transferId !== 'string') return failure('E_BAD_INPUT', '参数不合法')
-    const controller = transfers.get(transferId)
-    if (!controller) return ok(false)
-    controller.abort()
+    const entry = transfers.get(transferId)
+    if (!entry) return ok(false)
+    entry.controller.abort()
     return ok(true)
   })
 
@@ -478,8 +588,9 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
     const input = parsed.data as FsDownloadInput
     const transferId = randomUUID()
     const controller = new AbortController()
-    transfers.set(transferId, controller)
+    transfers.set(transferId, { sessionId: input.sessionId, controller })
     try {
+      await delayForTestTransfer()
       const fs = await sessions.remoteFs(input.sessionId)
       const name = basename(input.remotePath)
       await fs.download(
@@ -510,6 +621,8 @@ export function registerIpc(deps: IpcDependencies): { sessions: SessionManager; 
     dispose: () => {
       for (const resolve of pendingHostKeys.values()) resolve(false)
       pendingHostKeys.clear()
+      for (const entry of transfers.values()) entry.controller.abort()
+      transfers.clear()
       sessions.closeAll()
     },
   }

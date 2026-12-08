@@ -8,14 +8,23 @@ export const IPC = {
   hostsSetAlias: 'hosts:setAlias',
   hostKeyPrompt: 'hostkey:prompt',
   hostKeyAnswer: 'hostkey:answer',
+  knownHostsList: 'knownhosts:list',
+  knownHostsRemove: 'knownhosts:remove',
+  settingsGet: 'settings:get',
+  settingsUpdate: 'settings:update',
+  clipboardRead: 'clipboard:read',
+  clipboardWrite: 'clipboard:write',
   sessionOpen: 'session:open',
   sessionClose: 'session:close',
   sessionResize: 'session:resize',
   sessionCwd: 'session:cwd',
+  sessionHasTransfers: 'session:hasTransfers',
+  sessionCancelTransfers: 'session:cancelTransfers',
   fsListDir: 'fs:listDir',
   fsMkdir: 'fs:mkdir',
   fsRename: 'fs:rename',
   fsRemove: 'fs:remove',
+  fsHomeDir: 'fs:homeDir',
   fsPickUpload: 'fs:pickUpload',
   fsPickDownloadDir: 'fs:pickDownloadDir',
   fsCheckConflicts: 'fs:checkConflicts',
@@ -24,6 +33,10 @@ export const IPC = {
   fsDownload: 'fs:download',
   fsCancel: 'fs:cancel',
   fsProgress: 'fs:progress',
+  historyList: 'history:list',
+  historyRecord: 'history:record',
+  historyClear: 'history:clear',
+  historyClearHost: 'history:clear-host',
 } as const
 
 /** 终端数据面的端口通道名（main → preload → 渲染进程主世界）。 */
@@ -73,6 +86,19 @@ export type RemoveHostResult = {
 export type SetHostAliasInput = {
   hostId: string
   name: string
+}
+
+/** 命令历史全局共享，每条带来源主机标记；只在本机保存，不上传。 */
+export type HistoryEntryDto = {
+  command: string
+  hostId: string
+  lastUsed: number
+  useCount: number
+}
+
+export type HistoryRecordInput = {
+  command: string
+  hostId: string
 }
 
 /** 远端 shell 上报的当前目录（来自 OSC 7）。 */
@@ -143,6 +169,64 @@ export type HostKeyPromptPayload = {
   keyType: string
   fingerprint: string
 }
+
+/** 已知主机记录的管理视图：只暴露主机标识、算法与指纹，不回传公钥原文。 */
+export type KnownHostDto = {
+  host: string
+  keyType: string
+  fingerprint: string
+}
+
+export type AcceptKeySetting = 'tab' | 'right-arrow' | 'ctrl-space' | 'off'
+export type PasteNewlinePolicy = 'keep' | 'strip'
+export type TerminalCursorStyle = 'block' | 'underline' | 'bar'
+export type TerminalTheme = 'dark' | 'light'
+
+/** 应用设置：除初始化命令在下次连接生效外，其余均可热生效。 */
+export type AppSettings = {
+  hintsEnabled: boolean
+  acceptKey: AcceptKeySetting
+  candidateLimit: number
+  scrollback: number
+  pasteNewline: PasteNewlinePolicy
+  followEnabled: boolean
+  historyPaused: boolean
+  fontFamily: string
+  fontSize: number
+  lineHeight: number
+  cursorStyle: TerminalCursorStyle
+  theme: TerminalTheme
+  /** 用户片段：每行一条补全命令。 */
+  snippets: string[]
+  /** 每主机连接后执行的初始化命令（登录脚本）。 */
+  initCommands: Record<string, string>
+}
+
+export type SettingsPatch = Partial<AppSettings>
+
+/** 设置的出厂值：主进程与渲染层共用，避免两边默认值漂移。 */
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  hintsEnabled: true,
+  acceptKey: 'tab',
+  candidateLimit: 20,
+  scrollback: 5000,
+  pasteNewline: 'keep',
+  followEnabled: true,
+  historyPaused: false,
+  fontFamily: 'Cascadia Mono, Consolas, monospace',
+  fontSize: 13,
+  lineHeight: 1.2,
+  cursorStyle: 'block',
+  theme: 'dark',
+  snippets: [],
+  initCommands: {},
+}
+
+/** 远端家目录：用于 `~` 路径候选，拿不到时为空。 */
+export type FsHomeDirResult = { path?: string }
+
+/** 某会话上进行中的上传/下载数量。 */
+export type SessionTransfersResult = { active: number }
 
 export type HostKeyAnswerPayload = {
   requestId: string

@@ -64,6 +64,20 @@ afterEach(async () => {
   await Promise.all(harnesses.splice(0).map((harness) => disposeHostHarness(harness)))
 })
 
+async function waitForOutput(sink: FakeSink, needle: string, timeoutMs = 3_000): Promise<string> {
+  const started = Date.now()
+  let output = ''
+  while (Date.now() - started < timeoutMs) {
+    output = sink.messages
+      .filter((message): message is { t: 'output'; data: ArrayBuffer } => message.t === 'output')
+      .map((message) => Buffer.from(message.data).toString('utf8'))
+      .join('')
+    if (output.includes(needle)) return output
+    await delay(25)
+  }
+  return output
+}
+
 describe('SessionManager', () => {
   it('打开会话后能把输出送到端口，并把输入写回远端', async () => {
     const { server, harness, manager } = await setup()
@@ -80,12 +94,7 @@ describe('SessionManager', () => {
     expect(server.stats().ptySizes).toEqual([{ cols: 100, rows: 30 }])
 
     sink.emit({ t: 'input', data: Buffer.from('echo-hi').buffer as ArrayBuffer })
-    await delay(200)
-
-    const output = sink.messages
-      .filter((message): message is { t: 'output'; data: ArrayBuffer } => message.t === 'output')
-      .map((message) => Buffer.from(message.data).toString('utf8'))
-      .join('')
+    const output = await waitForOutput(sink, 'echo-hi')
     expect(output).toContain('echo-hi')
 
     expect(manager.close(sessionId)).toBe(true)

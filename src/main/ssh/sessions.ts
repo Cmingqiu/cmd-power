@@ -21,6 +21,8 @@ export type OpenSessionRequest = {
   sink: TerminalSink
   /** 由调用方指定会话 id，便于先把终端端口交给渲染进程再建立会话。 */
   sessionId?: string
+  /** 连接后执行的初始化命令（登录脚本），由设置里的每主机配置提供。 */
+  initCommand?: string
 }
 
 type SessionRecord = {
@@ -118,6 +120,10 @@ export class SessionManager {
         else shell?.resize(command.cols, command.rows)
       })
 
+      // 登录脚本不等用户输入：连接建立后立刻执行，等价于 XShell 的登录脚本。
+      const initCommand = request.initCommand?.trim()
+      if (initCommand) shell.write(`${initCommand}\r`)
+
       detachLost = lease.onLost(() => {
         finish({ t: 'close', reason: 'connection-lost' })
       })
@@ -156,6 +162,12 @@ export class SessionManager {
 
   has(sessionId: string): boolean {
     return this.sessions.has(sessionId)
+  }
+
+  /** 远端家目录，供 `~` 路径候选使用。 */
+  async homeDir(sessionId: string): Promise<string> {
+    const fs = await this.remoteFs(sessionId)
+    return await fs.home()
   }
 
   closeAll(): void {

@@ -3,21 +3,28 @@ import {
   IPC,
   TERMINAL_PORT_CHANNEL,
   type AddHostInput,
+  type AppSettings,
   type ConflictChoice,
   type FsCheckConflictsResult,
+  type FsHomeDirResult,
   type FsPickDownloadDirResult,
   type FsPickUploadResult,
   type FsUploadBytesInput,
+  type HistoryEntryDto,
+  type HistoryRecordInput,
   type HostKeyAnswerPayload,
   type HostKeyPromptPayload,
   type HostSummary,
   type IpcResult,
+  type KnownHostDto,
   type RemoteEntryDto,
   type RemoveHostResult,
   type SessionCwdEvent,
   type SessionOpenInput,
   type SessionOpenResult,
+  type SessionTransfersResult,
   type SetHostAliasInput,
+  type SettingsPatch,
   type TerminalPortHandoff,
   type TransferProgress,
 } from '../shared/ipc'
@@ -45,11 +52,31 @@ const api = {
     ipcRenderer.invoke(IPC.hostsRemove, hostId),
   setHostAlias: (input: SetHostAliasInput): Promise<IpcResult<null>> =>
     ipcRenderer.invoke(IPC.hostsSetAlias, input),
+  listHistory: (): Promise<IpcResult<HistoryEntryDto[]>> => ipcRenderer.invoke(IPC.historyList),
+  recordHistory: (input: HistoryRecordInput): Promise<IpcResult<HistoryEntryDto[]>> =>
+    ipcRenderer.invoke(IPC.historyRecord, input),
+  clearHistory: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.historyClear),
+  clearHistoryForHost: (hostId: string): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.historyClearHost, hostId),
   openSession: (input: SessionOpenInput): Promise<IpcResult<SessionOpenResult>> =>
     ipcRenderer.invoke(IPC.sessionOpen, input),
   closeSession: (sessionId: string): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.sessionClose, sessionId),
   answerHostKey: (payload: HostKeyAnswerPayload): Promise<IpcResult<null>> =>
     ipcRenderer.invoke(IPC.hostKeyAnswer, payload),
+  listKnownHosts: (): Promise<IpcResult<KnownHostDto[]>> => ipcRenderer.invoke(IPC.knownHostsList),
+  removeKnownHost: (pattern: string): Promise<IpcResult<boolean>> =>
+    ipcRenderer.invoke(IPC.knownHostsRemove, pattern),
+  getSettings: (): Promise<IpcResult<AppSettings>> => ipcRenderer.invoke(IPC.settingsGet),
+  updateSettings: (patch: SettingsPatch): Promise<IpcResult<AppSettings>> =>
+    ipcRenderer.invoke(IPC.settingsUpdate, patch),
+  readClipboard: (): Promise<IpcResult<string>> => ipcRenderer.invoke(IPC.clipboardRead),
+  writeClipboard: (text: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.clipboardWrite, text),
+  hasActiveTransfers: (sessionId: string): Promise<IpcResult<SessionTransfersResult>> =>
+    ipcRenderer.invoke(IPC.sessionHasTransfers, sessionId),
+  cancelSessionTransfers: (sessionId: string): Promise<IpcResult<boolean>> =>
+    ipcRenderer.invoke(IPC.sessionCancelTransfers, sessionId),
+  homeDir: (sessionId: string): Promise<IpcResult<FsHomeDirResult>> =>
+    ipcRenderer.invoke(IPC.fsHomeDir, sessionId),
   listDir: (sessionId: string, path: string): Promise<IpcResult<RemoteEntryDto[]>> =>
     ipcRenderer.invoke(IPC.fsListDir, { sessionId, path }),
   mkdir: (sessionId: string, path: string): Promise<IpcResult<null>> =>

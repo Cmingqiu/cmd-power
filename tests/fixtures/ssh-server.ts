@@ -22,6 +22,8 @@ export type TestServerStats = {
   shells: number
   ptySizes: { cols: number; rows: number }[]
   windowChanges: { cols: number; rows: number }[]
+  /** 远端 shell 收到的中断字节（Ctrl+C，\x03）次数。 */
+  interrupts: number
 }
 
 export type TestServer = {
@@ -88,6 +90,7 @@ export async function startTestSshServer(options: TestServerOptions = {}): Promi
     shells: 0,
     ptySizes: [],
     windowChanges: [],
+    interrupts: 0,
   }
 
   const server = new Server({ hostKeys: [hostKeyPem] }, (client) => {
@@ -170,17 +173,45 @@ export async function startTestSshServer(options: TestServerOptions = {}): Promi
         session.on('shell', (acceptShell) => {
           stats.shells += 1
           const stream = acceptShell()
+          let line = ''
+          let echoOn = true
+          const prompt = (): void => {
+            stream.write('\r\n$ ')
+          }
           stream.write('$ ')
           stream.on('data', (data: Buffer) => {
             const text = data.toString('utf8')
+            if (text.includes('\x03')) stats.interrupts += 1
             // 测试钩子：让远端「上报」当前目录，用来验证 OSC 7 跟随链路。
             if (text.startsWith('pwd-report:')) {
               stream.write(`\u001b]7;file://fixture${text.slice('pwd-report:'.length).trim()}\u0007`)
-              stream.write('\r\n$ ')
+              prompt()
               return
             }
-            if (text === '\r' || text === '\n') stream.write('\r\n$ ')
-            else stream.write(text)
+            // 普通输入（没有回车/退格）一次回显完，和真实 PTY 的批量回显一致。
+            if (!/[\r\n\x7f]/.test(text)) {
+              line += text
+              if (echoOn) stream.write(text)
+              return
+            }
+            for (const char of text) {
+              if (char === '\r' || char === '\n') {
+                // stty 钩子用来模拟「回显关闭」：提示层此时必须停止提示且不记录历史。
+                if (line.trim() === 'stty -echo') echoOn = false
+                else if (line.trim() === 'stty echo') echoOn = true
+                line = ''
+                prompt()
+                continue
+              }
+              if (char === '\x7f') {
+                line = line.slice(0, -1)
+                // 真实 shell 用「退格 空格 退格」让屏幕擦掉一个字符，不把 DEL 原样回显。
+                stream.write('\b \b')
+                continue
+              }
+              line += char
+              if (echoOn) stream.write(char)
+            }
           })
         })
       })

@@ -1,53 +1,139 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import type { TerminalPortMessage } from '../../../shared/ipc'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import type { AppSettings, TerminalPortMessage } from '../../../shared/ipc'
+import { api } from '../api'
+import type { AcceptKey } from '../hints/decide-key'
+import { HintsController, type CandidateSources } from '../hints/controller'
+import type { HistoryEntry } from '../hints/history-rules'
+import { historySeeds } from '../hints/history-rules'
+import { pathCandidates, type PathEntry } from '../hints/path-candidates'
+import { createGhostOverlay, type GhostOverlay } from './ghost-overlay'
 import { createTerminal, type TerminalBundle } from './xterm'
 
 export type TerminalHandle = {
   attach: (port: MessagePort) => void
   detach: () => void
   getSize: () => { cols: number; rows: number }
+  focus: () => void
   writeNotice: (text: string) => void
 }
 
 type Props = {
+  hostId: string
+  settings: AppSettings
+  homeDir?: string
+  /** 提示来源：命令历史全局共享、路径按主机隔离、片段来自设置。 */
+  historyEntries: () => readonly HistoryEntry[]
+  pathEntries: (hostId: string) => readonly PathEntry[]
+  onCommandCommitted: (line: string) => void
   onResize: (size: { cols: number; rows: number }) => void
   onRemoteClose: (reason: 'remote-closed' | 'local-closed' | 'connection-lost' | 'exit') => void
 }
 
-const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ onResize, onRemoteClose }, ref) {
+const NO_HINTS: CandidateSources = { seeds: [] }
+
+type SearchState = { open: boolean; query: string; found: boolean }
+
+/** 粘贴策略：strip 只去掉末尾一个换行，避免复制来的文本自动执行。 */
+function applyPastePolicy(text: string, policy: AppSettings['pasteNewline']): string {
+  return policy === 'strip' ? text.replace(/\r?\n$/, '') : text
+}
+
+const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(props, ref) {
   const hostRef = useRef<HTMLDivElement>(null)
   const bundleRef = useRef<TerminalBundle | undefined>(undefined)
   const portRef = useRef<MessagePort | undefined>(undefined)
-  const sizeHandlers = useRef(onResize)
-  sizeHandlers.current = onResize
-  const closeHandlers = useRef(onRemoteClose)
-  closeHandlers.current = onRemoteClose
+  const controllerRef = useRef<HintsController | undefined>(undefined)
+  const overlayRef = useRef<GhostOverlay | undefined>(undefined)
+  const sizeHandlers = useRef(props.onResize)
+  sizeHandlers.current = props.onResize
+  const closeHandlers = useRef(props.onRemoteClose)
+  closeHandlers.current = props.onRemoteClose
+  // 提示读取最新的设置/历史/路径来源；这些值随标签与会话变化，但控制器只创建一次。
+  const latest = useRef(props)
+  latest.current = props
+  const [search, setSearch] = useState<SearchState>({ open: false, query: '', found: true })
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const bundle = createTerminal(host)
+    const bundle = createTerminal(host, latest.current.settings)
     bundleRef.current = bundle
     const { term } = bundle
+
+    const buildSources = (line: string): CandidateSources => {
+      const current = latest.current
+      try {
+        const settings = current.settings
+        const seeds = [
+          ...historySeeds(current.historyEntries()),
+          ...settings.snippets.map((text) => ({ text, source: 'snippet' as const, lastUsed: 0, useCount: 1 })),
+        ]
+        return {
+          seeds,
+          paths: pathCandidates({
+            line,
+            cursor: line.length,
+            entries: current.pathEntries(current.hostId),
+            homeDir: current.homeDir,
+          }),
+        }
+      } catch {
+        // 候选来源异常时静默降级：宁可没有提示，也不能影响终端。
+        return NO_HINTS
+      }
+    }
+
+    const controller = new HintsController({
+      send: (data) => sendInput(data),
+      sources: buildSources,
+      enabled: latest.current.settings.hintsEnabled,
+      acceptKey: latest.current.settings.acceptKey,
+      candidateLimit: latest.current.settings.candidateLimit,
+    })
+    controllerRef.current = controller
+    const overlay = createGhostOverlay(host, term)
+    overlayRef.current = overlay
+    const detachDisplay = controller.onDisplay((display) => overlay.setText(display.ghostText))
+    const detachCommit = controller.onCommit((line) => latest.current.onCommandCommitted(line))
+
+    const sendUserInput = (data: string): void => {
+      controller.input(data)
+      sendInput(data)
+    }
 
     // Ctrl+C 双义：有选中复制并消费按键；无选中交给远端（中断）。
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true
+      // Ctrl+F 打开缓冲区搜索，不发给远端。
+      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setSearch((current) => ({ ...current, open: true }))
+        return false
+      }
+      // 提示层优先：Tab 接受、Esc 取消、候选可见时的 Enter 都由它决定是否拦截。
+      if (controller.keydown(event)) {
+        // 拦截后必须阻止浏览器默认行为（尤其 Tab 会把焦点移出终端，后续按键就发不到远端）。
+        event.preventDefault()
+        return false
+      }
       if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'c' && term.hasSelection()) {
-        void navigator.clipboard.writeText(term.getSelection())
+        void api.clipboard.write(term.getSelection())
         term.clearSelection()
         return false
       }
       if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'v') {
-        void navigator.clipboard.readText().then((text) => {
-          if (text) sendInput(text)
+        void api.clipboard.read().then((text) => {
+          if (text) sendUserInput(applyPastePolicy(text, latest.current.settings.pasteNewline))
         })
         return false
       }
       return true
     })
 
-    const dataSubscription = term.onData((data) => sendInput(data))
+    const dataSubscription = term.onData((data) => sendUserInput(data))
+    const renderSubscription = term.onRender(() => overlay.refresh())
+    const cursorSubscription = term.onCursorMove(() => overlay.refresh())
+    const scrollSubscription = term.onScroll(() => overlay.refresh())
 
     const resizeObserver = new ResizeObserver(() => {
       // 只有尺寸真的会变才 fit：否则 fit 引起的布局变化会再次触发 observer，形成自旋。
@@ -55,8 +141,10 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ o
       if (!proposed) return
       if (proposed.cols === term.cols && proposed.rows === term.rows) return
       bundle.fit()
+      overlay.refresh()
       const size = { cols: term.cols, rows: term.rows }
       sizeHandlers.current(size)
+      ;(window as unknown as { __termSize?: { cols: number; rows: number } }).__termSize = size
       const port = portRef.current
       if (port) port.postMessage({ t: 'resize', cols: size.cols, rows: size.rows })
     })
@@ -65,6 +153,15 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ o
     return () => {
       resizeObserver.disconnect()
       dataSubscription.dispose()
+      renderSubscription.dispose()
+      cursorSubscription.dispose()
+      scrollSubscription.dispose()
+      detachDisplay()
+      detachCommit()
+      controller.dispose()
+      controllerRef.current = undefined
+      overlay.dispose()
+      overlayRef.current = undefined
       portRef.current?.close()
       portRef.current = undefined
       bundle.dispose()
@@ -78,9 +175,30 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ o
         return
       }
       const bytes = new TextEncoder().encode(data)
-      port.postMessage({ t: 'input', data: bytes.buffer }, [bytes.buffer])
+      // 不传 transfer list：渲染进程 → 主进程的 MessagePort 在转移 ArrayBuffer 时会静默丢消息，
+      // 小输入用结构化克隆的开销可以忽略。
+      port.postMessage({ t: 'input', data: bytes.buffer })
     }
   }, [])
+
+  // 设置热生效：外观与回滚行数直接作用到已打开的标签，hints 开关/接受键同步给控制器。
+  useEffect(() => {
+    const bundle = bundleRef.current
+    if (!bundle) return
+    bundle.applySettings(props.settings)
+    controllerRef.current?.setEnabled(props.settings.hintsEnabled)
+    controllerRef.current?.setAcceptKey(props.settings.acceptKey as AcceptKey)
+    controllerRef.current?.setCandidateLimit(props.settings.candidateLimit)
+    const proposed = bundle.propose()
+    if (proposed && (proposed.cols !== bundle.term.cols || proposed.rows !== bundle.term.rows)) {
+      bundle.fit()
+      overlayRef.current?.refresh()
+      portRef.current?.postMessage({ t: 'resize', cols: bundle.term.cols, rows: bundle.term.rows })
+    }
+    // 调试钩子：e2e 用可见列/行变化证明字号等外观设置确实热生效。
+    const debugSize = window as unknown as { __termSize?: { cols: number; rows: number } }
+    debugSize.__termSize = { cols: bundle.term.cols, rows: bundle.term.rows }
+  }, [props.settings])
 
   useImperativeHandle(ref, () => ({
     attach: (port) => {
@@ -91,10 +209,17 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ o
       }
       portRef.current = port
       const term = bundleRef.current?.term
+      // 输出必须逐字节喂给终端，同时用流式解码器给提示层一份文本（UTF-8 可能跨批次）。
+      const decoder = new TextDecoder('utf-8')
       port.onmessage = (event: MessageEvent<TerminalPortMessage>) => {
         const message = event.data
         if (message.t === 'output') {
-          term?.write(new Uint8Array(message.data))
+          const bytes = new Uint8Array(message.data)
+          term?.write(bytes, () => {
+            controllerRef.current?.setAlternate(term?.buffer.active.type === 'alternate')
+            overlayRef.current?.refresh()
+          })
+          controllerRef.current?.output(decoder.decode(bytes, { stream: true }))
           return
         }
         if (message.t === 'error') {
@@ -110,8 +235,11 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ o
         closeHandlers.current(message.reason)
       }
       port.start()
-      // 调试钩子：自动化测试可以绕开键盘直接验证数据面。
-      ;(window as unknown as { __termPort?: MessagePort }).__termPort = port
+      // 调试钩子：自动化测试可以绕开键盘直接验证数据面。按接入顺序保留全部端口，多标签才能分别驱动。
+      const debug = window as unknown as { __termPort?: MessagePort; __termPorts?: MessagePort[]; __term?: unknown }
+      debug.__termPorts = [...(debug.__termPorts ?? []), port]
+      debug.__termPort = port
+      if (term) debug.__term = term
       const termSize = bundleRef.current?.term
       if (termSize) port.postMessage({ t: 'resize', cols: termSize.cols, rows: termSize.rows })
     },
@@ -126,12 +254,90 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView({ o
       cols: bundleRef.current?.term.cols ?? 80,
       rows: bundleRef.current?.term.rows ?? 24,
     }),
+    focus: () => {
+      bundleRef.current?.term.focus()
+    },
     writeNotice: (text) => {
       bundleRef.current?.term.writeln(text)
     },
   }))
 
-  return <div className="terminal-host" ref={hostRef} />
+  const closeSearch = (): void => {
+    bundleRef.current?.clearSearch()
+    setSearch({ open: false, query: '', found: true })
+    bundleRef.current?.term.focus()
+  }
+
+  const runSearch = (query: string, direction: 'next' | 'previous', target?: string): void => {
+    const bundle = bundleRef.current
+    if (!bundle) return
+    const text = target ?? query
+    const found = direction === 'next' ? bundle.searchNext(text) : bundle.searchPrevious(text)
+    setSearch({ open: true, query: target ?? query, found: !text || found })
+  }
+
+  return (
+    <div className="terminal-shell">
+      <div className="terminal-tools">
+        {search.open ? (
+          <div className="terminal-search">
+            <input
+              aria-label="搜索缓冲区"
+              autoFocus
+              value={search.query}
+              placeholder="搜索缓冲区"
+              onChange={(event) => {
+                const query = event.target.value
+                if (!query) {
+                  bundleRef.current?.clearSearch()
+                  setSearch({ open: true, query, found: true })
+                  return
+                }
+                const found = bundleRef.current?.searchNext(query) ?? false
+                setSearch({ open: true, query, found })
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  runSearch(search.query, event.shiftKey ? 'previous' : 'next')
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  closeSearch()
+                }
+              }}
+            />
+            <button type="button" onClick={() => runSearch(search.query, 'previous')}>
+              上一个
+            </button>
+            <button type="button" onClick={() => runSearch(search.query, 'next')}>
+              下一个
+            </button>
+            <button type="button" onClick={closeSearch}>
+              关闭
+            </button>
+            {!search.found && <span className="terminal-search__empty">未找到</span>}
+          </div>
+        ) : (
+          <button type="button" aria-label="打开缓冲区搜索" onClick={() => setSearch({ open: true, query: '', found: true })}>
+            搜索
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="清空缓冲区"
+          onClick={() => {
+            bundleRef.current?.clearSearch()
+            bundleRef.current?.term.clear()
+            setSearch({ open: false, query: '', found: true })
+            bundleRef.current?.term.focus()
+          }}
+        >
+          清屏
+        </button>
+      </div>
+      <div className="terminal-host" ref={hostRef} />
+    </div>
+  )
 })
 
 export default TerminalView

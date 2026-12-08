@@ -91,6 +91,8 @@ function isAbortError(error: unknown): boolean {
  * 远端文件系统门面：一次连接复用一条 SFTP 通道，调用方只看到 Promise 与稳定错误码。
  */
 export class RemoteFs {
+  private homeCache: string | undefined
+
   private constructor(private readonly sftp: SFTPWrapper) {}
 
   static open(connection: SshConnection): Promise<RemoteFs> {
@@ -138,6 +140,14 @@ export class RemoteFs {
     const attrs = await this.call<RawAttrs>('stat', path)
     const name = path === '/' ? '/' : (path.split('/').pop() ?? path)
     return describeEntry(path.slice(0, Math.max(0, path.length - name.length)) || '/', name, attrs)
+  }
+
+  /** 远端家目录：`~` 路径候选要用，结果在连接生命周期内缓存。 */
+  async home(): Promise<string> {
+    if (this.homeCache) return this.homeCache
+    const value = await this.call<string>('realpath', '.')
+    this.homeCache = value
+    return value
   }
 
   async readText(path: string, limit = 256 * 1024): Promise<string> {

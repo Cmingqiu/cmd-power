@@ -7,6 +7,7 @@ export function HostsDialog(props: {
   onRemove: (hostId: string) => Promise<void>
   onRename: (hostId: string, name: string) => Promise<void>
   onConnect: (host: HostSummary) => void
+  onKnownHosts: () => void
   onClose: () => void
 }) {
   const [name, setName] = useState('')
@@ -50,9 +51,14 @@ export function HostsDialog(props: {
       <div className="dialog">
         <header className="dialog__header">
           <h2>主机</h2>
-          <button type="button" onClick={props.onClose}>
-            关闭
-          </button>
+          <div className="dialog__actions">
+            <button type="button" onClick={props.onKnownHosts}>
+              已知主机
+            </button>
+            <button type="button" onClick={props.onClose}>
+              关闭
+            </button>
+          </div>
         </header>
 
         <ul className="host-list">
