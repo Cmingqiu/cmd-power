@@ -3,7 +3,7 @@
 仓库为空，本次从零建立 Electron 桌面应用。约束来自三方面：
 
 - **平台**：目标机 Windows 11，Electron 自带 Chromium，无需外部 WebView 运行时；首版不签名，安装时会有 SmartScreen 提示。
-- **无原生模块**：凡需要 `electron-rebuild` 的依赖（`better-sqlite3`、`node-pty`、`keytar`）一律不引入，否则打包链路从「一条命令」变成「带编译工具链的流水线」。ssh2 的两个 optional 原生加速（`cpu-features`、`nan`）**已被显式拒绝编译**（pnpm 侧拒绝 `ssh2`/`cpu-features` 的安装脚本），走纯 JS crypto；electron-builder 仍加 `asarUnpack: ["**/*.node"]` 兜底。
+- **无原生模块（本地终端例外，见 ADR-0017）**：凡需要 `electron-rebuild` 的依赖（`better-sqlite3`、`keytar`）一律不引入，否则打包链路从「一条命令」变成「带编译工具链的流水线」。本地终端需要真 PTY，唯一实际方案是 `node-pty`——选它的**预编译 N-API**版本，安装期不编译、不做 electron-rebuild，打包命令不变；`asarUnpack` 解包其预编译文件。ssh2 的两个 optional 原生加速（`cpu-features`、`nan`）**已被显式拒绝编译**（pnpm 侧拒绝 `ssh2`/`cpu-features` 的安装脚本），走纯 JS crypto。
 - **单机运行**：不对外提供服务，因此不引入 HTTP 服务、鉴权层与多用户模型。
 
 技术选型的论证过程见 `proposal.md` 与 `specs/`；本文只解释实现路径与关键技术决策。
@@ -21,7 +21,7 @@
 **Non-Goals:**
 
 - 不做 OSC 133 shell integration 注入（只预留解析位，P1 再做）。
-- 不做会话录制、日志归档、多窗口、本地 shell 标签。
+- 不做会话录制、日志归档、多窗口。
 - 不引入全局状态库（Redux/Zustand 之类），状态只在有限几个模块里维护。
 - 不为 Linux/macOS 做构建验证（代码不写平台专有逻辑，但不承诺首版可用）。
 
@@ -202,16 +202,33 @@ xterm 6 没有「在缓冲里画不属于远端输出的文字」的 API：`IDec
 - 存储：`settings.json`（独立文件 + `schemaVersion`），与主机清单分开，便于备份与排障。
 - 生效时机：除「初始化命令」在下次连接生效外，其余全部热生效到已打开的标签；设置项上要标明这一差别。
 
+### ADR-0017：本地终端用 node-pty 预编译（「无原生模块」的唯一例外）
+
+用户需要把应用当本地终端用，而 Windows 上真 PTY 只有 ConPTY（Win32 API），纯 JS 无法获得：`child_process` 管道不是 TTY（无回显、无行编辑、Ctrl+C 只能杀进程、vim/htop 不可用、resize 无效）。因此引入 `node-pty` 1.x，但限定在「不改变打包链路」的前提内：
+
+- **选预编译 N-API 包**：`node-pty` 1.1.0 的 tarball 自带 `prebuilds/win32-x64`（`.node` + OpenConsole/winpty 辅助程序），N-API 不绑 Electron ABI；安装期不编译、不需要 VS Build Tools，`npmRebuild: false` 保持不变。pnpm 侧显式 `allowBuilds: node-pty: false`（不跑它的构建脚本，用 tarball 里的预编译，同时让 `pnpm install` 不因「被忽略的构建脚本」报错）。
+- **打包**：`asarUnpack: ["**/*.node", "**/node_modules/node-pty/**"]`；`files` 排除 `**/*.pdb` 和其他平台的 prebuilds，运行时体积约 2MB。打包产物里必须实测能起本地 shell（`packaged.spec.ts` 覆盖）。
+- **会话模型**：本地会话与 SSH 会话共用同一条 MessagePort 协议与收尾顺序（`SessionManager` 里 SSH/local 两条路径共用 `conclude`），没有连接池占用与 SFTP；`fsHomeDir` 返回本机家目录，目录类 `fs:*` 明确报 `E_SFTP_UNSUPPORTED`——文件面板只服务 SSH 标签。
+- **不做的**：本地终端不显示远端文件面板、不做 OSC 7 目录跟随（PowerShell/cmd 默认不发）、不注入提示符钩子。vim/htop 等全屏程序只做手动验收（截图类断言在 CI 里不稳定）。
+- **风险与回退**：ConPTY 要求 Win10 1809+；`pnpm dev` 从终端启动时，结束本地 shell 可能打印 `AttachConsole failed` 堆栈（功能不受影响，打包后无此噪音）。若预编译与未来 Electron 不兼容，回退方案是去掉本地终端能力并移除依赖，SSH 路径不受影响。
+
+### ADR-0018：文件面板宽度与刷新语义
+
+- **宽度可拖动**：`filePanelWidth` 持久化到 `settings.json`（默认 300，220~1200），渲染层再按窗口宽度夹到 `min(60vw, 1200)`；分隔条是 `role="separator"` 的可聚焦元素，pointer 拖动（rAF 节流）、方向键 ±16、双击复位。面板是否存在仍按「是否有 SSH 主机标签」判断，宽度只影响列宽。
+- **刷新 = 整树重读**：读取集合是「根目录 + 当前所有已展开目录」，成功就地替换节点、失败只把该节点置错误态；不清空列表、不重置展开态，刷新后校准选中。与「连接/重连后恢复展开链」共用同一函数，避免两套读取逻辑漂移。
+- **本地标签不渲染文件面板**：面板只在活动标签是 SSH 时显示；面板本身常挂载（逐主机 `display:none`），保证本地↔SSH 切换后展开链与暂停跟随状态不丢。
+
 ## Risks / Trade-offs
 
 - **ssh2 维护节奏**（最后发版 2025-08）→ 全仓只有 `src/main/ssh/` 一层调用它，替换面收敛；真出问题时可自打 patch（单包、改动可控），不影响上层。固定精确版本号，升级需过端到端测试。
 - **提示的行模型在复杂提示符下频繁降级**（powerlevel10k 等）→ 表现为「提示时有时无」但绝不误补全；先以 bash/zsh 默认提示符验收，P1 用 OSC 133 提升覆盖率。
 - **未签名安装包** 触发 SmartScreen → 文档说明安装步骤；团队内部使用不做签名预算。
-- **安装包 150MB+** → 接受；交付时用 NSIS + 不在生产包中带 devDependencies。
+- **安装包 150MB+** → 接受；交付时用 NSIS + 不在生产包中带 devDependencies。本地终端引入 `node-pty` 后安装目录再多约 61MB（其中约 28MB 是 `.pdb`，打包时被 `files` 排除，产物只多约 2MB 的运行时文件）。
+- **node-pty 是唯一原生依赖**（见 ADR-0017）→ 预编译 N-API 不绑 ABI，但 Electron 大版本升级后仍需跑一次打包冒烟；ConPTY 要求 Win10 1809+。
 - **中文输入法 / 粘贴在 xterm 中的行为** 未在 Electron 下验证过 → 列为 tasks 里的第一个 spike，先证伪再往下走。
 - **multiplex 单连接故障放大**：一条连接承载多个标签，连接层故障会一次性影响所有标签 → 连接池把「连接断开」作为事件广播给所有关联标签，重连时逐个标签重建通道，避免整窗卡死。
 - **Electron 二进制下载**：`pnpm install` 不下载运行时，要到首次 `require('electron')` 才拉；国内直连 GitHub 会卡住 → 设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（本机已按此装好），README 里要写这一步。
-- **依赖安装脚本**：`pnpm` 默认拒绝执行安装脚本，`pnpm-workspace.yaml` 里显式 `allowBuilds`：`ssh2: false`、`cpu-features: false`（走纯 JS）、`electron-winstaller: true`。
+- **依赖安装脚本**：`pnpm` 默认拒绝执行安装脚本，`pnpm-workspace.yaml` 里显式 `allowBuilds`：`ssh2: false`、`cpu-features: false`（走纯 JS）、`node-pty: false`（用 tarball 内预编译，不跑构建脚本）、`electron-winstaller: true`。
 
 ## Migration Plan
 

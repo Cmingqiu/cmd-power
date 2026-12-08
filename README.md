@@ -1,6 +1,6 @@
 # cmdpower
 
-Windows 桌面 SSH 终端工作台：SSH 终端 + 右侧远程文件面板 + 输入提示（ghost text / Tab 补全）。Electron + React + TypeScript，无原生模块。
+Windows 桌面 SSH 终端工作台：SSH 终端 + 右侧远程文件面板 + 输入提示（ghost text / Tab 补全）；不连服务器时也能当本地终端用。Electron + React + TypeScript，唯一原生依赖是本地终端用的 node-pty（预编译，不需要编译工具链）。
 
 ## 安装与启动
 
@@ -17,7 +17,7 @@ pnpm install
 pnpm dev            # 开发态，改代码即时热更新
 ```
 
-首次 `pnpm install` 需要下载 Electron 运行时；国内网络建议设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（本机已按此安装过）。
+首次 `pnpm install` 需要下载 Electron 运行时；国内网络建议设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（本机已按此安装过）。本地终端依赖 `node-pty`：npm tarball 自带 win32 预编译（N-API），安装期不编译、不需要 VS Build Tools；`pnpm-workspace.yaml` 里显式 `allowBuilds: node-pty: false`，安装脚本不跑属预期。
 
 ## 连接主机
 
@@ -31,8 +31,9 @@ pnpm dev            # 开发态，改代码即时热更新
 ## 终端与多标签
 
 - 「+」新建标签，每个标签独立会话与滚动位置；同一主机只建立一条 SSH 连接。
+- **本地终端**：启动时若没有任何标签，会自动开一个本地标签（不连 SSH，直接跑本机 shell，默认自动探测 `pwsh → powershell → cmd`）。也可以点「主机」→「本地终端」再开一个。本地标签的颜色、行编辑、补全、Ctrl+C、窗口 resize、vim/less 等全屏程序与 SSH 标签一致；它不显示远端文件面板，也不跟随目录。
 - 双击标签可重命名，`×` 关闭标签；标签还有未完成的上传/下载时会先确认。
-- 断线后标签保留历史输出，点「重连」补凭据即可恢复。
+- 断线后标签保留历史输出，点「重连」补凭据即可恢复；本地标签退出后点「重开」重新起 shell，输出保留。
 - Ctrl+C：有选中文本时复制，无选中时发中断；Ctrl+V 粘贴。
 - 「搜索 / 清屏」按钮在终端右上角，搜索用 Ctrl+F；清屏只清本地缓冲，不影响远端会话。
 
@@ -49,6 +50,8 @@ pnpm dev            # 开发态，改代码即时热更新
 ## 文件面板与目录跟随
 
 - 右侧面板懒加载目录、虚拟滚动，支持上传/下载（进度可取消）、新建/重命名/删除、拖拽上传、隐藏文件开关。
+- 面板宽度可拖动：拖面板左边缘的分隔条改宽度（220px ~ 窗口 60%），双击复位 300px，方向键每次微调 16px；宽度记在 `settings.json` 里，重启保留。切到本地标签时终端占满窗口，切回 SSH 标签面板与原宽度恢复。
+- 「刷新」重读根目录和所有已展开的目录：保留展开状态与选中项，列表不闪空，新增内容直接出现。
 - 面板只跟随**当前活动标签**的目录；同一主机多标签共享面板状态，切换主机后再切回会恢复原路径与展开状态。
 - 跟随依赖远端 shell 上报 OSC 7。bash 默认不发，可在「设置 → 每主机初始化命令」里点「填入 OSC 7 钩子模板」并保存，**下次连接生效**：
 
@@ -65,7 +68,8 @@ pnpm dev            # 开发态，改代码即时热更新
 
 - 输入提示：总开关、接受键、候选上限、暂停历史、清空全部/按主机清空历史、用户片段（每行一条）。
 - 终端外观：字体族、字号、行高、光标样式、深/浅主题、回滚行数上限、粘贴换行策略（保留/去除末尾换行）——热生效。
-- 跟随开关（文件面板是否跟随终端目录）。
+- 本地终端：本地 shell 路径与参数（留空自动探测 `pwsh → powershell → cmd`；填 Git Bash、WSL、cmd 等可覆盖，参数空格分隔、支持双引号包裹）——新开本地标签生效。
+- 文件面板跟随开关（文件面板是否跟随终端目录）。
 - 每主机初始化命令（下次连接生效，等价 XShell 登录脚本）。
 - 已知主机管理入口（查看指纹、二次确认删除）。
 
@@ -76,11 +80,12 @@ pnpm dev            # 开发态，改代码即时热更新
 
 ## 已知限制
 
-- 首版只在 Windows 11 上验证；Linux/macOS 未做构建验收。
+- 首版只在 Windows 11 上验证；Linux/macOS 未做构建验收。本地终端依赖 ConPTY，要求 Windows 10 1809+。
 - 安装包未签名，会有 SmartScreen 提示。
 - 提示依赖「每个字符都被回显」这一信号：复杂提示符、远端自己改写输入行、极快节奏下会降级为「不提示」，不会给出错误补全。
-- OSC 7 跟随需要用户自己配置远端钩子；不自动改远端 `~/.bashrc`。
-- 暂不支持本地 shell 标签、会话录制、多窗口。
+- OSC 7 跟随需要用户自己配置远端钩子；不自动改远端 `~/.bashrc`。本地终端不跟随目录（PowerShell/cmd 默认不上报目录）。
+- 本地终端不显示远端文件面板（面板只服务 SSH 标签），也不浏览本机文件。
+- 暂不支持会话录制、多窗口。
 
 ## 开发
 
@@ -101,4 +106,4 @@ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-
 pnpm build
 ```
 
-错误码一览（界面文案由错误码决定）：`E_UNREACHABLE` 不可达、`E_PORT_REFUSED` 端口无服务、`E_AUTH_REJECTED` 认证失败、`E_KEY_UNREADABLE` 私钥不可读、`E_KEY_PASSPHRASE` 私钥口令错误、`E_METHOD_REJECTED` 认证方式被拒绝、`E_HOSTKEY_MISMATCH` 主机公钥变化（已阻断）、`E_UNKNOWN` 未知。
+错误码一览（界面文案由错误码决定）：`E_UNREACHABLE` 不可达、`E_PORT_REFUSED` 端口无服务、`E_AUTH_REJECTED` 认证失败、`E_KEY_UNREADABLE` 私钥不可读、`E_KEY_PASSPHRASE` 私钥口令错误、`E_METHOD_REJECTED` 认证方式被拒绝、`E_HOSTKEY_MISMATCH` 主机公钥变化（已阻断）、`E_LOCAL_SHELL` 本地终端启动失败、`E_UNKNOWN` 未知。
