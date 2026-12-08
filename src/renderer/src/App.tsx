@@ -26,6 +26,7 @@ import TabBar from './TabBar'
 import {
   activateTab,
   activeTab,
+  addLocalTab,
   addTab,
   closeTab,
   findTabBySession,
@@ -34,6 +35,7 @@ import {
   renameTab,
   setCwd,
   setSession,
+  setShellName,
   setStatus,
   type TabStatus,
   type TabsState,
@@ -101,10 +103,12 @@ export default function App() {
   const attachedRef = useRef(new Set<string>())
   /** 分隔条拖动中的临时状态；不在 React state 里，避免 pointermove 逐帧触发渲染。 */
   const splitterDragRef = useRef<SplitterDrag | null>(null)
+  /** 启动自动开本地标签只做一次；StrictMode 下 effect 会执行两遍，用 ref 挡住第二次。 */
+  const bootstrappedRef = useRef(false)
 
   const active = activeTab(tabs)
   const status: Status = active?.status ?? 'idle'
-  const statusDetail = active ? (active.detail ?? active.host.name) : undefined
+  const statusDetail = active ? (active.detail ?? active.shellName ?? active.host.name) : undefined
   const panelWidthMax = filePanelMaxWidth(viewportWidth)
   const effectivePanelWidth = clampFilePanelWidth(panelWidth, viewportWidth)
 
@@ -144,6 +148,13 @@ export default function App() {
     return () => {
       cancelled = true
     }
+  }, [])
+
+  // 启动时没有标签就先给一个本地终端：用户打开应用即可敲命令。
+  useEffect(() => {
+    if (bootstrappedRef.current) return
+    bootstrappedRef.current = true
+    setTabs((current) => (current.tabs.length === 0 ? addLocalTab(current) : current))
   }, [])
 
   // 设置是宽度的唯一真值：启动读回、落盘回显都从这里同步到本地状态。
@@ -212,18 +223,30 @@ export default function App() {
     const size = terminalRefs.current.get(tabId)?.getSize() ?? { cols: 100, rows: 30 }
     setTabs((current) => setStatus(current, tabId, 'connecting'))
     try {
-      const { sessionId } = await api.openSession({
-        hostId: tab.host.id,
-        cols: size.cols,
-        rows: size.rows,
-        password,
-      })
+      let sessionId: string
+      let shellName: string | undefined
+      if (tab.kind === 'local') {
+        const opened = await api.openLocalSession({ cols: size.cols, rows: size.rows })
+        sessionId = opened.sessionId
+        shellName = opened.shellName
+      } else {
+        const opened = await api.openSession({
+          hostId: tab.host.id,
+          cols: size.cols,
+          rows: size.rows,
+          password,
+        })
+        sessionId = opened.sessionId
+      }
       // 连接过程中用户可能已经关掉这个标签，这时会话没人接管，直接收掉。
       if (!tabsRef.current.tabs.some((item) => item.id === tabId)) {
         void api.closeSession(sessionId).catch(() => {})
         return
       }
-      setTabs((current) => setSession(current, tabId, sessionId))
+      setTabs((current) => {
+        const connected = setSession(current, tabId, sessionId)
+        return shellName ? setShellName(connected, tabId, shellName) : connected
+      })
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'E_AUTH_REQUIRED') {
         setTabs((current) => setStatus(current, tabId, 'connecting', WAITING_CREDENTIAL))
@@ -266,11 +289,16 @@ export default function App() {
     setTabs((current) =>
       addTab(current, {
         id: crypto.randomUUID(),
+        kind: 'ssh',
         host,
         title: host.name,
         status: 'connecting',
       }),
     )
+  }, [])
+
+  const openLocalTab = useCallback((): void => {
+    setTabs((current) => addLocalTab(current))
   }, [])
 
   const reconnect = useCallback((tabId: string): void => {
@@ -433,8 +461,8 @@ export default function App() {
   }
 
   const hostIds = hostIdsOf(tabs)
-  /** 文件面板与分隔条只在有主机（SSH）标签时存在；否则终端独占整行。 */
-  const hasFilePanel = hostIds.length > 0
+  /** 文件面板只属于 SSH 标签：活动标签是本地时整块（含分隔条）不渲染，终端占满。 */
+  const hasFilePanel = active?.kind === 'ssh'
 
   return (
     <div className="app">
@@ -446,7 +474,7 @@ export default function App() {
         </span>
         {(status === 'closed' || status === 'failed') && active && (
           <button type="button" className="titlebar__button" onClick={() => reconnect(active.id)}>
-            重连
+            {active.kind === 'local' ? '重开' : '重连'}
           </button>
         )}
         <span className="titlebar__spacer" />
@@ -583,6 +611,10 @@ export default function App() {
           onConnect={(host) => {
             setDialogOpen(false)
             openTab(host)
+          }}
+          onLocal={() => {
+            setDialogOpen(false)
+            openLocalTab()
           }}
           onKnownHosts={() => {
             setDialogOpen(false)

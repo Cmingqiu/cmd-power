@@ -8,6 +8,7 @@ export function HostsDialog(props: {
   onRemove: (hostId: string) => Promise<void>
   onRename: (hostId: string, name: string) => Promise<void>
   onConnect: (host: HostSummary) => void
+  onLocal: () => void
   onKnownHosts: () => void
   onClose: () => void
 }) {
@@ -77,6 +78,9 @@ export function HostsDialog(props: {
         <header className="dialog__header">
           <h2>主机</h2>
           <div className="dialog__actions">
+            <button type="button" onClick={props.onLocal}>
+              本地终端
+            </button>
             <button type="button" onClick={props.onKnownHosts}>
               已知主机
             </button>

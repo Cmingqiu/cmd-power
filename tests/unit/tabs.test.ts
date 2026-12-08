@@ -3,14 +3,18 @@ import type { HostSummary } from '../../src/shared/ipc'
 import {
   activateTab,
   activeTab,
+  addLocalTab,
   addTab,
   closeTab,
   findTabBySession,
   hostIdsOf,
   initialTabs,
+  LOCAL_HOST_ID,
+  LOCAL_TAB_TITLE,
   renameTab,
   setCwd,
   setSession,
+  setShellName,
   setStatus,
   type Tab,
   type TabsState,
@@ -30,7 +34,7 @@ function host(id: string, name = id): HostSummary {
 }
 
 function tab(id: string, hostId = 'h1'): Tab {
-  return { id, host: host(hostId), title: hostId, status: 'connecting' }
+  return { id, kind: 'ssh', host: host(hostId), title: hostId, status: 'connecting' }
 }
 
 function withTabs(...ids: string[]): { state: TabsState; ids: string[] } {
@@ -139,5 +143,37 @@ describe('标签状态 reducer', () => {
     const state = withTabs('t1', 't2', 't3').state
     const mixed = addTab(state, tab('t4', 'h2'))
     expect(hostIdsOf(mixed)).toEqual(['h1', 'h2'])
+  })
+
+  it('新增本地标签使用伪主机与「本地终端」标题，并激活它', () => {
+    const state = addLocalTab(initialTabs(), 'local-1')
+    const tab = state.tabs[0]
+    expect(tab).toMatchObject({ id: 'local-1', kind: 'local', title: LOCAL_TAB_TITLE, status: 'connecting' })
+    expect(tab?.host.id).toBe(LOCAL_HOST_ID)
+    expect(state.activeId).toBe('local-1')
+  })
+
+  it('多个本地标签靠标题序号区分，与 SSH 标签共用编号规则', () => {
+    const first = addLocalTab(initialTabs(), 'l1')
+    const second = addLocalTab(first, 'l2')
+    expect(second.tabs.map((item) => item.title)).toEqual([LOCAL_TAB_TITLE, `${LOCAL_TAB_TITLE} (2)`])
+  })
+
+  it('主机面板只统计 SSH 标签：本地标签不产生主机 id', () => {
+    let state = addTab(initialTabs(), tab('t1'))
+    state = addLocalTab(state, 'l1')
+    expect(hostIdsOf(state)).toEqual(['h1'])
+    expect(hostIdsOf(addLocalTab(initialTabs(), 'l2'))).toEqual([])
+  })
+
+  it('写入实际 shell 名只影响目标标签，且断开重连保留这个名字', () => {
+    const { state } = withTabs('t1', 't2')
+    const local = addLocalTab(state, 'l1')
+    const named = setShellName(local, 'l1', 'pwsh')
+    expect(named.tabs.find((item) => item.id === 'l1')?.shellName).toBe('pwsh')
+    expect(named.tabs.find((item) => item.id === 't1')?.shellName).toBeUndefined()
+
+    const reconnected = setSession(named, 'l1', 'session-2')
+    expect(reconnected.tabs.find((item) => item.id === 'l1')?.shellName).toBe('pwsh')
   })
 })

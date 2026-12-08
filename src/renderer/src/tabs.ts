@@ -2,14 +2,35 @@ import type { HostSummary } from '../../shared/ipc'
 
 export type TabStatus = 'connecting' | 'connected' | 'closed' | 'failed'
 
+export type TabKind = 'ssh' | 'local'
+
+/** 本地标签在「按主机」维度里使用的保留值：历史、提示、路径候选因此无需分叉。 */
+export const LOCAL_HOST_ID = 'local'
+export const LOCAL_TAB_TITLE = '本地终端'
+
+/** 本地标签的伪主机：真实主机清单里不存在，只用于复用按主机分区的状态。 */
+export const LOCAL_HOST: HostSummary = {
+  id: LOCAL_HOST_ID,
+  name: LOCAL_TAB_TITLE,
+  host: 'localhost',
+  port: 0,
+  username: '',
+  authKind: 'password',
+  hasStoredSecret: false,
+  source: 'manual',
+}
+
 export type Tab = {
   id: string
+  kind: TabKind
   host: HostSummary
   /** 标签栏显示名，默认取主机名，可重命名。 */
   title: string
   status: TabStatus
   /** 失败原因或连接中的补充说明。 */
   detail?: string
+  /** 本地标签连接成功后实际运行的 shell 名（pwsh / powershell / cmd / 自定义文件名）。 */
+  shellName?: string
   /** 会话建立后由主进程分配；断开重连前会被清掉，标签本身保留。 */
   sessionId?: string
   /** 远端 shell 通过 OSC 7 上报的当前目录，仅用于活动标签的面板跟随。 */
@@ -28,6 +49,17 @@ export function initialTabs(): TabsState {
 export function addTab(state: TabsState, tab: Tab): TabsState {
   // 同一主机可以开多个标签，标题带上序号，关闭/重命名时才不会认错。
   return { tabs: [...state.tabs, { ...tab, title: uniqueTitle(state.tabs, tab.title) }], activeId: tab.id }
+}
+
+/** 追加一个本地终端标签；`id` 可注入，便于测试。 */
+export function addLocalTab(state: TabsState, id: string = crypto.randomUUID()): TabsState {
+  return addTab(state, {
+    id,
+    kind: 'local',
+    host: LOCAL_HOST,
+    title: LOCAL_TAB_TITLE,
+    status: 'connecting',
+  })
 }
 
 function uniqueTitle(tabs: readonly Tab[], title: string): string {
@@ -92,6 +124,15 @@ export function setStatus(state: TabsState, id: string, status: TabStatus, detai
   }
 }
 
+/** 本地会话建立后记录实际 shell 名，状态栏用它替代伪主机名。 */
+export function setShellName(state: TabsState, id: string, shellName: string): TabsState {
+  if (!state.tabs.some((tab) => tab.id === id)) return state
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, shellName } : tab)),
+  }
+}
+
 export function setCwd(state: TabsState, id: string, cwd: string): TabsState {
   const current = state.tabs.find((tab) => tab.id === id)
   if (!current || current.cwd === cwd) return state
@@ -105,9 +146,12 @@ export function findTabBySession(state: TabsState, sessionId: string): Tab | und
   return state.tabs.find((tab) => tab.sessionId === sessionId)
 }
 
-/** 文件面板按主机保留实例，这个顺序决定面板的挂载顺序。 */
+/** 文件面板按主机保留实例；本地标签没有远端主机，不参与。 */
 export function hostIdsOf(state: TabsState): string[] {
   const seen = new Set<string>()
-  for (const tab of state.tabs) seen.add(tab.host.id)
+  for (const tab of state.tabs) {
+    if (tab.kind !== 'ssh') continue
+    seen.add(tab.host.id)
+  }
   return [...seen]
 }

@@ -208,6 +208,30 @@ export default function SettingsDialog(props: Props) {
           </div>
         </section>
 
+        <section className="settings-section" aria-label="本地终端">
+          <h3>本地终端</h3>
+          <div className="settings-grid">
+            <label className="settings-wide">
+              本地 shell 路径（留空自动探测 pwsh → powershell → cmd）
+              <input
+                aria-label="本地 shell 路径"
+                value={settings.localShell}
+                placeholder="C:\Program Files\PowerShell\7\pwsh.exe"
+                onChange={(event) => props.onChange({ localShell: event.target.value })}
+              />
+            </label>
+            <label className="settings-wide">
+              本地 shell 参数（空格分隔，支持双引号）
+              <input
+                aria-label="本地 shell 参数"
+                value={settings.localShellArgs}
+                placeholder="-NoLogo"
+                onChange={(event) => props.onChange({ localShellArgs: event.target.value })}
+              />
+            </label>
+          </div>
+        </section>
+
         <section className="settings-section" aria-label="每主机初始化命令">
           <h3>每主机初始化命令（下次连接生效）</h3>
           <div className="settings-row">

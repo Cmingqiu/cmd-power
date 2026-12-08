@@ -227,7 +227,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
           return
         }
         if (message.t === 'exit') {
-          term?.writeln(`\r\n\x1b[33m远端进程退出（code=${message.code ?? 'null'}）\x1b[0m`)
+          term?.writeln(`\r\n\x1b[33m进程已退出（code=${message.code ?? 'null'}）\x1b[0m`)
           closeHandlers.current('exit')
           return
         }
