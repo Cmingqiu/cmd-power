@@ -122,6 +122,8 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
         return false
       }
       if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'v') {
+        // 浏览器默认粘贴会让 xterm 自己再发一遍剪贴板内容；拦掉默认行为，只留下面这条（能套粘贴策略的）通路。
+        event.preventDefault()
         void api.clipboard.read().then((text) => {
           if (text) sendUserInput(applyPastePolicy(text, latest.current.settings.pasteNewline))
         })

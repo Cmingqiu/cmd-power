@@ -24,6 +24,47 @@ async function sendToPort(page: Page, index: number, text: string): Promise<void
   )
 }
 
+/** 记录所有发往端口的 input 文本，用于数「一次粘贴发了几遍」。 */
+async function recordInputs(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __sentInputs?: string[] }
+    w.__sentInputs = []
+    const original = MessagePort.prototype.postMessage
+    MessagePort.prototype.postMessage = function (message: unknown, ...rest: unknown[]) {
+      const typed = message as { t?: string; data?: ArrayBuffer }
+      if (typed?.t === 'input' && typed.data) w.__sentInputs?.push(new TextDecoder().decode(typed.data))
+      return (original as (...args: unknown[]) => void).call(this, message, ...rest)
+    }
+  })
+}
+
+async function sentInputs(page: Page): Promise<string[]> {
+  return await page.evaluate(() => (window as unknown as { __sentInputs?: string[] }).__sentInputs ?? [])
+}
+
+/** 终端缓冲区里 needle 出现的次数：用户看得见的重复就体现在这里。 */
+async function countInBuffer(page: Page, needle: string): Promise<number> {
+  return await page.evaluate((text) => {
+    const term = (
+      window as unknown as {
+        __term?: {
+          buffer: {
+            active: { length: number; getLine: (index: number) => { translateToString: (trim?: boolean) => string } | undefined }
+          }
+        }
+      }
+    ).__term
+    const active = term?.buffer.active
+    if (!active) return -1
+    let count = 0
+    for (let index = 0; index < active.length; index += 1) {
+      const line = active.getLine(index)?.translateToString(false) ?? ''
+      count += line.split(text).length - 1
+    }
+    return count
+  }, needle)
+}
+
 async function launch(): Promise<ElectronApplication> {
   return await electron.launch({
     args: ['.'],
@@ -107,12 +148,17 @@ test('Ctrl+C 双义与 Ctrl+V 粘贴', async () => {
       })
     } else {
       // —— Ctrl+V：主进程写剪贴板 → 应用内粘贴路径 → 远端回显 ——
+      await recordInputs(page)
       await app.evaluate(async ({ clipboard }) => {
         await clipboard.writeText('paste-from-clipboard')
       })
       await page.locator('.terminal-layer--active .xterm-helper-textarea').focus()
       await page.keyboard.press('Control+v')
       await expect(activeRows(page)).toContainText('paste-from-clipboard', { timeout: 10_000 })
+      // 粘贴只能发一遍：浏览器原生 paste 交给 xterm 发一次，自定义 Ctrl+V 通道再发一次，就会重复。
+      await page.waitForTimeout(500)
+      expect((await sentInputs(page)).filter((text) => text === 'paste-from-clipboard')).toHaveLength(1)
+      expect(await countInBuffer(page, 'paste-from-clipboard')).toBe(1)
     }
 
     // —— Ctrl+C 双义（不依赖剪贴板内容）：有选中 = 不向远端发中断；无选中 = 发中断 ——
