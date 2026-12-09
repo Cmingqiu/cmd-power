@@ -21,6 +21,19 @@ const THEMES: Record<AppSettings['theme'], ITheme> = {
   },
 }
 
+/**
+ * 搜索期的选区样式。当前命中只能通过选区色上色（addon 装饰会被选区盖住），
+ * 黄底必须同时压深文字，否则浅灰文字对比度不足。selectionInactiveBackground
+ * 默认跟随 selectionBackground，焦点在搜索框、终端失焦时同样是黄色。
+ */
+const SEARCH_SELECTION: ITheme = {
+  selectionBackground: '#ffd400',
+  selectionForeground: '#111318',
+}
+
+const themeFor = (theme: AppSettings['theme'], searching: boolean): ITheme =>
+  searching ? { ...THEMES[theme], ...SEARCH_SELECTION } : THEMES[theme]
+
 export type TerminalBundle = {
   term: Terminal
   fit: () => void
@@ -63,13 +76,25 @@ export function createTerminal(host: HTMLElement, settings: AppSettings): Termin
   }
   fitAddon.fit()
 
+  let current = settings
+  let searching = false
+  const applyTheme = (): void => {
+    term.options.theme = themeFor(current.theme, searching)
+  }
+  const setSearching = (next: boolean): void => {
+    if (searching === next) return
+    searching = next
+    applyTheme()
+  }
   const applySettings = (next: AppSettings): void => {
+    current = next
     term.options.fontFamily = next.fontFamily
     term.options.fontSize = next.fontSize
     term.options.lineHeight = next.lineHeight
     term.options.cursorStyle = next.cursorStyle
     term.options.scrollback = next.scrollback
-    term.options.theme = THEMES[next.theme]
+    // 用 current + searching 重取主题：搜索中改字体/主题不能把黄色冲掉。
+    applyTheme()
   }
   applySettings(settings)
 
@@ -82,9 +107,22 @@ export function createTerminal(host: HTMLElement, settings: AppSettings): Termin
       return { cols: Math.max(1, dimensions.cols), rows: Math.max(1, dimensions.rows) }
     },
     applySettings,
-    searchNext: (query) => (query ? searchAddon.findNext(query, { caseSensitive: false }) : false),
-    searchPrevious: (query) => (query ? searchAddon.findPrevious(query, { caseSensitive: false }) : false),
-    clearSearch: () => searchAddon.clearDecorations(),
+    searchNext: (query) => {
+      if (!query) return false
+      setSearching(true)
+      return searchAddon.findNext(query, { caseSensitive: false })
+    },
+    searchPrevious: (query) => {
+      if (!query) return false
+      setSearching(true)
+      return searchAddon.findPrevious(query, { caseSensitive: false })
+    },
+    clearSearch: () => {
+      searchAddon.clearDecorations()
+      // 搜索结束把命中处的选中一起清掉，避免留一块黄色残块。
+      term.clearSelection()
+      setSearching(false)
+    },
     dispose: () => term.dispose(),
   }
 }

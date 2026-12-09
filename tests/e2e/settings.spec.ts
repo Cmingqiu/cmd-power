@@ -16,6 +16,23 @@ function ghost(page: Page) {
   return page.locator('.terminal-layer--active .hint-ghost')
 }
 
+type TermTheme = { selectionBackground?: string; selectionForeground?: string }
+
+/** 读活动终端当前生效的主题，用于断言搜索期换色。 */
+function terminalTheme(page: Page): Promise<TermTheme> {
+  return page.evaluate(() => {
+    const term = (window as unknown as { __term?: { options: { theme: TermTheme } } }).__term
+    return {
+      selectionBackground: term?.options.theme.selectionBackground,
+      selectionForeground: term?.options.theme.selectionForeground,
+    }
+  })
+}
+
+function hasSelection(page: Page): Promise<boolean | undefined> {
+  return page.evaluate(() => (window as unknown as { __term?: { hasSelection: () => boolean } }).__term?.hasSelection())
+}
+
 async function focusTerminal(page: Page): Promise<void> {
   await page.locator('.terminal-layer--active .xterm-helper-textarea').focus()
 }
@@ -165,11 +182,22 @@ test('设置持久化、热生效、提示开关、搜索与登录脚本', async
     await type(page, 'echo unique-needle')
     await enter(page)
     await expect(activeRows(page)).toContainText('unique-needle')
+    const beforeSearch = await terminalTheme(page)
     await page.keyboard.press('Control+f')
     const searchInput = page.getByRole('textbox', { name: '搜索缓冲区' })
     await expect(searchInput).toBeVisible()
+    // 只打开面板、没有查询：不动选区色。
+    expect(await terminalTheme(page)).toEqual(beforeSearch)
     await searchInput.fill('unique-needle')
+    // 当前命中换成黄色底 + 深色字（搜索期临时替换选区色）。
+    await expect
+      .poll(() => terminalTheme(page), { timeout: 10_000 })
+      .toEqual({ selectionBackground: '#ffd400', selectionForeground: '#111318' })
     await expect(page.locator('.terminal-layer--active .terminal-search__empty')).toHaveCount(0)
+    // 清空查询：恢复原选区色，并清掉命中处的选中。
+    await searchInput.fill('')
+    await expect.poll(() => terminalTheme(page), { timeout: 10_000 }).toEqual(beforeSearch)
+    expect(await hasSelection(page)).toBe(false)
     await page.getByRole('button', { name: '清空缓冲区' }).click()
     await expect(activeRows(page)).not.toContainText('unique-needle')
 
