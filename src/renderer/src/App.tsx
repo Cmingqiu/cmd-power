@@ -4,43 +4,32 @@ import {
   DEFAULT_APP_SETTINGS,
   FILE_PANEL_DEFAULT_WIDTH,
   FILE_PANEL_MIN_WIDTH,
-  TERMINAL_PORT_CHANNEL,
   type AddHostInput,
   type AppSettings,
   type HistoryEntryDto,
   type HostKeyPromptPayload,
   type HostSummary,
   type SettingsPatch,
-  type TerminalPortHandoff,
 } from '../../shared/ipc'
-import { ApiError, api } from './api'
+import { api } from './api'
 import { ConfirmDialog, HostKeyDialog, HostsDialog, PasswordDialog } from './dialogs'
 import { describeFailure } from './error-text'
 import FilePanel from './FilePanel'
 import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
-import { PathHistory } from './path-history'
+import { useSessionRuntime } from './session/useSessionRuntime'
 import SessionSidebar from './SessionSidebar'
 import SettingsDialog from './SettingsDialog'
 import {
   activateTab,
-  activeTab,
-  addLocalTab,
-  addTab,
-  closeTab,
-  findTabBySession,
   hostIdsOf,
-  initialTabs,
   renameTab,
-  setCwd,
   setSession,
-  setShellName,
   setStatus,
   type TabStatus,
-  type TabsState,
 } from './tabs'
-import TerminalView, { type TerminalHandle } from './terminal/TerminalView'
+import TerminalView from './terminal/TerminalView'
 
 type Status = TabStatus | 'idle'
 
@@ -53,9 +42,6 @@ const STATUS_TEXT: Record<Status, string> = {
   closed: '已断开',
   failed: '连接失败',
 }
-
-/** 等待凭据期间仍算「连接中」，但不再重复发起连接。 */
-const WAITING_CREDENTIAL = '等待输入凭据'
 
 /** 分隔条方向键每次微调的像素数。 */
 const SPLITTER_STEP = 16
@@ -71,39 +57,43 @@ type SplitterDrag = {
 }
 
 export default function App() {
+  const {
+    tabs,
+    setTabs,
+    active,
+    tabsRef,
+    attachedRef,
+    terminalRefs,
+    pathHistoryRef,
+    homeDirs,
+    pendingCloseTabId,
+    setPendingCloseTabId,
+    credential,
+    setCredential,
+    attempt,
+    openTab,
+    openLocalTab,
+    closeTab,
+    reconnect,
+    finalizeClose,
+  } = useSessionRuntime()
   const [info, setInfo] = useState<AppInfoView | null>(null)
   const [hosts, setHosts] = useState<HostSummary[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [knownHostsOpen, setKnownHostsOpen] = useState(false)
-  const [tabs, setTabs] = useState<TabsState>(initialTabs)
   const [hostKey, setHostKey] = useState<HostKeyPromptPayload | null>(null)
-  const [credential, setCredential] = useState<{ tabId: string; host: HostSummary } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [portsVersion, setPortsVersion] = useState(0)
   const [history, setHistory] = useState<HistoryEntryDto[]>([])
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [homeDirs, setHomeDirs] = useState<Record<string, string>>({})
-  const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null)
   const workspaceRef = useRef<HTMLElement>(null)
   const [panelWidth, setPanelWidth] = useState(FILE_PANEL_DEFAULT_WIDTH)
   /** 工作区宽度（已扣掉会话栏）：文件面板的上限按它算，侧栏收起、窗口缩放都自动跟随。 */
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
-  const tabsRef = useRef(tabs)
-  tabsRef.current = tabs
   const historyRef = useRef(history)
   historyRef.current = history
-  const pathHistoryRef = useRef(new PathHistory())
-  const portsRef = useRef(new Map<string, MessagePort>())
-  const terminalRefs = useRef(new Map<string, TerminalHandle>())
-  /** 已发起过 openSession 的标签，避免 effect 重复触发连接。 */
-  const startedRef = useRef(new Set<string>())
-  /** 已取过远端家目录的会话，避免重复请求。 */
-  const homeFetchedRef = useRef(new Set<string>())
-  /** 已经把端口接到终端的会话。 */
-  const attachedRef = useRef(new Set<string>())
   /** 分隔条拖动中的临时状态；不在 React state 里，避免 pointermove 逐帧触发渲染。 */
   const splitterDragRef = useRef<SplitterDrag | null>(null)
   /** 拖动期间挂在 window 上的监听：拖出分隔条、指针捕获丢失后仍能收到移动与抬起。 */
@@ -111,10 +101,7 @@ export default function App() {
     move: (event: PointerEvent) => void
     end: (event: PointerEvent) => void
   } | null>(null)
-  /** 启动自动开本地标签只做一次；StrictMode 下 effect 会执行两遍，用 ref 挡住第二次。 */
-  const bootstrappedRef = useRef(false)
 
-  const active = activeTab(tabs)
   const status: Status = active?.status ?? 'idle'
   const statusDetail = active ? (active.detail ?? active.shellName ?? active.host.name) : undefined
   const panelWidthMax = filePanelMaxWidth(workspaceWidth)
@@ -162,13 +149,6 @@ export default function App() {
     }
   }, [])
 
-  // 启动时没有标签就先给一个本地终端：用户打开应用即可敲命令。
-  useEffect(() => {
-    if (bootstrappedRef.current) return
-    bootstrappedRef.current = true
-    setTabs((current) => (current.tabs.length === 0 ? addLocalTab(current) : current))
-  }, [])
-
   // 设置是宽度的唯一真值：启动读回、落盘回显都从这里同步到本地状态。
   useEffect(() => {
     setPanelWidth(settings.filePanelWidth)
@@ -185,174 +165,7 @@ export default function App() {
     return () => observer.disconnect()
   }, [])
 
-  // 端口由 preload 用 window.postMessage 转交，这里校验来源并缓存，等标签拿到 sessionId 再接线。
-  useEffect(() => {
-    const onMessage = (event: MessageEvent): void => {
-      if (event.source !== window) return
-      const handoff = event.data as TerminalPortHandoff | undefined
-      if (handoff?.type !== TERMINAL_PORT_CHANNEL || !handoff.sessionId) return
-      const port = event.ports[0]
-      if (!port) return
-      portsRef.current.set(handoff.sessionId, port)
-      setPortsVersion((version) => version + 1)
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [])
-
   useEffect(() => api.onHostKeyPrompt(setHostKey), [])
-
-  // 目录事件只认会话 id：非活动标签只更新缓存，面板只消费活动标签的 cwd。
-  useEffect(() => {
-    return api.onSessionCwd((event) => {
-      setTabs((current) => {
-        const tab = findTabBySession(current, event.sessionId)
-        if (!tab) return current
-        // cwd 也是路径候选的来源：用户切到过的目录才算「已知路径」。
-        pathHistoryRef.current.record(tab.host.id, [{ path: event.path, isDir: true }])
-        return setCwd(current, tab.id, event.path)
-      })
-    })
-  }, [])
-
-  // 连接建立后取一次远端家目录，供 `~` 路径候选使用；失败就静默禁用这个来源。
-  useEffect(() => {
-    for (const tab of tabs.tabs) {
-      if (tab.status !== 'connected' || !tab.sessionId) continue
-      const sessionId = tab.sessionId
-      if (homeFetchedRef.current.has(sessionId)) continue
-      homeFetchedRef.current.add(sessionId)
-      void api
-        .homeDir(sessionId)
-        .then((path) => {
-          if (path) setHomeDirs((current) => ({ ...current, [sessionId]: path }))
-        })
-        .catch(() => {})
-    }
-  }, [tabs])
-
-  const attempt = useCallback(async (tabId: string, password?: string): Promise<void> => {
-    const tab = tabsRef.current.tabs.find((item) => item.id === tabId)
-    if (!tab) return
-    // 必须是该标签自己已挂载的终端尺寸，窗口缩放后新标签才能拿到真实行列数。
-    const size = terminalRefs.current.get(tabId)?.getSize() ?? { cols: 100, rows: 30 }
-    setTabs((current) => setStatus(current, tabId, 'connecting'))
-    try {
-      let sessionId: string
-      let shellName: string | undefined
-      if (tab.kind === 'local') {
-        const opened = await api.openLocalSession({ cols: size.cols, rows: size.rows })
-        sessionId = opened.sessionId
-        shellName = opened.shellName
-      } else {
-        const opened = await api.openSession({
-          hostId: tab.host.id,
-          cols: size.cols,
-          rows: size.rows,
-          password,
-        })
-        sessionId = opened.sessionId
-      }
-      // 连接过程中用户可能已经关掉这个标签，这时会话没人接管，直接收掉。
-      if (!tabsRef.current.tabs.some((item) => item.id === tabId)) {
-        void api.closeSession(sessionId).catch(() => {})
-        return
-      }
-      setTabs((current) => {
-        const connected = setSession(current, tabId, sessionId)
-        return shellName ? setShellName(connected, tabId, shellName) : connected
-      })
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'E_AUTH_REQUIRED') {
-        setTabs((current) => setStatus(current, tabId, 'connecting', WAITING_CREDENTIAL))
-        setCredential({ tabId, host: tab.host })
-        return
-      }
-      setTabs((current) => setStatus(current, tabId, 'failed', describeFailure(caught)))
-    }
-  }, [])
-
-  // 新标签挂载完成后用它的真实尺寸启动会话（effect 在子组件挂载之后执行）。
-  useEffect(() => {
-    for (const tab of tabs.tabs) {
-      if (tab.status !== 'connecting' || tab.sessionId || tab.detail === WAITING_CREDENTIAL) continue
-      if (startedRef.current.has(tab.id)) continue
-      startedRef.current.add(tab.id)
-      void attempt(tab.id)
-    }
-  }, [tabs, attempt])
-
-  // 端口可能先于会话结果到达，所以 tabs 与 portsVersion 都是依赖。
-  useEffect(() => {
-    for (const tab of tabs.tabs) {
-      if (!tab.sessionId || attachedRef.current.has(tab.sessionId)) continue
-      const port = portsRef.current.get(tab.sessionId)
-      const handle = terminalRefs.current.get(tab.id)
-      if (!port || !handle) continue
-      portsRef.current.delete(tab.sessionId)
-      attachedRef.current.add(tab.sessionId)
-      handle.attach(port)
-    }
-  }, [tabs, portsVersion])
-
-  // 切标签后把焦点还给终端，否则键入会落在旧标签上。
-  useEffect(() => {
-    if (tabs.activeId) terminalRefs.current.get(tabs.activeId)?.focus()
-  }, [tabs.activeId])
-
-  const openTab = useCallback((host: HostSummary): void => {
-    setTabs((current) =>
-      addTab(current, {
-        id: crypto.randomUUID(),
-        kind: 'ssh',
-        host,
-        title: host.name,
-        status: 'connecting',
-      }),
-    )
-  }, [])
-
-  const openLocalTab = useCallback((): void => {
-    setTabs((current) => addLocalTab(current))
-  }, [])
-
-  const reconnect = useCallback((tabId: string): void => {
-    startedRef.current.delete(tabId)
-    setTabs((current) => setStatus(setSession(current, tabId, undefined), tabId, 'connecting'))
-  }, [])
-
-  const finalizeClose = useCallback((tabId: string): void => {
-    const tab = tabsRef.current.tabs.find((item) => item.id === tabId)
-    if (!tab) return
-    startedRef.current.delete(tabId)
-    if (tab.sessionId) {
-      attachedRef.current.delete(tab.sessionId)
-      const pending = portsRef.current.get(tab.sessionId)
-      if (pending) {
-        portsRef.current.delete(tab.sessionId)
-        pending.close()
-      }
-      void api.closeSession(tab.sessionId).catch(() => {})
-    }
-    setTabs((current) => closeTab(current, tabId))
-  }, [])
-
-  /** 关标签前先确认是否有未完成的上传/下载；有就弹确认，确认后取消传输再关。 */
-  const closeTabById = useCallback(
-    async (tabId: string): Promise<void> => {
-      const tab = tabsRef.current.tabs.find((item) => item.id === tabId)
-      if (!tab) return
-      if (tab.sessionId) {
-        const active = await api.hasActiveTransfers(tab.sessionId).catch(() => 0)
-        if (active > 0) {
-          setPendingCloseTabId(tabId)
-          return
-        }
-      }
-      finalizeClose(tabId)
-    },
-    [finalizeClose],
-  )
 
   const updateSettings = useCallback((patch: SettingsPatch): void => {
     void api.settings
@@ -567,7 +380,7 @@ export default function App() {
           activeId={tabs.activeId}
           collapsed={sidebarCollapsed}
           onActivate={(id) => setTabs((current) => activateTab(current, id))}
-          onClose={closeTabById}
+          onClose={closeTab}
           onRename={(id, title) => setTabs((current) => renameTab(current, id, title))}
           onNew={() => setDialogOpen(true)}
         />
