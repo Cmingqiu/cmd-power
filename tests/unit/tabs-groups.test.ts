@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTab, defaultGroup, groupsOf, initialTabs, rememberGroup, setGroup, type Tab } from '../../src/renderer/src/tabs'
+import { addLocalTab, addTab, defaultGroup, groupsOf, initialTabs, rememberGroup, setGroup, type Tab } from '../../src/renderer/src/tabs'
 
 const tab = (id: string, group: string): Tab => ({
   id, kind: 'local', host: { id: 'local', name: '本地终端', host: 'localhost', port: 0, username: '', authKind: 'password', hasStoredSecret: false, source: 'manual' },
@@ -39,5 +39,29 @@ describe('setGroup', () => {
   it('只改目标会话的分组', () => {
     const state = addTab(initialTabs(), tab('a', 'Frontend'))
     expect(setGroup(state, 'a', 'Backend').tabs[0]?.group).toBe('Backend')
+  })
+})
+
+describe('addTab 默认分组', () => {
+  it('省略 group 的 SSH 标签归到主机名', () => {
+    const state = addTab(initialTabs(), {
+      id: 'prod',
+      kind: 'ssh',
+      host: { id: 'prod-01', name: 'prod-01', host: '10.0.0.1', port: 22, username: 'ops', authKind: 'password', hasStoredSecret: false, source: 'manual' },
+      title: 'prod-01',
+      status: 'connecting',
+    })
+    expect(state.tabs[0]?.group).toBe('prod-01')
+  })
+
+  it('本地标签归到 Local 分组', () => {
+    const state = addLocalTab(initialTabs(), 'local-1')
+    expect(state.tabs[0]?.group).toBe('Local')
+    expect(groupsOf(state).map((group) => group.name)).toEqual(['Local'])
+  })
+
+  it('调用方显式给出的分组原样保留', () => {
+    const state = addTab(initialTabs(), tab('a', 'Frontend'))
+    expect(state.tabs[0]?.group).toBe('Frontend')
   })
 })
