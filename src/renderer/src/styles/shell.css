@@ -1,3 +1,28 @@
 /* ============ shell ============
-   窗口外壳（工作区布局、折叠与拖拽区）。样式随 Task 7/8 迁入；
-   本任务只建分区，避免改动仍在 styles.css 里的现有外壳。 */
+   窗口外壳：顶栏 / 会话栏 / 工作区 / 状态栏四段。
+   T6-T8 只替换插槽内容，布局骨架保持在这里。 */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.shell__body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.shell__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* T6 接入状态栏之前的空插槽：没有内容时不占高度。 */
+.shell__statusbar:empty {
+  display: none;
+}

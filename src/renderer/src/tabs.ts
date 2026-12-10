@@ -66,14 +66,14 @@ export function addTab(state: TabsState, tab: TabInput): TabsState {
   return { tabs: [...state.tabs, { ...tab, group, title: uniqueTitle(state.tabs, tab.title) }], activeId: tab.id }
 }
 
-/** 追加一个本地终端标签；`id` 可注入，便于测试。 */
-export function addLocalTab(state: TabsState, id: string = crypto.randomUUID()): TabsState {
+/** 追加一个本地终端标签；`id` 可注入，`group` 省略时归入 `Local`。 */
+export function addLocalTab(state: TabsState, id: string = crypto.randomUUID(), group: string = LOCAL_GROUP): TabsState {
   return addTab(state, {
     id,
     kind: 'local',
     host: LOCAL_HOST,
     title: LOCAL_TAB_TITLE,
-    group: LOCAL_GROUP,
+    group,
     status: 'connecting',
   })
 }

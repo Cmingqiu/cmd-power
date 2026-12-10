@@ -169,20 +169,21 @@ export function useSessionRuntime() {
     if (tabs.activeId) terminalRefs.current.get(tabs.activeId)?.focus()
   }, [tabs.activeId])
 
-  const openTab = useCallback((host: HostSummary): void => {
+  const openTab = useCallback((host: HostSummary, group?: string): void => {
     setTabs((current) =>
       addTab(current, {
         id: crypto.randomUUID(),
         kind: 'ssh',
         host,
         title: host.name,
+        group,
         status: 'connecting',
       }),
     )
   }, [])
 
-  const openLocalTab = useCallback((): void => {
-    setTabs((current) => addLocalTab(current))
+  const openLocalTab = useCallback((group?: string): void => {
+    setTabs((current) => addLocalTab(current, crypto.randomUUID(), group))
   }, [])
 
   const reconnect = useCallback((tabId: string): void => {

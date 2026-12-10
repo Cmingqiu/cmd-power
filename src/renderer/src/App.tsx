@@ -19,11 +19,15 @@ import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
 import { useSessionRuntime } from './session/useSessionRuntime'
-import SessionSidebar from './SessionSidebar'
+import AppShell from './shell/AppShell'
+import Rail from './shell/rail/Rail'
 import SettingsDialog from './SettingsDialog'
 import {
   activateTab,
+  defaultGroup,
   hostIdsOf,
+  LOCAL_TAB_TITLE,
+  rememberGroup,
   renameTab,
   setSession,
   setStatus,
@@ -45,6 +49,20 @@ const STATUS_TEXT: Record<Status, string> = {
 
 /** 分隔条方向键每次微调的像素数。 */
 const SPLITTER_STEP = 16
+
+/** 设置写盘重试上限：Windows 上临时文件 rename 偶发 EPERM（杀软/索引短暂占用目标文件）。 */
+const SETTINGS_WRITE_ATTEMPTS = 3
+
+/** 同一笔设置失败后短暂等待再重试，重试仍是同一份 patch，合并语义不变。 */
+async function writeSettings(patch: SettingsPatch, attempt = 1): Promise<AppSettings> {
+  try {
+    return await api.settings.update(patch)
+  } catch (caught) {
+    if (attempt >= SETTINGS_WRITE_ATTEMPTS) throw caught
+    await new Promise((resolve) => setTimeout(resolve, 100 * attempt))
+    return writeSettings(patch, attempt + 1)
+  }
+}
 
 type SplitterDrag = {
   pointerId: number
@@ -76,6 +94,7 @@ export default function App() {
     closeTab,
     reconnect,
     finalizeClose,
+    setGroup,
   } = useSessionRuntime()
   const [info, setInfo] = useState<AppInfoView | null>(null)
   const [hosts, setHosts] = useState<HostSummary[]>([])
@@ -93,7 +112,10 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const historyRef = useRef(history)
-  historyRef.current = history
+  // ref 只给事件回调读：跟着 state 走，避免渲染期写 ref。
+  useEffect(() => {
+    historyRef.current = history
+  }, [history])
   /** 分隔条拖动中的临时状态；不在 React state 里，避免 pointermove 逐帧触发渲染。 */
   const splitterDragRef = useRef<SplitterDrag | null>(null)
   /** 拖动期间挂在 window 上的监听：拖出分隔条、指针捕获丢失后仍能收到移动与抬起。 */
@@ -139,6 +161,8 @@ export default function App() {
           setSettings(loaded)
           // 收起状态只在启动读回时应用：之后的切换以本地状态为准，避免 IPC 回显把快速连点拽回去。
           setSidebarCollapsed(loaded.sidebarCollapsed)
+          // 宽度与设置一起读回；拖动/双击改宽都先写本地状态，不再需要同步 effect 回灌。
+          setPanelWidth(loaded.filePanelWidth)
         }
       } catch {
         // 设置读不到就用出厂值。
@@ -148,11 +172,6 @@ export default function App() {
       cancelled = true
     }
   }, [])
-
-  // 设置是宽度的唯一真值：启动读回、落盘回显都从这里同步到本地状态。
-  useEffect(() => {
-    setPanelWidth(settings.filePanelWidth)
-  }, [settings.filePanelWidth])
 
   // 面板上限依赖工作区宽度：侧栏收起、窗口缩放都会改变它，统一交给观察者。
   useEffect(() => {
@@ -167,9 +186,14 @@ export default function App() {
 
   useEffect(() => api.onHostKeyPrompt(setHostKey), [])
 
+  /**
+   * 设置写入串行化：主进程 JsonStore 用同一个 `.tmp` 落盘，并发 update 会互相覆盖，
+   * 后发起的字段（如本地 shell 路径）可能被先发起的那笔吞掉。
+   */
+  const settingsWriteRef = useRef<Promise<void>>(Promise.resolve())
   const updateSettings = useCallback((patch: SettingsPatch): void => {
-    void api.settings
-      .update(patch)
+    settingsWriteRef.current = settingsWriteRef.current
+      .then(() => writeSettings(patch))
       .then(setSettings)
       .catch((caught) => setError(describeFailure(caught)))
   }, [])
@@ -181,6 +205,31 @@ export default function App() {
       updateSettings({ sidebarCollapsed: collapsed })
     },
     [updateSettings],
+  )
+
+  /**
+   * 新建会话的有效分组：输入优先，留空沿用最近分组，再没有就本地归 Local、SSH 归主机名。
+   * 最近分组先落本地状态，下一次打开新建弹窗立刻能预填。
+   */
+  const createGroup = useCallback(
+    (kind: 'local' | 'ssh', hostName: string, raw: string): string => {
+      const group = raw.trim() || defaultGroup(kind, hostName, settings.recentGroups)
+      const recentGroups = rememberGroup(settings.recentGroups, group)
+      setSettings({ ...settings, recentGroups })
+      updateSettings({ recentGroups })
+      return group
+    },
+    [settings, updateSettings],
+  )
+
+  /** 分组折叠按名字独立记录；同样先落本地状态，再整张表写盘。 */
+  const toggleGroup = useCallback(
+    (name: string): void => {
+      const collapsedGroups = { ...settings.collapsedGroups, [name]: !settings.collapsedGroups[name] }
+      setSettings({ ...settings, collapsedGroups })
+      updateSettings({ collapsedGroups })
+    },
+    [settings, updateSettings],
   )
 
   const toggleSidebar = useCallback((): void => {
@@ -333,82 +382,83 @@ export default function App() {
   /** 只有活动标签是 SSH 时才显示；本地标签下隐藏面板与分隔条，终端占满。 */
   const showFilePanel = active?.kind === 'ssh'
 
+  /** 文件面板列宽：外壳只负责挂样式，宽度计算仍留在 App。 */
+  const workspaceStyle = hasFilePanel
+    ? {
+        gridTemplateColumns: showFilePanel ? `minmax(0, 1fr) auto ${effectivePanelWidth}px` : 'minmax(0, 1fr)',
+      }
+    : undefined
+
   return (
-    <div className="app">
-      <header className="titlebar">
-        <button
-          type="button"
-          className="titlebar__toggle"
-          aria-label={sidebarCollapsed ? '展开会话栏' : '收起会话栏'}
-          aria-expanded={!sidebarCollapsed}
-          aria-controls="sessions-sidebar"
-          title={sidebarCollapsed ? '展开会话栏 (Ctrl+Shift+B)' : '收起会话栏 (Ctrl+Shift+B)'}
-          onClick={toggleSidebar}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <rect x="2" y="3" width="12" height="10" rx="2" />
-            <path d="M6.5 3v10" />
-          </svg>
-        </button>
-        <span className="brand">cmdpower</span>
-        <span className={`status status--${status}`} data-status={status}>
-          {STATUS_TEXT[status]}
-          {statusDetail ? ` · ${statusDetail}` : ''}
-        </span>
-        {(status === 'closed' || status === 'failed') && active && (
-          <button type="button" className="titlebar__button" onClick={() => reconnect(active.id)}>
-            {active.kind === 'local' ? '重开' : '重连'}
-          </button>
-        )}
-        <span className="titlebar__spacer" />
-        {info && (
-          <span className="meta">
-            v{info.version} · {info.platform} · Electron {info.electron}
-          </span>
-        )}
-        <button type="button" className="titlebar__button" onClick={() => setSettingsOpen(true)}>
-          设置
-        </button>
-        <button type="button" className="titlebar__button" onClick={() => setDialogOpen(true)}>
-          主机
-        </button>
-      </header>
-
-      <div className="app__body">
-        <SessionSidebar
-          tabs={tabs.tabs}
-          activeId={tabs.activeId}
-          collapsed={sidebarCollapsed}
-          onActivate={(id) => setTabs((current) => activateTab(current, id))}
-          onClose={closeTab}
-          onRename={(id, title) => setTabs((current) => renameTab(current, id, title))}
-          onNew={() => setDialogOpen(true)}
-        />
-
-        <div className="app__main">
-          {error && (
+    <>
+      <AppShell
+        header={
+          <header className="titlebar">
+            <button
+              type="button"
+              className="titlebar__toggle"
+              aria-label={sidebarCollapsed ? '展开会话栏' : '收起会话栏'}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="sessions-sidebar"
+              title={sidebarCollapsed ? '展开会话栏 (Ctrl+Shift+B)' : '收起会话栏 (Ctrl+Shift+B)'}
+              onClick={toggleSidebar}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <rect x="2" y="3" width="12" height="10" rx="2" />
+                <path d="M6.5 3v10" />
+              </svg>
+            </button>
+            <span className={`status status--${status}`} data-status={status}>
+              {STATUS_TEXT[status]}
+              {statusDetail ? ` · ${statusDetail}` : ''}
+            </span>
+            {(status === 'closed' || status === 'failed') && active && (
+              <button type="button" className="titlebar__button" onClick={() => reconnect(active.id)}>
+                {active.kind === 'local' ? '重开' : '重连'}
+              </button>
+            )}
+            <span className="titlebar__spacer" />
+            {info && (
+              <span className="meta">
+                v{info.version} · {info.platform} · Electron {info.electron}
+              </span>
+            )}
+            <button type="button" className="titlebar__button" onClick={() => setSettingsOpen(true)}>
+              设置
+            </button>
+            <button type="button" className="titlebar__button" onClick={() => setDialogOpen(true)}>
+              主机
+            </button>
+          </header>
+        }
+        rail={
+          <Rail
+            tabs={tabs.tabs}
+            activeId={tabs.activeId}
+            collapsed={sidebarCollapsed}
+            collapsedGroups={settings.collapsedGroups}
+            onActivate={(id) => setTabs((current) => activateTab(current, id))}
+            onClose={closeTab}
+            onRename={(id, title) => setTabs((current) => renameTab(current, id, title))}
+            onSetGroup={setGroup}
+            onToggleGroup={toggleGroup}
+            onNew={() => setDialogOpen(true)}
+          />
+        }
+        banner={
+          error && (
             <div className="banner banner--error" role="alert">
               {error}
               <button type="button" onClick={() => setError(null)}>
                 关闭
               </button>
             </div>
-          )}
-
-          <main
-            ref={workspaceRef}
-            className="workspace"
-            style={
-              hasFilePanel
-                ? {
-                    gridTemplateColumns: showFilePanel
-                      ? `minmax(0, 1fr) auto ${effectivePanelWidth}px`
-                      : 'minmax(0, 1fr)',
-                  }
-                : undefined
-            }
-          >
-            <section className="terminal-pane" aria-label="终端">
+          )
+        }
+        workspaceRef={workspaceRef}
+        workspaceStyle={workspaceStyle}
+      >
+        <section className="terminal-pane" aria-label="终端">
               <div className="terminal-stack">
                 {tabs.tabs.map((tab) => {
                   const visible = tab.id === tabs.activeId
@@ -493,23 +543,22 @@ export default function App() {
                 </aside>
               </>
             )}
-          </main>
-        </div>
-      </div>
+      </AppShell>
 
       {dialogOpen && (
         <HostsDialog
           hosts={hosts}
+          recentGroups={settings.recentGroups}
           onAdd={addHost}
           onRemove={removeHost}
           onRename={renameHost}
-          onConnect={(host) => {
+          onConnect={(host, group) => {
             setDialogOpen(false)
-            openTab(host)
+            openTab(host, createGroup('ssh', host.name, group))
           }}
-          onLocal={() => {
+          onLocal={(group) => {
             setDialogOpen(false)
-            openLocalTab()
+            openLocalTab(createGroup('local', LOCAL_TAB_TITLE, group))
           }}
           onKnownHosts={() => {
             setDialogOpen(false)
@@ -569,6 +618,6 @@ export default function App() {
           }}
         />
       )}
-    </div>
+    </>
   )
 }

@@ -4,11 +4,13 @@ import { describeFailure } from './error-text'
 
 export function HostsDialog(props: {
   hosts: HostSummary[]
+  /** 最近使用的分组：新建会话的分组输入默认值。 */
+  recentGroups: string[]
   onAdd: (input: AddHostInput) => Promise<void>
   onRemove: (hostId: string) => Promise<void>
   onRename: (hostId: string, name: string) => Promise<void>
-  onConnect: (host: HostSummary) => void
-  onLocal: () => void
+  onConnect: (host: HostSummary, group: string) => void
+  onLocal: (group: string) => void
   onKnownHosts: () => void
   onClose: () => void
 }) {
@@ -20,6 +22,8 @@ export function HostsDialog(props: {
   const [password, setPassword] = useState('')
   const [privateKeyPath, setPrivateKeyPath] = useState('')
   const [remember, setRemember] = useState(true)
+  /** 新建会话的分组：留空按自动规则（本地 → Local，SSH → 主机名）。 */
+  const [group, setGroup] = useState(props.recentGroups[0] ?? '')
   const [busy, setBusy] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renamingValue, setRenamingValue] = useState('')
@@ -78,7 +82,7 @@ export function HostsDialog(props: {
         <header className="dialog__header">
           <h2>主机</h2>
           <div className="dialog__actions">
-            <button type="button" onClick={props.onLocal}>
+            <button type="button" onClick={() => props.onLocal(group)}>
               本地终端
             </button>
             <button type="button" onClick={props.onKnownHosts}>
@@ -89,6 +93,17 @@ export function HostsDialog(props: {
             </button>
           </div>
         </header>
+
+        <div className="host-form__row">
+          <label className="host-form__grow">
+            分组
+            <input
+              value={group}
+              onChange={(event) => setGroup(event.target.value)}
+              placeholder="留空自动归组：本地终端 → Local，SSH → 主机名"
+            />
+          </label>
+        </div>
 
         <ul className="host-list">
           {props.hosts.length === 0 && <li className="host-list__empty">还没有主机，先在下面添加一台。</li>}
@@ -113,7 +128,7 @@ export function HostsDialog(props: {
                   <button type="submit">保存</button>
                 </form>
               ) : (
-                <button type="button" className="host-list__connect" onClick={() => props.onConnect(item)}>
+                <button type="button" className="host-list__connect" onClick={() => props.onConnect(item, group)}>
                   <strong>{item.name}</strong>
                   <span>
                     {item.username}@{item.host}:{item.port} · {item.authKind}
