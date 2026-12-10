@@ -34,7 +34,7 @@ function host(id: string, name = id): HostSummary {
 }
 
 function tab(id: string, hostId = 'h1'): Tab {
-  return { id, kind: 'ssh', host: host(hostId), title: hostId, status: 'connecting' }
+  return { id, kind: 'ssh', host: host(hostId), title: hostId, group: hostId, status: 'connecting' }
 }
 
 function withTabs(...ids: string[]): { state: TabsState; ids: string[] } {

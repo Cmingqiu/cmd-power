@@ -7,6 +7,8 @@ export type TabKind = 'ssh' | 'local'
 /** 本地标签在「按主机」维度里使用的保留值：历史、提示、路径候选因此无需分叉。 */
 export const LOCAL_HOST_ID = 'local'
 export const LOCAL_TAB_TITLE = '本地终端'
+/** 本地会话的默认分组；与标签标题分开，分组是归类，标题是会话名。 */
+export const LOCAL_GROUP = 'Local'
 
 /** 本地标签的伪主机：真实主机清单里不存在，只用于复用按主机分区的状态。 */
 export const LOCAL_HOST: HostSummary = {
@@ -26,6 +28,8 @@ export type Tab = {
   host: HostSummary
   /** 标签栏显示名，默认取主机名，可重命名。 */
   title: string
+  /** 侧栏分组名；新建时由调用方给出，省略则按 `defaultGroup` 推导。 */
+  group: string
   status: TabStatus
   /** 失败原因或连接中的补充说明。 */
   detail?: string
@@ -37,18 +41,29 @@ export type Tab = {
   cwd?: string
 }
 
+/** 新建标签的输入：`group` 可省略，`addTab` 会按默认规则补齐。 */
+export type TabInput = Omit<Tab, 'group'> & { group?: string }
+
 export type TabsState = {
   tabs: readonly Tab[]
   activeId?: string
+}
+
+/** 侧栏分组视图：成员保持标签原有顺序，`count` 供分组标题显示。 */
+export type GroupView = {
+  name: string
+  tabs: Tab[]
+  count: number
 }
 
 export function initialTabs(): TabsState {
   return { tabs: [], activeId: undefined }
 }
 
-export function addTab(state: TabsState, tab: Tab): TabsState {
+export function addTab(state: TabsState, tab: TabInput): TabsState {
   // 同一主机可以开多个标签，标题带上序号，关闭/重命名时才不会认错。
-  return { tabs: [...state.tabs, { ...tab, title: uniqueTitle(state.tabs, tab.title) }], activeId: tab.id }
+  const group = tab.group ?? defaultGroup(tab.kind, tab.host.name, [])
+  return { tabs: [...state.tabs, { ...tab, group, title: uniqueTitle(state.tabs, tab.title) }], activeId: tab.id }
 }
 
 /** 追加一个本地终端标签；`id` 可注入，便于测试。 */
@@ -58,6 +73,7 @@ export function addLocalTab(state: TabsState, id: string = crypto.randomUUID()):
     kind: 'local',
     host: LOCAL_HOST,
     title: LOCAL_TAB_TITLE,
+    group: LOCAL_GROUP,
     status: 'connecting',
   })
 }
@@ -154,4 +170,37 @@ export function hostIdsOf(state: TabsState): string[] {
     seen.add(tab.host.id)
   }
   return [...seen]
+}
+
+/** 按分组首次出现的顺序聚合标签；空状态没有分组。 */
+export function groupsOf(state: TabsState): GroupView[] {
+  const groups = new Map<string, Tab[]>()
+  for (const tab of state.tabs) {
+    const members = groups.get(tab.group)
+    if (members) members.push(tab)
+    else groups.set(tab.group, [tab])
+  }
+  return [...groups].map(([name, tabs]) => ({ name, tabs, count: tabs.length }))
+}
+
+/** 新建会话的默认分组：最近用过的分组优先，否则本地归 Local、SSH 归主机名。 */
+export function defaultGroup(kind: TabKind, hostName: string, recentGroups: readonly string[]): string {
+  const [recent] = recentGroups
+  if (recent) return recent
+  return kind === 'local' ? LOCAL_GROUP : hostName
+}
+
+/** 记住最近使用的分组：去重、最新在前，最多保留 8 个。 */
+export function rememberGroup(recentGroups: readonly string[], name: string): string[] {
+  return [name, ...recentGroups.filter((group) => group !== name)].slice(0, 8)
+}
+
+/** 只改目标标签的分组；未知 id 或分组未变化时原样返回。 */
+export function setGroup(state: TabsState, id: string, group: string): TabsState {
+  const current = state.tabs.find((tab) => tab.id === id)
+  if (!current || current.group === group) return state
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, group } : tab)),
+  }
 }
