@@ -215,6 +215,16 @@ export type AppSettings = {
   initCommands: Record<string, string>
   /** 文件面板宽度（像素），拖动分隔条后写入。 */
   filePanelWidth: number
+  /** 文件面板是否收起。 */
+  filesCollapsed: boolean
+  /** 左侧会话栏宽度（像素）。 */
+  railWidth: number
+  /** 会话分组是否收起；按分组记录，未出现的分组视为展开。 */
+  collapsedGroups: Record<string, boolean>
+  /** 最近使用的会话分组，新的在前；去重与截断由渲染层归约器负责。 */
+  recentGroups: string[]
+  /** 终端是否显示水印。 */
+  watermarkEnabled: boolean
   /** 左侧会话栏是否收起；收起后会话列表隐藏，终端占满工作区。 */
   sidebarCollapsed: boolean
   /** 本地终端的 shell 路径；留空按 pwsh → powershell → cmd 自动探测。 */
@@ -247,6 +257,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   snippets: [],
   initCommands: {},
   filePanelWidth: FILE_PANEL_DEFAULT_WIDTH,
+  filesCollapsed: false,
+  railWidth: 252,
+  collapsedGroups: {},
+  recentGroups: [],
+  watermarkEnabled: true,
   sidebarCollapsed: false,
   localShell: '',
   localShellArgs: '',

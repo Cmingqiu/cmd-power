@@ -121,6 +121,45 @@ describe('SettingsStore', () => {
     }
   })
 
+  it('新增字段有默认值且 patch 合并保留其它字段', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      const loaded = await store.read()
+      expect(loaded.railWidth).toBe(252)
+      expect(loaded.watermarkEnabled).toBe(true)
+      expect(loaded.recentGroups).toEqual([])
+      const patched = await store.update({ filesCollapsed: true, recentGroups: ['Frontend'] })
+      expect(patched.filesCollapsed).toBe(true)
+      expect(patched.recentGroups).toEqual(['Frontend'])
+      expect(patched.fontSize).toBe(loaded.fontSize)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('旧设置文件缺少新字段时补默认值，railWidth 越界夹到安全范围', async () => {
+    const directory = await tempDir()
+    try {
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, fontSize: 15 }), 'utf8')
+      const store = new SettingsStore(directory)
+      const settings = await store.read()
+      expect(settings.fontSize).toBe(15)
+      expect(settings.railWidth).toBe(252)
+      expect(settings.filesCollapsed).toBe(false)
+      expect(settings.collapsedGroups).toEqual({})
+      expect(settings.recentGroups).toEqual([])
+      expect(settings.watermarkEnabled).toBe(true)
+
+      await store.update({ railWidth: 100 })
+      expect((await store.read()).railWidth).toBe(220)
+      await store.update({ railWidth: 999 })
+      expect((await store.read()).railWidth).toBe(320)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('配置文件损坏时回到默认值并备份', async () => {
     const directory = await tempDir()
     try {

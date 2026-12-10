@@ -18,6 +18,9 @@ type SettingsFile = AppSettings & { schemaVersion: number }
 
 const SCHEMA_VERSION = 1
 
+const RAIL_MIN_WIDTH = 220
+const RAIL_MAX_WIDTH = 320
+
 const ACCEPT_KEYS: readonly AcceptKeySetting[] = ['tab', 'right-arrow', 'ctrl-space', 'off']
 const PASTE_POLICIES: readonly PasteNewlinePolicy[] = ['keep', 'strip']
 const CURSOR_STYLES: readonly TerminalCursorStyle[] = ['block', 'underline', 'bar']
@@ -69,6 +72,18 @@ export function normalizeSettings(raw: unknown): AppSettings {
           ),
         )
       : DEFAULT_SETTINGS.initCommands
+  const collapsedGroups =
+    value.collapsedGroups && typeof value.collapsedGroups === 'object' && !Array.isArray(value.collapsedGroups)
+      ? Object.fromEntries(
+          Object.entries(value.collapsedGroups).filter(
+            (entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
+          ),
+        )
+      : DEFAULT_SETTINGS.collapsedGroups
+  // 只做类型收敛；去重与截断由渲染层归约器负责，主进程不重复该策略。
+  const recentGroups = Array.isArray(value.recentGroups)
+    ? value.recentGroups.filter((item): item is string => typeof item === 'string')
+    : DEFAULT_SETTINGS.recentGroups
   return {
     hintsEnabled: bool(value.hintsEnabled, DEFAULT_SETTINGS.hintsEnabled),
     acceptKey: pick(value.acceptKey, ACCEPT_KEYS, DEFAULT_SETTINGS.acceptKey),
@@ -93,6 +108,11 @@ export function normalizeSettings(raw: unknown): AppSettings {
       FILE_PANEL_MIN_WIDTH,
       FILE_PANEL_MAX_WIDTH,
     ),
+    filesCollapsed: bool(value.filesCollapsed, DEFAULT_SETTINGS.filesCollapsed),
+    railWidth: clampedInteger(value.railWidth, DEFAULT_SETTINGS.railWidth, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH),
+    collapsedGroups,
+    recentGroups,
+    watermarkEnabled: bool(value.watermarkEnabled, DEFAULT_SETTINGS.watermarkEnabled),
     sidebarCollapsed: bool(value.sidebarCollapsed, DEFAULT_SETTINGS.sidebarCollapsed),
     localShell: text(value.localShell, DEFAULT_SETTINGS.localShell),
     localShellArgs: text(value.localShellArgs, DEFAULT_SETTINGS.localShellArgs),
