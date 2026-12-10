@@ -97,7 +97,8 @@
   align-items: center;
   gap: 7px;
   padding: 0 12px 0 16px;
-  /* 无边框窗口的第二个拖拽区：品牌与空白处可拖窗，新建按钮保持可点击。 */
+  /* 无边框窗口的第二个拖拽区：品牌与空白处可拖窗，新建按钮保持可点击。
+     drag 区吞掉指针事件，双击最大化靠系统 caption 行为；React handler 只是投递时的兜底。 */
   -webkit-app-region: drag;
 }
 

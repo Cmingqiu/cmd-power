@@ -12,7 +12,8 @@
   /* 与终端表面同一令牌：栏是终端区的第一行，换底色就会在窗口顶部出现一条更暗的带。 */
   background: var(--bg-window);
   user-select: none;
-  /* 无边框窗口：按在空白处拖动窗口；双击空白处由 ContextBar 的 onDoubleClick 切换最大化。 */
+  /* 无边框窗口：按在空白处拖动窗口。drag 区吞掉指针事件，双击最大化靠系统 caption 行为；
+     ContextBar 的 onDoubleClick 只是事件若被投递时的兜底。 */
   -webkit-app-region: drag;
 }
 

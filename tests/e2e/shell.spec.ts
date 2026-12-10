@@ -214,6 +214,107 @@ test('上下文栏最右是三键，最大化状态由主进程事件驱动', as
   }
 })
 
+test('双击两块拖拽区各切换一次最大化，并保持 app-region 契约', async () => {
+  test.setTimeout(180_000)
+  const userData = await createUserData('cmdpower-shell-drag-')
+  const app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    const ctxbar = page.getByTestId('ctxbar')
+    await expect(ctxbar).toBeVisible({ timeout: 20_000 })
+    const maximize = page.getByTestId('window-maximize')
+
+    // —— drag 契约：两块拖拽区 drag，区内交互元素 no-drag。
+    // Chromium 把这两个属性都暴露在 computed style 里（实测 drag/no-drag），因此直接断言渲染结果而不是 CSS 源文本。
+    const regions = await page.evaluate(() => {
+      const read = (selector: string): { selector: string; webkit: string; app: string } => {
+        const element = document.querySelector(selector)
+        if (!element) throw new Error(`缺少 ${selector}`)
+        const style = getComputedStyle(element)
+        return {
+          selector,
+          webkit: style.getPropertyValue('-webkit-app-region').trim(),
+          app: style.getPropertyValue('app-region').trim(),
+        }
+      }
+      return {
+        drag: ['.ctxbar', '.rail__head'].map(read),
+        noDrag: [
+          '.wincontrols',
+          '[data-testid="window-minimize"]',
+          '[data-testid="window-maximize"]',
+          '[data-testid="window-close"]',
+          '.rail__new',
+        ].map(read),
+      }
+    })
+    for (const region of regions.drag) {
+      expect(region.webkit, `${region.selector} 应为 drag`).toBe('drag')
+      expect(region.app, `${region.selector} 应为 drag`).toBe('drag')
+    }
+    for (const region of regions.noDrag) {
+      expect(region.webkit, `${region.selector} 应为 no-drag`).toBe('no-drag')
+      expect(region.app, `${region.selector} 应为 no-drag`).toBe('no-drag')
+    }
+
+    // —— 真实双击由系统 caption 处理（drag 区吞指针事件）；CDP 注入绕过命中测试，只覆盖兜底路径。
+    // 用主进程 maximize/unmaximize 事件计数证明每次双击「只切换一次」，而不是靠终点状态自证。
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (!win) throw new Error('没有窗口')
+      const state = globalThis as { __maximizeEvents?: string[] }
+      state.__maximizeEvents = []
+      win.on('maximize', () => state.__maximizeEvents?.push('maximize'))
+      win.on('unmaximize', () => state.__maximizeEvents?.push('unmaximize'))
+    })
+    const maximizeEvents = (): Promise<string[]> =>
+      app.evaluate(() => (globalThis as { __maximizeEvents?: string[] }).__maximizeEvents ?? [])
+    const mainWindowMaximized = (): Promise<boolean> =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized() ?? false)
+
+    /** 双击拖拽区空白处：会话栏头部取最右侧留白，上下文栏取标题与三键之间。 */
+    const doubleClickBlank = async (selector: string): Promise<void> => {
+      const region = page.locator(selector)
+      const box = await region.boundingBox()
+      if (!box) throw new Error(`${selector} 没有布局盒`)
+      const x = selector === '.rail__head' ? box.width - 20 : 300
+      await region.dblclick({ position: { x, y: box.height / 2 } })
+    }
+
+    await expect(maximize).toHaveAttribute('data-maximized', 'false')
+    expect(await mainWindowMaximized()).toBe(false)
+
+    // 会话栏头部：最大化，再还原。
+    await doubleClickBlank('.rail__head')
+    await expect(maximize).toHaveAttribute('data-maximized', 'true', { timeout: 15_000 })
+    await expect.poll(mainWindowMaximized, { timeout: 15_000 }).toBe(true)
+    await expect.poll(maximizeEvents, { timeout: 15_000 }).toEqual(['maximize'])
+
+    await doubleClickBlank('.rail__head')
+    await expect(maximize).toHaveAttribute('data-maximized', 'false', { timeout: 15_000 })
+    await expect.poll(mainWindowMaximized, { timeout: 15_000 }).toBe(false)
+    await expect.poll(maximizeEvents, { timeout: 15_000 }).toEqual(['maximize', 'unmaximize'])
+
+    // 上下文栏空白处同样切换一次：两块拖拽区都接了同一个 hook。
+    await doubleClickBlank('.ctxbar')
+    await expect(maximize).toHaveAttribute('data-maximized', 'true', { timeout: 15_000 })
+    await expect.poll(maximizeEvents, { timeout: 15_000 }).toEqual(['maximize', 'unmaximize', 'maximize'])
+
+    await doubleClickBlank('.ctxbar')
+    await expect(maximize).toHaveAttribute('data-maximized', 'false', { timeout: 15_000 })
+    await expect.poll(mainWindowMaximized, { timeout: 15_000 }).toBe(false)
+    await expect.poll(maximizeEvents, { timeout: 15_000 }).toEqual([
+      'maximize',
+      'unmaximize',
+      'maximize',
+      'unmaximize',
+    ])
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
 test('点击上下文栏的关闭键结束应用', async () => {
   test.setTimeout(180_000)
   const userData = await createUserData('cmdpower-shell-close-')

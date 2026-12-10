@@ -4,6 +4,7 @@ import { groupsOf } from '../../tabs'
 import type { Tab } from '../../tabs'
 import BrandLockup from '../BrandLockup'
 import Menu from '../Menu'
+import { useToggleMaximizeOnDoubleClick } from '../useToggleMaximizeOnDoubleClick'
 import GroupBlock from './GroupBlock'
 
 type Props = {
@@ -37,6 +38,7 @@ type ContextMenuState = {
  */
 export default function Rail(props: Props) {
   const groups = groupsOf({ tabs: props.tabs, activeId: props.activeId })
+  const onHeadDoubleClick = useToggleMaximizeOnDoubleClick()
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [movingId, setMovingId] = useState<string | null>(null)
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
@@ -61,7 +63,7 @@ export default function Rail(props: Props) {
   return (
     <div className="rail-column" data-collapsed={props.collapsed ? 'true' : undefined}>
       <aside id="sessions-sidebar" className="rail" aria-label="会话栏" data-testid="rail" hidden={props.collapsed}>
-        <div className="rail__head">
+        <div className="rail__head" onDoubleClick={onHeadDoubleClick}>
           <BrandLockup />
           <button
             type="button"
