@@ -8,7 +8,8 @@ import '@xterm/xterm/css/xterm.css'
 
 const THEMES: Record<AppSettings['theme'], ITheme> = {
   dark: {
-    background: '#111318',
+    // 终端表面用设计令牌 --bg-window（与上下文栏、宿主留白同一底色，不出现分带）。
+    background: '#0b0f14',
     foreground: '#d8dce3',
     cursor: '#5ea1ff',
     selectionBackground: '#2a3a52',

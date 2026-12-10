@@ -68,8 +68,29 @@ test('上下文栏展示名称/路径/状态，窗口无标题栏且只有一条
     expect(ctxbarBox.height).toBeGreaterThanOrEqual(45)
     expect(ctxbarBox.height).toBeLessThanOrEqual(47)
     expect(await ctxbar.evaluate((element) => getComputedStyle(element).borderBottomWidth)).toBe('0px')
-    expect(await ctxbar.locator('button, input, [role="tab"], [role="tablist"], [role="search"]').count()).toBe(0)
+    // 只禁栏内的标签栏 / 搜索 / 设置·主机入口；右端留给 T7 的窗口控制按钮（最小化/最大化/关闭）。
+    expect(await ctxbar.locator('[role="tablist"], [role="tab"], [role="search"], input').count()).toBe(0)
+    expect(
+      await ctxbar
+        .locator('[data-testid="rail-settings"], [data-testid="rail-hosts"], [aria-label="设置"], [aria-label="主机"]')
+        .count(),
+    ).toBe(0)
     await expect(page.getByTestId('ctxbar-branch')).toHaveCount(0)
+
+    // —— 上下文栏与终端同一表面：底色必须相等，否则顶部会出现一条更暗的带 ——
+    // xterm 把主题底色写在实际绘制的 .xterm-scrollable-element 上，取它做对照。
+    const terminalSurface = page.locator('.terminal-layer--active .xterm-scrollable-element')
+    await expect(terminalSurface).toHaveCount(1)
+    const ctxbarBg = await ctxbar.evaluate((element) => getComputedStyle(element).backgroundColor)
+    const terminalBg = await terminalSurface.evaluate((element) => getComputedStyle(element).backgroundColor)
+    expect(terminalBg).toBe(ctxbarBg)
+    // xterm 四周的 padding 带同样是终端表面的一部分，不能露出第三种底色。
+    const hostBg = await page
+      .locator('.terminal-layer--active .terminal-host')
+      .evaluate((element) => getComputedStyle(element).backgroundColor)
+    expect(hostBg).toBe(ctxbarBg)
+    // 均为设计令牌 --bg-window: #0b0f14。
+    expect(terminalBg).toBe('rgb(11, 15, 20)')
 
     // —— 只有一条上下文栏，终端区没有第二条标签栏 ——
     await expect(ctxbar).toHaveCount(1)

@@ -158,6 +158,8 @@ select:focus {
 .terminal-host {
   height: 100%;
   padding: 6px 8px;
+  /* 留白与 xterm 画布用同一令牌，否则 padding 带会露出与终端不同的底色。 */
+  background: var(--bg-window);
 }
 
 .terminal-shell {

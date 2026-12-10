@@ -9,7 +9,8 @@
   align-items: center;
   gap: 10px;
   padding: 0 14px 0 22px;
-  background: var(--bg-center);
+  /* 与终端表面同一令牌：栏是终端区的第一行，换底色就会在窗口顶部出现一条更暗的带。 */
+  background: var(--bg-window);
   user-select: none;
 }
 
