@@ -36,7 +36,8 @@ test.describe('打包产物冒烟', () => {
       expect(await app.evaluate(({ app: electronApp }) => electronApp.isPackaged)).toBe(true)
 
       const page = await app.firstWindow()
-      await expect(page.locator('.brand')).toHaveText('cmdpower')
+      await expect(page.getByTestId('brand-lockup')).toBeVisible()
+      await expect(page.getByTestId('brand-lockup')).toHaveAttribute('aria-label', 'cmdpower')
       await expect(page.getByRole('button', { name: '主机' })).toBeVisible()
 
       const globals = await page.evaluate(() => ({
@@ -84,7 +85,8 @@ test.describe('打包产物冒烟', () => {
     try {
       expect(await app.evaluate(({ app: electronApp }) => electronApp.isPackaged)).toBe(true)
       const page = await app.firstWindow()
-      await expect(page.locator('.brand')).toHaveText('cmdpower')
+      await expect(page.getByTestId('brand-lockup')).toBeVisible()
+      await expect(page.getByTestId('brand-lockup')).toHaveAttribute('aria-label', 'cmdpower')
       await expect(page.getByRole('tab', { name: '本地终端' })).toBeVisible({ timeout: 30_000 })
     } finally {
       await app.close()
