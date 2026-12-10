@@ -53,6 +53,7 @@ describe('SettingsStore', () => {
           snippets: 'not-an-array',
           initCommands: ['nope'],
           filePanelWidth: 5000,
+          sidebarCollapsed: 'yes',
           localShell: 42,
           localShellArgs: ['--login'],
         }),
@@ -69,6 +70,7 @@ describe('SettingsStore', () => {
       expect(settings.initCommands).toEqual({})
       // 越界宽度夹到边界（连续量），而不是整整回落默认值。
       expect(settings.filePanelWidth).toBe(1200)
+      expect(settings.sidebarCollapsed).toBe(false)
       expect(settings.localShell).toBe('')
       expect(settings.localShellArgs).toBe('')
     } finally {
@@ -76,17 +78,19 @@ describe('SettingsStore', () => {
     }
   })
 
-  it('面板宽度与本地 shell 设置能持久化，越界夹到安全范围', async () => {
+  it('面板宽度、会话栏收起与本地 shell 设置能持久化，越界夹到安全范围', async () => {
     const directory = await tempDir()
     try {
       const store = new SettingsStore(directory)
       await store.update({
         filePanelWidth: 420,
+        sidebarCollapsed: true,
         localShell: 'C:\\Program Files\\Git\\bin\\bash.exe',
         localShellArgs: '-i --login',
       })
       const reopened = await new SettingsStore(directory).read()
       expect(reopened.filePanelWidth).toBe(420)
+      expect(reopened.sidebarCollapsed).toBe(true)
       expect(reopened.localShell).toBe('C:\\Program Files\\Git\\bin\\bash.exe')
       expect(reopened.localShellArgs).toBe('-i --login')
 

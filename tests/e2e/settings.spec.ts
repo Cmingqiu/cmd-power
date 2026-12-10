@@ -168,7 +168,7 @@ test('设置持久化、热生效、提示开关、搜索与登录脚本', async
     await page.keyboard.press('Escape')
 
     // 新标签连接同一主机：登录脚本执行后能看到 marker。
-    await page.getByRole('button', { name: '新建标签' }).click()
+    await page.getByRole('button', { name: '新建会话' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
     const passwordDialog = page.getByRole('dialog', { name: '输入密码' })
     await expect(passwordDialog).toBeVisible({ timeout: 10_000 })

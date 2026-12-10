@@ -215,6 +215,8 @@ export type AppSettings = {
   initCommands: Record<string, string>
   /** 文件面板宽度（像素），拖动分隔条后写入。 */
   filePanelWidth: number
+  /** 左侧会话栏是否收起；收起后会话列表隐藏，终端占满工作区。 */
+  sidebarCollapsed: boolean
   /** 本地终端的 shell 路径；留空按 pwsh → powershell → cmd 自动探测。 */
   localShell: string
   /** 本地终端的 shell 参数；空格分隔，支持双引号包裹。 */
@@ -245,6 +247,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   snippets: [],
   initCommands: {},
   filePanelWidth: FILE_PANEL_DEFAULT_WIDTH,
+  sidebarCollapsed: false,
   localShell: '',
   localShellArgs: '',
 }

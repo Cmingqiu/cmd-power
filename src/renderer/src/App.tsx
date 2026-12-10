@@ -21,8 +21,8 @@ import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
 import { PathHistory } from './path-history'
+import SessionSidebar from './SessionSidebar'
 import SettingsDialog from './SettingsDialog'
-import TabBar from './TabBar'
 import {
   activateTab,
   activeTab,
@@ -85,8 +85,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [homeDirs, setHomeDirs] = useState<Record<string, string>>({})
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null)
+  const workspaceRef = useRef<HTMLElement>(null)
   const [panelWidth, setPanelWidth] = useState(FILE_PANEL_DEFAULT_WIDTH)
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
+  /** 工作区宽度（已扣掉会话栏）：文件面板的上限按它算，侧栏收起、窗口缩放都自动跟随。 */
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
@@ -103,14 +106,19 @@ export default function App() {
   const attachedRef = useRef(new Set<string>())
   /** 分隔条拖动中的临时状态；不在 React state 里，避免 pointermove 逐帧触发渲染。 */
   const splitterDragRef = useRef<SplitterDrag | null>(null)
+  /** 拖动期间挂在 window 上的监听：拖出分隔条、指针捕获丢失后仍能收到移动与抬起。 */
+  const splitterDragListenersRef = useRef<{
+    move: (event: PointerEvent) => void
+    end: (event: PointerEvent) => void
+  } | null>(null)
   /** 启动自动开本地标签只做一次；StrictMode 下 effect 会执行两遍，用 ref 挡住第二次。 */
   const bootstrappedRef = useRef(false)
 
   const active = activeTab(tabs)
   const status: Status = active?.status ?? 'idle'
   const statusDetail = active ? (active.detail ?? active.shellName ?? active.host.name) : undefined
-  const panelWidthMax = filePanelMaxWidth(viewportWidth)
-  const effectivePanelWidth = clampFilePanelWidth(panelWidth, viewportWidth)
+  const panelWidthMax = filePanelMaxWidth(workspaceWidth)
+  const effectivePanelWidth = clampFilePanelWidth(panelWidth, workspaceWidth)
 
   /** 只由弹窗内的操作触发刷新：失败上抛，由弹窗就地显示原因（全屏遮罩会盖住全局错误条）。 */
   const refreshHosts = useCallback(async (): Promise<void> => {
@@ -140,7 +148,11 @@ export default function App() {
       }
       try {
         const loaded = await api.settings.get()
-        if (!cancelled) setSettings(loaded)
+        if (!cancelled) {
+          setSettings(loaded)
+          // 收起状态只在启动读回时应用：之后的切换以本地状态为准，避免 IPC 回显把快速连点拽回去。
+          setSidebarCollapsed(loaded.sidebarCollapsed)
+        }
       } catch {
         // 设置读不到就用出厂值。
       }
@@ -162,12 +174,15 @@ export default function App() {
     setPanelWidth(settings.filePanelWidth)
   }, [settings.filePanelWidth])
 
-  // 60% 上限依赖窗口宽度；窗口缩放后重新夹取，终端不会被挤到不可用。
+  // 面板上限依赖工作区宽度：侧栏收起、窗口缩放都会改变它，统一交给观察者。
   useEffect(() => {
-    const onWindowResize = (): void => setViewportWidth(window.innerWidth)
-    onWindowResize()
-    window.addEventListener('resize', onWindowResize)
-    return () => window.removeEventListener('resize', onWindowResize)
+    const element = workspaceRef.current
+    if (!element) return
+    const measure = (): void => setWorkspaceWidth(element.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
   }, [])
 
   // 端口由 preload 用 window.postMessage 转交，这里校验来源并缓存，等标签拿到 sessionId 再接线。
@@ -346,53 +361,92 @@ export default function App() {
       .catch((caught) => setError(describeFailure(caught)))
   }, [])
 
+  /** 收起先落到本地状态，再写设置：IPC 往返期间不等界面。 */
+  const updateSidebarCollapsed = useCallback(
+    (collapsed: boolean): void => {
+      setSidebarCollapsed(collapsed)
+      updateSettings({ sidebarCollapsed: collapsed })
+    },
+    [updateSettings],
+  )
+
+  const toggleSidebar = useCallback((): void => {
+    updateSidebarCollapsed(!sidebarCollapsed)
+  }, [sidebarCollapsed, updateSidebarCollapsed])
+
+  // Ctrl+Shift+B 收起/展开会话栏；不用 Ctrl+B，那是 tmux 的前缀键。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.ctrlKey || !event.shiftKey || event.altKey) return
+      if (event.key.toLowerCase() !== 'b') return
+      event.preventDefault()
+      toggleSidebar()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [toggleSidebar])
+
   /** 宽度只有拖动结束/键盘/双击落定时才写盘，拖动过程中只改本地状态。 */
   const commitPanelWidth = useCallback(
     (next: number): void => {
-      const clamped = clampFilePanelWidth(next, viewportWidth)
+      const clamped = clampFilePanelWidth(next, workspaceWidth)
       setPanelWidth(clamped)
       if (clamped !== settings.filePanelWidth) updateSettings({ filePanelWidth: clamped })
     },
-    [settings.filePanelWidth, updateSettings, viewportWidth],
+    [settings.filePanelWidth, updateSettings, workspaceWidth],
   )
+
+  const detachSplitterDragListeners = useCallback((): void => {
+    const listeners = splitterDragListenersRef.current
+    if (!listeners) return
+    window.removeEventListener('pointermove', listeners.move)
+    window.removeEventListener('pointerup', listeners.end)
+    window.removeEventListener('pointercancel', listeners.end)
+    splitterDragListenersRef.current = null
+  }, [])
+
+  // App 常驻不会卸载，这里只是兜底：卸载/热更新后不留 window 监听。
+  useEffect(() => () => detachSplitterDragListeners(), [detachSplitterDragListeners])
 
   const startSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
     event.preventDefault()
     event.currentTarget.focus()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    splitterDragRef.current = {
+    const drag: SplitterDrag = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startWidth: effectivePanelWidth,
       frame: 0,
       pending: effectivePanelWidth,
     }
-  }
+    splitterDragRef.current = drag
 
-  /** 拖动中每帧最多更新一次宽度：pointermove 很密，逐条 setState 会让终端反复重排。 */
-  const moveSplitter = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const drag = splitterDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    drag.pending = clampFilePanelWidth(drag.startWidth - (event.clientX - drag.startX), viewportWidth)
-    if (drag.frame !== 0) return
-    drag.frame = window.requestAnimationFrame(() => {
-      drag.frame = 0
-      setPanelWidth(drag.pending)
-    })
-  }
+    // 监听挂在 window 上而不是靠指针捕获：捕获在合成输入下可能丢，拖动就会在指针离开 5px 分隔条时失去后续事件。
+    const move = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== drag.pointerId) return
+      drag.pending = clampFilePanelWidth(drag.startWidth - (moveEvent.clientX - drag.startX), workspaceWidth)
+      if (drag.frame !== 0) return
+      drag.frame = window.requestAnimationFrame(() => {
+        drag.frame = 0
+        setPanelWidth(drag.pending)
+      })
+    }
 
-  const endSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const drag = splitterDragRef.current
-    if (!drag) return
-    if (drag.frame !== 0) {
-      window.cancelAnimationFrame(drag.frame)
-      drag.frame = 0
+    const end = (endEvent: PointerEvent): void => {
+      if (endEvent.pointerId !== drag.pointerId) return
+      if (splitterDragRef.current !== drag) return
+      detachSplitterDragListeners()
+      splitterDragRef.current = null
+      if (drag.frame !== 0) {
+        window.cancelAnimationFrame(drag.frame)
+        drag.frame = 0
+      }
+      commitPanelWidth(drag.pending)
     }
-    splitterDragRef.current = null
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    commitPanelWidth(drag.pending)
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    splitterDragListenersRef.current = { move, end }
   }
 
   const onSplitterKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -469,6 +523,20 @@ export default function App() {
   return (
     <div className="app">
       <header className="titlebar">
+        <button
+          type="button"
+          className="titlebar__toggle"
+          aria-label={sidebarCollapsed ? '展开会话栏' : '收起会话栏'}
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="sessions-sidebar"
+          title={sidebarCollapsed ? '展开会话栏 (Ctrl+Shift+B)' : '收起会话栏 (Ctrl+Shift+B)'}
+          onClick={toggleSidebar}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <rect x="2" y="3" width="12" height="10" rx="2" />
+            <path d="M6.5 3v10" />
+          </svg>
+        </button>
         <span className="brand">cmdpower</span>
         <span className={`status status--${status}`} data-status={status}>
           {STATUS_TEXT[status]}
@@ -493,125 +561,128 @@ export default function App() {
         </button>
       </header>
 
-      <TabBar
-        tabs={tabs.tabs}
-        activeId={tabs.activeId}
-        onActivate={(id) => setTabs((current) => activateTab(current, id))}
-        onClose={closeTabById}
-        onRename={(id, title) => setTabs((current) => renameTab(current, id, title))}
-        onNew={() => setDialogOpen(true)}
-      />
+      <div className="app__body">
+        <SessionSidebar
+          tabs={tabs.tabs}
+          activeId={tabs.activeId}
+          collapsed={sidebarCollapsed}
+          onActivate={(id) => setTabs((current) => activateTab(current, id))}
+          onClose={closeTabById}
+          onRename={(id, title) => setTabs((current) => renameTab(current, id, title))}
+          onNew={() => setDialogOpen(true)}
+        />
 
-      {error && (
-        <div className="banner banner--error" role="alert">
-          {error}
-          <button type="button" onClick={() => setError(null)}>
-            关闭
-          </button>
-        </div>
-      )}
-
-      <main
-        className="workspace"
-        style={
-          hasFilePanel
-            ? {
-                gridTemplateColumns: showFilePanel
-                  ? `minmax(0, 1fr) auto ${effectivePanelWidth}px`
-                  : 'minmax(0, 1fr)',
-              }
-            : undefined
-        }
-      >
-        <section className="terminal-pane" aria-label="终端">
-          <div className="terminal-stack">
-            {tabs.tabs.map((tab) => {
-              const visible = tab.id === tabs.activeId
-              return (
-                <div
-                  key={tab.id}
-                  className={`terminal-layer${visible ? ' terminal-layer--active' : ''}`}
-                  aria-hidden={!visible}
-                >
-                  <TerminalView
-                    ref={(handle) => {
-                      if (handle) terminalRefs.current.set(tab.id, handle)
-                      else terminalRefs.current.delete(tab.id)
-                    }}
-                    hostId={tab.host.id}
-                    settings={settings}
-                    homeDir={tab.sessionId ? homeDirs[tab.sessionId] : undefined}
-                    historyEntries={() => historyRef.current}
-                    pathEntries={(hostId) => pathHistoryRef.current.forHost(hostId)}
-                    onCommandCommitted={(line) => recordCommand(tab.host.id, line)}
-                    onResize={() => {}}
-                    onRemoteClose={() => {
-                      const current = tabsRef.current.tabs.find((item) => item.id === tab.id)
-                      if (!current) return
-                      if (current.sessionId) attachedRef.current.delete(current.sessionId)
-                      setTabs((state) => setSession(setStatus(state, tab.id, 'closed'), tab.id, undefined))
-                    }}
-                  />
-                </div>
-              )
-            })}
-          </div>
-          {tabs.tabs.length === 0 && (
-            <div className="terminal-hint">
-              点击右上角「主机」连接服务器，或从「主机」对话框开一个本地终端。
+        <div className="app__main">
+          {error && (
+            <div className="banner banner--error" role="alert">
+              {error}
+              <button type="button" onClick={() => setError(null)}>
+                关闭
+              </button>
             </div>
           )}
-        </section>
-        {hasFilePanel && (
-          <>
-            {showFilePanel && (
-              <div
-                className="workspace__splitter"
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="调整文件面板宽度"
-                aria-valuenow={Math.round(effectivePanelWidth)}
-                aria-valuemin={FILE_PANEL_MIN_WIDTH}
-                aria-valuemax={panelWidthMax}
-                tabIndex={0}
-                onPointerDown={startSplitterDrag}
-                onPointerMove={moveSplitter}
-                onPointerUp={endSplitterDrag}
-                onPointerCancel={endSplitterDrag}
-                onDoubleClick={() => commitPanelWidth(FILE_PANEL_DEFAULT_WIDTH)}
-                onKeyDown={onSplitterKeyDown}
-              />
-            )}
-            {/* 常挂载只隐藏：切回 SSH 标签时展开链与暂停跟随不丢；display:none 同时移出可访问性树。 */}
-            <aside className="file-pane" aria-label="远程文件" style={showFilePanel ? undefined : { display: 'none' }}>
-              {hostIds.map((hostId) => {
-                const hostTabs = tabs.tabs.filter((tab) => tab.host.id === hostId)
-                const activeForHost = active?.host.id === hostId ? active : undefined
-                // 同一主机共享连接，活动标签正在重连时先用同主机其它标签的会话撑住面板。
-                const sessionId = activeForHost?.sessionId ?? hostTabs.find((tab) => tab.sessionId)?.sessionId
-                const visible = Boolean(activeForHost)
-                return (
+
+          <main
+            ref={workspaceRef}
+            className="workspace"
+            style={
+              hasFilePanel
+                ? {
+                    gridTemplateColumns: showFilePanel
+                      ? `minmax(0, 1fr) auto ${effectivePanelWidth}px`
+                      : 'minmax(0, 1fr)',
+                  }
+                : undefined
+            }
+          >
+            <section className="terminal-pane" aria-label="终端">
+              <div className="terminal-stack">
+                {tabs.tabs.map((tab) => {
+                  const visible = tab.id === tabs.activeId
+                  return (
+                    <div
+                      key={tab.id}
+                      className={`terminal-layer${visible ? ' terminal-layer--active' : ''}`}
+                      aria-hidden={!visible}
+                    >
+                      <TerminalView
+                        ref={(handle) => {
+                          if (handle) terminalRefs.current.set(tab.id, handle)
+                          else terminalRefs.current.delete(tab.id)
+                        }}
+                        hostId={tab.host.id}
+                        settings={settings}
+                        homeDir={tab.sessionId ? homeDirs[tab.sessionId] : undefined}
+                        historyEntries={() => historyRef.current}
+                        pathEntries={(hostId) => pathHistoryRef.current.forHost(hostId)}
+                        onCommandCommitted={(line) => recordCommand(tab.host.id, line)}
+                        onResize={() => {}}
+                        onRemoteClose={() => {
+                          const current = tabsRef.current.tabs.find((item) => item.id === tab.id)
+                          if (!current) return
+                          if (current.sessionId) attachedRef.current.delete(current.sessionId)
+                          setTabs((state) => setSession(setStatus(state, tab.id, 'closed'), tab.id, undefined))
+                        }}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+              {tabs.tabs.length === 0 && (
+                <div className="terminal-hint">
+                  点击左侧「新建会话」选择主机，或从「主机」对话框开一个本地终端。
+                </div>
+              )}
+            </section>
+            {hasFilePanel && (
+              <>
+                {showFilePanel && (
                   <div
-                    key={hostId}
-                    className="file-pane__host"
-                    data-host-id={hostId}
-                    aria-hidden={!visible}
-                    style={{ display: visible ? 'block' : 'none' }}
-                  >
-                    <FilePanel
-                      sessionId={sessionId}
-                      cwd={activeForHost?.cwd}
-                      connectionState={activeForHost?.status ?? 'connecting'}
-                      followEnabled={settings.followEnabled}
-                      onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
-                    />
-                  </div>
-                )
-              })}
-            </aside>
-          </>
-        )}
-      </main>
+                    className="workspace__splitter"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="调整文件面板宽度"
+                    aria-valuenow={Math.round(effectivePanelWidth)}
+                    aria-valuemin={FILE_PANEL_MIN_WIDTH}
+                    aria-valuemax={panelWidthMax}
+                    tabIndex={0}
+                    onPointerDown={startSplitterDrag}
+                    onDoubleClick={() => commitPanelWidth(FILE_PANEL_DEFAULT_WIDTH)}
+                    onKeyDown={onSplitterKeyDown}
+                  />
+                )}
+                {/* 常挂载只隐藏：切回 SSH 标签时展开链与暂停跟随不丢；display:none 同时移出可访问性树。 */}
+                <aside className="file-pane" aria-label="远程文件" style={showFilePanel ? undefined : { display: 'none' }}>
+                  {hostIds.map((hostId) => {
+                    const hostTabs = tabs.tabs.filter((tab) => tab.host.id === hostId)
+                    const activeForHost = active?.host.id === hostId ? active : undefined
+                    // 同一主机共享连接，活动标签正在重连时先用同主机其它标签的会话撑住面板。
+                    const sessionId = activeForHost?.sessionId ?? hostTabs.find((tab) => tab.sessionId)?.sessionId
+                    const visible = Boolean(activeForHost)
+                    return (
+                      <div
+                        key={hostId}
+                        className="file-pane__host"
+                        data-host-id={hostId}
+                        aria-hidden={!visible}
+                        style={{ display: visible ? 'block' : 'none' }}
+                      >
+                        <FilePanel
+                          sessionId={sessionId}
+                          cwd={activeForHost?.cwd}
+                          connectionState={activeForHost?.status ?? 'connecting'}
+                          followEnabled={settings.followEnabled}
+                          onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
+                        />
+                      </div>
+                    )
+                  })}
+                </aside>
+              </>
+            )}
+          </main>
+        </div>
+      </div>
 
       {dialogOpen && (
         <HostsDialog
@@ -654,8 +725,8 @@ export default function App() {
 
       {pendingCloseTabId && (
         <ConfirmDialog
-          title="关闭标签"
-          message="该标签还有未完成的上传或下载，关闭会取消这些传输。仍要关闭吗？"
+          title="关闭会话"
+          message="该会话还有未完成的上传或下载，关闭会取消这些传输。仍要关闭吗？"
           confirmText="取消传输并关闭"
           onCancel={() => setPendingCloseTabId(null)}
           onConfirm={() => {

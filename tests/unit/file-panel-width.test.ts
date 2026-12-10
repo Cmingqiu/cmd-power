@@ -23,4 +23,9 @@ describe('clampFilePanelWidth', () => {
     expect(filePanelMaxWidth(300)).toBe(FILE_PANEL_MIN_WIDTH)
     expect(clampFilePanelWidth(400, 300)).toBe(FILE_PANEL_MIN_WIDTH)
   })
+
+  it('可用宽度不大时给终端留 360px，而不是按 60% 把终端压没', () => {
+    expect(filePanelMaxWidth(800)).toBe(440)
+    expect(clampFilePanelWidth(600, 800)).toBe(440)
+  })
 })

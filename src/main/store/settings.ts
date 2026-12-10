@@ -93,6 +93,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       FILE_PANEL_MIN_WIDTH,
       FILE_PANEL_MAX_WIDTH,
     ),
+    sidebarCollapsed: bool(value.sidebarCollapsed, DEFAULT_SETTINGS.sidebarCollapsed),
     localShell: text(value.localShell, DEFAULT_SETTINGS.localShell),
     localShellArgs: text(value.localShellArgs, DEFAULT_SETTINGS.localShellArgs),
   }

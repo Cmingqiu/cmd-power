@@ -68,7 +68,7 @@ test('有未完成下载时关标签先确认：取消保留标签，传输完�
 
     // —— 传输进行中关闭标签：必须确认 ——
     await page.getByRole('button', { name: '关闭 imported-box' }).click()
-    const confirm = page.getByRole('dialog', { name: '关闭标签' })
+    const confirm = page.getByRole('dialog', { name: '关闭会话' })
     await expect(confirm).toBeVisible({ timeout: 10_000 })
     await expect(confirm).toContainText('未完成的上传或下载')
     await confirm.getByRole('button', { name: '取消', exact: true }).click()
@@ -83,7 +83,7 @@ test('有未完成下载时关标签先确认：取消保留标签，传输完�
 
     // 没有进行中的传输后，关闭不再确认。
     await page.getByRole('button', { name: '关闭 imported-box' }).click()
-    await expect(page.getByRole('dialog', { name: '关闭标签' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: '关闭会话' })).toHaveCount(0)
     // 只剩启动时的本地标签。
     await expect(page.getByRole('tab')).toHaveCount(1)
   } finally {

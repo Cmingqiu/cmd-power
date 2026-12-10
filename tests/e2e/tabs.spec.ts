@@ -98,15 +98,15 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
 
   // —— 再开 6 个标签，凑满至少 8 个（spec 要求）——
   for (let count = 2; count < 8; count += 1) {
-    await page.getByRole('button', { name: '新建标签' }).click()
+    await page.getByRole('button', { name: '新建会话' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /manual-box/ }).click()
     await expect(page.getByRole('tab')).toHaveCount(count + 2)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
   }
-  const tabbar = page.getByRole('tablist', { name: '终端标签' })
-  await expect(tabbar.getByRole('tab')).toHaveCount(9)
-  // 标签栏在放不下时横向滚动，而不是把标签压扁。
-  expect(await tabbar.evaluate((element) => getComputedStyle(element).overflowX)).toBe('auto')
+  const sessions = page.getByRole('tablist', { name: '会话' })
+  await expect(sessions.getByRole('tab')).toHaveCount(9)
+  // 会话栏纵向滚动：不再有横向标签条，放不下时向下滚而不是压缩行。
+  expect(await sessions.evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
 
   // —— 输入只到达自己的远端会话 ——
   // 端口 0 是本地标签，SSH 标签从 1 开始。
@@ -120,7 +120,7 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   await expect(activeRows(page)).not.toContainText('probe-last-tab')
 
   // —— 关闭一个标签，其余标签仍可交互；同一主机只建一条连接 ——
-  // 9 个标签时标签栏横向滚动（标签不压缩），最后一个标签仍可点关闭。
+  // 9 个会话时列表纵向排列（行高不压缩），最后一个会话仍可点关闭。
   await page.getByRole('button', { name: '关闭 manual-box (7)' }).click()
   await expect(page.getByRole('tab')).toHaveCount(8)
   // 端口 0 是本地标签，剩下的 SSH 标签仍从 1 开始。
@@ -137,7 +137,7 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
 
   // —— 双击重命名标签 ——
   await page.getByRole('tab', { name: /imported-box/ }).dblclick()
-  const renameInput = page.getByLabel('标签名称')
+  const renameInput = page.getByLabel('会话名称')
   await renameInput.fill('生产机')
   await renameInput.press('Enter')
   await expect(page.getByRole('tab', { name: '生产机' })).toBeVisible()

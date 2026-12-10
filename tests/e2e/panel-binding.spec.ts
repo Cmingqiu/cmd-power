@@ -81,7 +81,7 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
     const hostAPanelId = await activePanel(page).getAttribute('data-host-id')
 
     // 标签二：同一主机的第二个标签
-    await page.getByRole('button', { name: '新建标签' }).click()
+    await page.getByRole('button', { name: '新建会话' }).click()
     await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
     await enterPassword(page)
     // 启动时的本地标签 + 两个 SSH 标签。

@@ -1,6 +1,7 @@
 :root {
   color-scheme: dark;
   --bg: #111318;
+  --bg-sidebar: #0d1015;
   --bg-raised: #171a21;
   --bg-dialog: #1b1f27;
   --border: #24282f;
@@ -9,6 +10,11 @@
   --accent: #5ea1ff;
   --danger: #ff6b6b;
   --ok: #4ec9a5;
+  /* 新建会话按钮：青→蓝，与「已连接绿 / 连接中蓝」同族信号色；墨色字在两端对比度都够。 */
+  --gradient-new: linear-gradient(120deg, #2fbfa5 0%, #3d93e8 55%, #6a83f5 100%);
+  --ink-on-gradient: #051316;
+  --sidebar-width: 244px;
+  --font-mono: 'Cascadia Mono', Consolas, monospace;
   font-family: 'Segoe UI', system-ui, sans-serif;
 }
 
@@ -43,6 +49,11 @@ button:hover {
   border-color: var(--accent);
 }
 
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -72,6 +83,21 @@ select:focus {
   height: 100%;
 }
 
+/* 顶栏全宽，会话栏与工作区在它下面并排：收起会话栏时只有工作区变宽，顶栏不跳。 */
+.app__body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.app__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .titlebar {
   display: flex;
   align-items: center;
@@ -84,117 +110,248 @@ select:focus {
   user-select: none;
 }
 
-.tabbar {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  padding: 0 6px;
-  /* 高度固定：出横向滚动条时不改变标签栏高度，终端可见区域才不会随标签数变化。 */
-  height: 32px;
+/* 左侧会话栏：唯一「响」的元素是渐变新建按钮，其余行保持安静，把注意力留给终端。 */
+.sidebar {
   flex: none;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-  user-select: none;
+  width: var(--sidebar-width);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 10px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  animation: sidebar-in 140ms ease-out;
 }
 
-.tabbar::-webkit-scrollbar {
-  height: 6px;
+/* 收起时整列移除：宽度让给终端，而不是留一条空栏。 */
+.sidebar[hidden] {
+  display: none;
 }
 
-.tabbar::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
+@keyframes sidebar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
-.tabbar::-webkit-scrollbar-track {
+.sidebar__new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--gradient-new);
+  color: var(--ink-on-gradient);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 20px -14px rgba(47, 191, 165, 0.9);
+}
+
+.sidebar__new svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.sidebar__new:hover {
+  filter: brightness(1.07);
+}
+
+.sidebar__new:active {
+  filter: brightness(0.96);
+}
+
+.sidebar__list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+
+.sidebar__list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.sidebar__list::-webkit-scrollbar-thumb {
+  background: #262c35;
+  border: 2px solid var(--bg-sidebar);
+  border-radius: 4px;
+}
+
+.sidebar__list::-webkit-scrollbar-thumb:hover {
+  background: #333a45;
+}
+
+.sidebar__list::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.tab {
-  display: flex;
-  align-items: center;
-  /* 放不下时让标签栏横向滚动，而不是把标签压扁到关闭按钮与相邻标签重叠。 */
+.session {
+  position: relative;
   flex: none;
-  min-width: 0;
-  border-bottom: 2px solid transparent;
-}
-
-.tab--active {
-  border-bottom-color: var(--accent);
-  background: var(--bg-raised);
-}
-
-.tab__label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 200px;
-  padding: 4px 8px;
+  border-radius: 7px;
+}
+
+.session:hover {
+  background: #161a21;
+}
+
+.session--active {
+  background: #1a1f27;
+}
+
+.session--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.session__label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 8px 13px;
   background: transparent;
   border: none;
   border-radius: 0;
+  text-align: left;
   color: var(--text-dim);
 }
 
-.tab--active .tab__label {
-  color: var(--text);
-}
-
-.tab__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tab__dot {
+.session__dot {
   width: 7px;
   height: 7px;
+  margin-top: 5px;
   flex: none;
   border-radius: 50%;
   background: var(--text-dim);
 }
 
-.tab__dot--connected {
+.session__dot--connected {
   background: var(--ok);
 }
 
-.tab__dot--connecting {
+.session__dot--connecting {
   background: var(--accent);
 }
 
-.tab__dot--failed,
-.tab__dot--closed {
+.session__dot--failed,
+.session__dot--closed {
   background: var(--danger);
 }
 
-.tab__close {
-  padding: 0 6px;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  color: var(--text-dim);
+.session__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.tab__close:hover {
+.session__title {
+  font-size: 13px;
+  line-height: 1.25;
+  color: #aab3c0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session--active .session__title {
+  color: #eef2f8;
+  font-weight: 500;
+}
+
+.session__meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.2;
+  color: #69717d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: #5f6773;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.session:hover .session__close,
+.session--active .session__close,
+.session__close:focus-visible {
+  opacity: 1;
+}
+
+.session__close:hover {
   color: var(--danger);
+  background: rgba(255, 107, 107, 0.12);
 }
 
-.tab__rename {
-  width: 150px;
-  padding: 2px 6px;
+.session__rename {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  margin: 4px 6px 4px 12px;
+  padding: 3px 6px;
 }
 
-.tabbar__add {
-  padding: 0 10px;
-  background: transparent;
-  border: none;
+.sidebar__empty {
+  margin: 12px 4px;
   color: var(--text-dim);
-  font-size: 16px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.tabbar__add:hover {
-  color: var(--accent);
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    animation: none;
+  }
+
+  .session__close {
+    transition: none;
+  }
 }
 
 .brand {
@@ -204,6 +361,33 @@ select:focus {
 
 .titlebar__spacer {
   flex: 1;
+}
+
+.titlebar__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+
+.titlebar__toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.titlebar__toggle:hover {
+  color: var(--text);
+  background: #1c2028;
+  border-color: var(--border);
 }
 
 .titlebar__button {

@@ -30,6 +30,19 @@ function windowWidth(page: Page): Promise<number> {
   return page.evaluate(() => window.innerWidth)
 }
 
+/** 工作区宽度（已扣掉会话栏）：面板上限按它算，收起会话栏后会变大。 */
+function workspaceWidth(page: Page): Promise<number> {
+  return page.locator('main.workspace').evaluate((element) => element.getBoundingClientRect().width)
+}
+
+/**
+ * 面板上限的镜像：可用宽度的 60%、不超过 1200、且给终端留 360。
+ * 与 src/renderer/src/file-panel-width.ts 同一规则；改那里时同步这里。
+ */
+function maxPanelWidth(availableWidth: number): number {
+  return Math.max(220, Math.min(1200, Math.floor(availableWidth * 0.6), Math.floor(availableWidth) - 360))
+}
+
 /** 设置经 IPC 异步写盘：读文件时可能还没落盘，用轮询等它出现。 */
 async function savedPanelWidth(): Promise<number> {
   try {
@@ -94,14 +107,7 @@ async function resizeSession(): Promise<number> {  const app = await launch()
     const initialCols = await termCols(page)
 
     // —— 拖动：向左拉 120px，面板变宽、终端变窄，松手写设置 ——
-    const handle = await separator.boundingBox()
-    if (!handle) throw new Error('分隔条没有 boundingBox')
-    const startX = Math.round(handle.x + handle.width / 2)
-    const y = Math.round(handle.y + handle.height / 2)
-    await page.mouse.move(startX, y)
-    await page.mouse.down()
-    await page.mouse.move(startX - 120, y, { steps: 8 })
-    await page.mouse.up()
+    await dragSplitter(page, -120)
 
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(initialWidth + 80)
     await expect.poll(() => termCols(page), { timeout: 10_000 }).toBeLessThan(initialCols)
@@ -115,7 +121,11 @@ async function resizeSession(): Promise<number> {  const app = await launch()
   }
 }
 
-/** 从分隔条中点水平拖动 deltaX 像素（负值向左 = 面板变宽）。 */
+/**
+ * 从分隔条中点水平拖动 deltaX 像素（负值向左 = 面板变宽）。
+ * 分步移动并在两步之间让出一帧：一步到位时重排来不及跟上，指针会「跑出」5px 宽的分隔条，
+ * 拖动看起来只走了一步（本机 Electron 上复现过；分步等待后稳定）。
+ */
 async function dragSplitter(page: Page, deltaX: number): Promise<void> {
   const handle = await splitter(page).boundingBox()
   if (!handle) throw new Error('分隔条没有 boundingBox')
@@ -123,7 +133,13 @@ async function dragSplitter(page: Page, deltaX: number): Promise<void> {
   const y = Math.round(handle.y + handle.height / 2)
   await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(x + deltaX, y, { steps: 10 })
+  await page.waitForTimeout(40)
+  const steps = 8
+  for (let step = 1; step <= steps; step += 1) {
+    await page.mouse.move(x + (deltaX * step) / steps, y)
+    await page.waitForTimeout(30)
+  }
+  await page.waitForTimeout(40)
   await page.mouse.up()
 }
 
@@ -134,7 +150,7 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     const page = await app.firstWindow()
     await connect(page)
     await expect(activePanel(page)).toBeVisible({ timeout: 15_000 })
-    const maxWidth = Math.min(1200, Math.floor((await windowWidth(page)) * 0.6))
+    const maxWidth = maxPanelWidth(await workspaceWidth(page))
 
     // 往左拖到底：最宽只能到 60% 视口宽（不超过 1200）。拖拽距离留在窗口内，避免指针跑出视口。
     await dragSplitter(page, -600)
@@ -160,11 +176,15 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(300)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 700))
     await expect.poll(() => windowWidth(page), { timeout: 10_000 }).toBeLessThan(1000)
-    const narrowMax = Math.floor((await windowWidth(page)) * 0.6)
+    await expect.poll(() => workspaceWidth(page), { timeout: 10_000 }).toBeLessThan(700)
+    const narrowMax = maxPanelWidth(await workspaceWidth(page))
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(narrowMax + 1)
     expect(await panelWidth(page)).toBeGreaterThan(narrowMax - 6)
 
     // 复位成默认宽度：本文件的用例共用同一个 userData，别把「最宽」留给下一个用例。
+    // 窗口先恢复默认尺寸，否则 300px 在窄窗口会先被上限夹住。
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 800))
+    await expect.poll(() => windowWidth(page), { timeout: 10_000 }).toBeGreaterThan(1200)
     await splitter(page).dblclick()
     await expect.poll(savedPanelWidth, { timeout: 10_000 }).toBe(300)
   } finally {
@@ -205,7 +225,7 @@ test('拖动分隔条改面板宽度并持久化，键盘与双击复位；无 S
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(widened - 2)
 
     const separator = splitter(page)
-    const maxWidth = Math.min(1200, Math.floor((await windowWidth(page)) * 0.6))
+    const maxWidth = maxPanelWidth(await workspaceWidth(page))
     await expect(separator).toHaveAttribute('aria-valuemax', String(maxWidth))
 
     // —— 键盘：方向键每次 ±16 ——
