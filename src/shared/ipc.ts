@@ -249,7 +249,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   pasteNewline: 'keep',
   followEnabled: true,
   historyPaused: false,
-  fontFamily: 'Cascadia Mono, Consolas, monospace',
+  fontFamily: 'JetBrains Mono, Cascadia Mono, Consolas, monospace',
   fontSize: 13,
   lineHeight: 1.2,
   cursorStyle: 'block',
