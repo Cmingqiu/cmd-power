@@ -103,7 +103,7 @@ localfs:homeDir   {}                  -> { path }
 
 - `BrowserWindow`：`frame: false`（win32/linux）、`titleBarStyle: 'hidden'`（darwin）、`backgroundColor: '#0b0f14'`、`minWidth: 960`、`minHeight: 640`。
 - 新增 `main/window.ts` 注册 `window:minimize` / `window:toggleMaximize` / `window:close` / `window:isMaximized`，并在 `maximize`/`unmaximize`/`restore` 事件上 `webContents.send('window:maximized', boolean)`。
-- 拖拽：`.rail__head`、`.ctxbar` 设 `-webkit-app-region: drag`，内部按钮/输入设 `no-drag`；双击拖拽区在渲染层监听并调用 `toggleMaximize`（Electron 不自动处理）。
+- 拖拽：`.rail__head`、`.ctxbar` 设 `-webkit-app-region: drag`，内部按钮/输入设 `no-drag`。**实现修正（Task 7）**：Electron 的 drag 区会吞掉指针事件（官方文档：draggable regions ignore all pointer events），因此真实鼠标双击最大化由系统 caption 行为完成，两个拖拽区在渲染层另挂同一兜底 handler（事件若被投递时切换一次）；Windows 为主要验收平台，Linux 无 caption 场景下的双击最大化需人工确认。
 - 为什么不叠 `titleBarOverlay`：右上角是文件面板，系统按钮会压住面板头部操作；自绘三键放上下文栏最右是唯一不冲突的位置。
 
 ### D8. 补全浮层：复用候选管线，只新增视图与局部键位
