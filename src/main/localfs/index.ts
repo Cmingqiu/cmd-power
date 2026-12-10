@@ -24,8 +24,9 @@ function assertAbsolutePath(path: string): void {
 }
 
 /**
- * 隐藏项按点前缀判定。Windows 的 hidden 属性 Node 没有直接 API，要读它得加重依赖或另起
- * `attrib` 进程；按 Task 9 brief 的取舍，这里不识别 Windows 隐藏属性。
+ * 隐藏项只按点前缀判定。Windows 的 hidden 属性没有 Node 内置 API 可读，要读它得引入原生依赖
+ * 或另起 `attrib` 进程，而本任务不允许新增原生依赖；因此 Windows 上带 hidden 属性的文件
+ * 仍会作为普通条目列出。
  */
 function isHiddenName(name: string): boolean {
   return name.startsWith('.')
@@ -60,14 +61,15 @@ export async function listDir(path: string): Promise<LocalEntryDto[]> {
     const entries = await Promise.all(
       dirents.map(async (dirent): Promise<LocalEntryDto> => {
         const entryPath = join(path, dirent.name)
-        // lstat 不跟随链接：断链条目不该让整层列表失败。
-        const entryStats = await lstat(entryPath)
+        // lstat 不跟随链接，且逐项兜底：Windows 页文件（pagefile.sys 等）会返回 EINVAL，
+        // 断链或不可 stat 的条目也不该拖垮整层列表。类型已由 Dirent 给出，元数据缺失记 0。
+        const entryStats = await lstat(entryPath).catch(() => undefined)
         return {
           name: dirent.name,
           path: entryPath,
           type: dirent.isDirectory() ? 'dir' : dirent.isFile() ? 'file' : 'other',
-          size: entryStats.size,
-          mtime: entryStats.mtimeMs,
+          size: entryStats?.size ?? 0,
+          mtime: entryStats?.mtimeMs ?? 0,
           isHidden: isHiddenName(dirent.name),
         }
       }),

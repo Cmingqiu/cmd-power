@@ -28,13 +28,14 @@ afterEach(async () => {
 
 describe('listDir', () => {
   it('按 目录优先/名称 排序，并带出类型、大小与绝对路径', async () => {
-    const root = await makeTempTree({ 'b.txt': 'x', 'a/': null, 'c.txt': 'yy' })
+    // z-dir 排在名称更小的文件之后，只有「目录优先」才能得到这个顺序。
+    const root = await makeTempTree({ 'z-dir/': null, 'a.txt': 'x', 'm.txt': 'yy' })
 
     const entries = await listDir(root)
 
-    expect(entries.map((entry) => entry.name)).toEqual(['a', 'b.txt', 'c.txt'])
-    expect(entries[0]).toMatchObject({ type: 'dir', path: join(root, 'a'), isHidden: false })
-    expect(entries[1]).toMatchObject({ type: 'file', path: join(root, 'b.txt'), size: 1 })
+    expect(entries.map((entry) => entry.name)).toEqual(['z-dir', 'a.txt', 'm.txt'])
+    expect(entries[0]).toMatchObject({ type: 'dir', path: join(root, 'z-dir'), isHidden: false })
+    expect(entries[1]).toMatchObject({ type: 'file', path: join(root, 'a.txt'), size: 1 })
     expect(entries[2]?.size).toBe(2)
     expect(entries[1]?.mtime).toBeGreaterThan(0)
   })
