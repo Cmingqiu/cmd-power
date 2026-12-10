@@ -1,0 +1,118 @@
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { homeDir, listDir, mkdir as localMkdir, remove, rename } from '../../src/main/localfs'
+
+const dirs: string[] = []
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'cmdpower-localfs-'))
+  dirs.push(dir)
+  return dir
+}
+
+/** `name/` 建目录，其余建文件；内容为 null 时写空串。 */
+async function makeTempTree(tree: Record<string, string | null>): Promise<string> {
+  const root = await tempDir()
+  for (const [name, content] of Object.entries(tree)) {
+    if (name.endsWith('/')) await mkdir(join(root, name.slice(0, -1)))
+    else await writeFile(join(root, name), content ?? '')
+  }
+  return root
+}
+
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe('listDir', () => {
+  it('按 目录优先/名称 排序，并带出类型、大小与绝对路径', async () => {
+    const root = await makeTempTree({ 'b.txt': 'x', 'a/': null, 'c.txt': 'yy' })
+
+    const entries = await listDir(root)
+
+    expect(entries.map((entry) => entry.name)).toEqual(['a', 'b.txt', 'c.txt'])
+    expect(entries[0]).toMatchObject({ type: 'dir', path: join(root, 'a'), isHidden: false })
+    expect(entries[1]).toMatchObject({ type: 'file', path: join(root, 'b.txt'), size: 1 })
+    expect(entries[2]?.size).toBe(2)
+    expect(entries[1]?.mtime).toBeGreaterThan(0)
+  })
+
+  it('点前缀条目视为隐藏，普通条目不是', async () => {
+    const root = await makeTempTree({ '.env': 'x', 'visible.txt': 'y' })
+
+    const byName = new Map((await listDir(root)).map((entry) => [entry.name, entry]))
+
+    expect(byName.get('.env')?.isHidden).toBe(true)
+    expect(byName.get('visible.txt')?.isHidden).toBe(false)
+  })
+
+  it('相对路径、空路径与含 \\0 的路径都被拒绝', async () => {
+    await expect(listDir('relative/dir')).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+    await expect(listDir('')).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+    await expect(listDir(join(tmpdir(), 'a\0b'))).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+  })
+
+  it('不存在的路径报 E_LOCALFS_MISSING', async () => {
+    const root = await tempDir()
+
+    await expect(listDir(join(root, 'nope'))).rejects.toMatchObject({ code: 'E_LOCALFS_MISSING' })
+  })
+
+  it('路径是文件时报 E_LOCALFS_TYPE', async () => {
+    const root = await makeTempTree({ 'f.txt': 'x' })
+
+    await expect(listDir(join(root, 'f.txt'))).rejects.toMatchObject({ code: 'E_LOCALFS_TYPE' })
+  })
+})
+
+describe('mkdir / rename', () => {
+  it('mkdir 建立目录，rename 改名', async () => {
+    const root = await tempDir()
+    await localMkdir(join(root, 'dir'))
+
+    expect((await stat(join(root, 'dir'))).isDirectory()).toBe(true)
+
+    await writeFile(join(root, 'dir', 'a.txt'), 'x')
+    await rename(join(root, 'dir', 'a.txt'), join(root, 'dir', 'b.txt'))
+
+    expect((await listDir(join(root, 'dir'))).map((entry) => entry.name)).toEqual(['b.txt'])
+  })
+
+  it('mkdir / rename 也校验绝对路径', async () => {
+    await expect(localMkdir('relative')).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+    await expect(rename('relative', join(tmpdir(), 'x'))).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+    await expect(rename(join(tmpdir(), 'x'), 'relative')).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+  })
+})
+
+describe('remove', () => {
+  it('kind 与实际类型不符时拒绝', async () => {
+    const root = await makeTempTree({ 'f.txt': 'x', 'd/': null })
+
+    await expect(remove(join(root, 'f.txt'), 'dir')).rejects.toMatchObject({ code: 'E_LOCALFS_TYPE' })
+    await expect(remove(join(root, 'd'), 'file')).rejects.toMatchObject({ code: 'E_LOCALFS_TYPE' })
+  })
+
+  it('按 kind 删除文件与空目录', async () => {
+    const root = await makeTempTree({ 'f.txt': 'x', 'd/': null })
+
+    await remove(join(root, 'f.txt'), 'file')
+    await remove(join(root, 'd'), 'dir')
+
+    expect(await listDir(root)).toEqual([])
+  })
+
+  it('缺失路径报 E_LOCALFS_MISSING', async () => {
+    const root = await tempDir()
+
+    await expect(remove(join(root, 'nope'), 'file')).rejects.toMatchObject({ code: 'E_LOCALFS_MISSING' })
+  })
+})
+
+describe('homeDir', () => {
+  it('返回本机主目录', () => {
+    expect(homeDir()).toBe(homedir())
+  })
+})

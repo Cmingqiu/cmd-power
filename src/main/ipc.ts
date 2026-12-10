@@ -26,6 +26,9 @@ import {
   type HostSummary,
   type IpcResult,
   type KnownHostDto,
+  type LocalEntryDto,
+  type LocalFsHomeDirResult,
+  type LocalFsRemoveInput,
   type RemoveHostResult,
   type SessionOpenInput,
   type SessionOpenLocalInput,
@@ -39,6 +42,14 @@ import {
 } from '../shared/ipc'
 import { uniqueName } from './fs/unique-name'
 import { HostCatalog, type ResolvedHost } from './hosts/catalog'
+import {
+  homeDir as localHomeDir,
+  listDir as localListDir,
+  LocalFsError,
+  mkdir as localMkdir,
+  remove as localRemove,
+  rename as localRename,
+} from './localfs'
 import { ConnectError, type ConnectRequest } from './ssh/connect'
 import { fingerprintSha256, hostPattern, type KnownHostsFile } from './ssh/known-hosts'
 import type { SshPool } from './ssh/pool'
@@ -137,6 +148,10 @@ const fsUploadBytesSchema = z.object({
   conflict: z.enum(['overwrite', 'skip', 'rename']),
 })
 
+const localFsPathSchema = z.object({ path: z.string().min(1) })
+const localFsRenameSchema = z.object({ from: z.string().min(1), to: z.string().min(1) })
+const localFsRemoveSchema = z.object({ path: z.string().min(1), kind: z.enum(['dir', 'file']) })
+
 function ok<T>(value: T): IpcResult<T> {
   return { ok: true, value }
 }
@@ -150,6 +165,12 @@ function fsFailure(error: unknown): IpcResult<never> {
   if (error instanceof SftpError) return failure(error.code, error.message)
   const message = error instanceof Error ? error.message : String(error)
   return failure('E_SFTP_UNKNOWN', message)
+}
+
+/** 本地文件系统失败同样走稳定错误码；非法参数在 localfs 模块已收敛为 E_LOCALFS_PATH。 */
+function localFsFailure(error: unknown): IpcResult<never> {
+  if (error instanceof LocalFsError) return failure(error.code, error.message)
+  return failure('E_LOCALFS_PATH', error instanceof Error ? error.message : String(error))
 }
 
 
@@ -662,6 +683,53 @@ export function registerIpc(deps: IpcDependencies): {
       transfers.delete(transferId)
     }
   })
+
+  // 本地文件系统：与 SFTP 通道并列，语义相同但不做 root jail（设计 D4）。
+  ipcMain.handle(IPC.localFsListDir, async (_event, raw: unknown): Promise<IpcResult<LocalEntryDto[]>> => {
+    const parsed = localFsPathSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    try {
+      return ok(await localListDir(parsed.data.path))
+    } catch (error) {
+      return localFsFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsMkdir, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const parsed = localFsPathSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    try {
+      await localMkdir(parsed.data.path)
+      return ok(null)
+    } catch (error) {
+      return localFsFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsRename, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const parsed = localFsRenameSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    try {
+      await localRename(parsed.data.from, parsed.data.to)
+      return ok(null)
+    } catch (error) {
+      return localFsFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsRemove, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const parsed = localFsRemoveSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    const input = parsed.data as LocalFsRemoveInput
+    try {
+      await localRemove(input.path, input.kind)
+      return ok(null)
+    } catch (error) {
+      return localFsFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsHomeDir, (): IpcResult<LocalFsHomeDirResult> => ok({ path: localHomeDir() }))
 
   return {
     sessions,

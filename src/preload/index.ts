@@ -17,6 +17,8 @@ import {
   type HostSummary,
   type IpcResult,
   type KnownHostDto,
+  type LocalEntryDto,
+  type LocalFsHomeDirResult,
   type RemoteEntryDto,
   type RemoveHostResult,
   type SessionCwdEvent,
@@ -128,6 +130,16 @@ const api = {
     return () => {
       ipcRenderer.removeListener(IPC.sessionCwd, listener)
     }
+  },
+  localFs: {
+    listDir: (path: string): Promise<IpcResult<LocalEntryDto[]>> =>
+      ipcRenderer.invoke(IPC.localFsListDir, { path }),
+    mkdir: (path: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.localFsMkdir, { path }),
+    rename: (from: string, to: string): Promise<IpcResult<null>> =>
+      ipcRenderer.invoke(IPC.localFsRename, { from, to }),
+    remove: (path: string, kind: 'dir' | 'file'): Promise<IpcResult<null>> =>
+      ipcRenderer.invoke(IPC.localFsRemove, { path, kind }),
+    homeDir: (): Promise<IpcResult<LocalFsHomeDirResult>> => ipcRenderer.invoke(IPC.localFsHomeDir),
   },
   window: {
     minimize: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.windowMinimize),

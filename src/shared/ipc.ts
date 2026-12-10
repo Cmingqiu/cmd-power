@@ -39,6 +39,11 @@ export const IPC = {
   fsDownload: 'fs:download',
   fsCancel: 'fs:cancel',
   fsProgress: 'fs:progress',
+  localFsListDir: 'localfs:listDir',
+  localFsMkdir: 'localfs:mkdir',
+  localFsRename: 'localfs:rename',
+  localFsRemove: 'localfs:remove',
+  localFsHomeDir: 'localfs:homeDir',
   historyList: 'history:list',
   historyRecord: 'history:record',
   historyClear: 'history:clear',
@@ -152,6 +157,21 @@ export type FsListInput = { sessionId: string; path: string }
 export type FsMkdirInput = { sessionId: string; path: string }
 export type FsRenameInput = { sessionId: string; from: string; to: string }
 export type FsRemoveInput = { sessionId: string; path: string; kind: 'dir' | 'file' }
+
+/** 本机目录项：只区分目录/文件/其他，符号链接归到 other；mtime 为毫秒时间戳。 */
+export type LocalEntryDto = {
+  name: string
+  path: string
+  type: 'dir' | 'file' | 'other'
+  size: number
+  mtime: number
+  isHidden: boolean
+}
+
+export type LocalFsRemoveInput = { path: string; kind: 'dir' | 'file' }
+
+/** 本机家目录：本地文件面板的初始根。 */
+export type LocalFsHomeDirResult = { path: string }
 
 export type ConflictChoice = 'overwrite' | 'skip' | 'rename'
 
