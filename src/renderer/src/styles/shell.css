@@ -1,5 +1,5 @@
 /* ============ shell ============
-   窗口外壳：顶栏 / 会话栏 / 工作区 / 状态栏四段。
+   窗口外壳：会话栏 / 工作区 / 状态栏三段（上下文栏是终端列的第一行，不是标题栏）。
    T6-T8 只替换插槽内容，布局骨架保持在这里。 */
 
 .shell {
@@ -60,9 +60,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 状态栏插槽为空时（单独渲染外壳）不占高度；接入 StatusBar 后自然有 28px。 */
-.shell__statusbar:empty {
-  display: none;
 }

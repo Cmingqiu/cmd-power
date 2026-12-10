@@ -38,7 +38,8 @@ export default function AppShell({
           </main>
         </div>
       </div>
-      <footer className="shell__statusbar">{statusbar}</footer>
+      {/* 状态栏自己渲染 `<footer>`，外壳只提供横贯整窗的插槽，避免 footer 套 footer。 */}
+      <div className="shell__statusbar">{statusbar}</div>
     </div>
   )
 }

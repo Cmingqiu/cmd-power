@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { RAIL_MAX_WIDTH, RAIL_MIN_WIDTH } from '../../../../shared/ipc'
 import { PromptDialog } from '../../dialogs'
 import { groupsOf } from '../../tabs'
 import type { Tab } from '../../tabs'
@@ -13,6 +15,8 @@ type Props = {
   collapsed: boolean
   /** 按分组名记录的折叠状态；未出现的分组视为展开。 */
   collapsedGroups: Record<string, boolean>
+  /** 展开态宽度（像素）；收起时由 CSS 固定为 56px，不写行内宽度。 */
+  width: number
   onActivate: (id: string) => void
   onClose: (id: string) => void
   onRename: (id: string, title: string) => void
@@ -23,6 +27,9 @@ type Props = {
   onToggleCollapsed: () => void
   onSettings: () => void
   onHosts: () => void
+  onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void
+  onResizeKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
+  onResizeReset: () => void
 }
 
 type ContextMenuState = {
@@ -33,8 +40,8 @@ type ContextMenuState = {
 
 /**
  * 会话栏：品牌头 + 按分组聚合的会话行 + 栏底工具行。
- * 收起时内容整列移除、只保留 56px 窄条（窄条内容与样式在 T8 定稿）；底部按钮常驻，收起后靠它再展开。
- * 设置 / 主机入口暂时放在这里：T6 移除标题栏后旧入口失去宿主，T8 再定稿其视觉与语义。
+ * 收起时内容整列移除、只保留 56px 窄条（窄条里是栏底工具图标）；底部按钮常驻，收起后靠它再展开。
+ * 右缘分隔条可拖动改宽，宽度由 App 的 settings.railWidth 持有并写盘。
  */
 export default function Rail(props: Props) {
   const groups = groupsOf({ tabs: props.tabs, activeId: props.activeId })
@@ -61,7 +68,11 @@ export default function Rail(props: Props) {
     : []
 
   return (
-    <div className="rail-column" data-collapsed={props.collapsed ? 'true' : undefined}>
+    <div
+      className="rail-column"
+      data-collapsed={props.collapsed ? 'true' : undefined}
+      style={props.collapsed ? undefined : { width: props.width }}
+    >
       <aside id="sessions-sidebar" className="rail" aria-label="会话栏" data-testid="rail" hidden={props.collapsed}>
         <div className="rail__head" onDoubleClick={onHeadDoubleClick}>
           <BrandLockup />
@@ -144,6 +155,23 @@ export default function Rail(props: Props) {
           </svg>
         </button>
       </div>
+
+      {/* 展开态才可拖宽：窄条宽度固定，没有可调区间。 */}
+      {!props.collapsed && (
+        <div
+          className="rail__resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整会话栏宽度"
+          aria-valuenow={Math.round(props.width)}
+          aria-valuemin={RAIL_MIN_WIDTH}
+          aria-valuemax={RAIL_MAX_WIDTH}
+          tabIndex={0}
+          onPointerDown={props.onResizeStart}
+          onDoubleClick={props.onResizeReset}
+          onKeyDown={props.onResizeKeyDown}
+        />
+      )}
 
       {menu && <Menu x={menu.x} y={menu.y} items={menuItems} onClose={closeMenu} />}
 

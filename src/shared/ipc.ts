@@ -250,6 +250,11 @@ export const FILE_PANEL_MIN_WIDTH = 220
 export const FILE_PANEL_MAX_WIDTH = 1200
 export const FILE_PANEL_DEFAULT_WIDTH = 300
 
+/** 会话栏宽度：上下限与默认值。主进程校验与渲染层夹取共用同一组常量。 */
+export const RAIL_MIN_WIDTH = 220
+export const RAIL_MAX_WIDTH = 320
+export const RAIL_DEFAULT_WIDTH = 252
+
 export type SettingsPatch = Partial<AppSettings>
 
 /** 设置的出厂值：主进程与渲染层共用，避免两边默认值漂移。 */
@@ -270,7 +275,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   initCommands: {},
   filePanelWidth: FILE_PANEL_DEFAULT_WIDTH,
   filesCollapsed: false,
-  railWidth: 252,
+  railWidth: RAIL_DEFAULT_WIDTH,
   collapsedGroups: {},
   recentGroups: [],
   watermarkEnabled: true,

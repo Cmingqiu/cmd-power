@@ -3,6 +3,8 @@ import {
   DEFAULT_APP_SETTINGS,
   FILE_PANEL_MAX_WIDTH,
   FILE_PANEL_MIN_WIDTH,
+  RAIL_MAX_WIDTH,
+  RAIL_MIN_WIDTH,
   type AcceptKeySetting,
   type AppSettings,
   type PasteNewlinePolicy,
@@ -17,9 +19,6 @@ export const DEFAULT_SETTINGS: AppSettings = DEFAULT_APP_SETTINGS
 type SettingsFile = AppSettings & { schemaVersion: number }
 
 const SCHEMA_VERSION = 1
-
-const RAIL_MIN_WIDTH = 220
-const RAIL_MAX_WIDTH = 320
 
 const ACCEPT_KEYS: readonly AcceptKeySetting[] = ['tab', 'right-arrow', 'ctrl-space', 'off']
 const PASTE_POLICIES: readonly PasteNewlinePolicy[] = ['keep', 'strip']

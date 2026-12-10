@@ -11,6 +11,7 @@ export default tseslint.config(
       'dist/**',
       'node_modules/**',
       '.agents/**',
+      '.scratch/**',
       'openspec/**',
       '*.png',
     ],

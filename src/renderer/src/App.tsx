@@ -4,6 +4,7 @@ import {
   DEFAULT_APP_SETTINGS,
   FILE_PANEL_DEFAULT_WIDTH,
   FILE_PANEL_MIN_WIDTH,
+  RAIL_DEFAULT_WIDTH,
   type AddHostInput,
   type AppSettings,
   type HistoryEntryDto,
@@ -18,6 +19,8 @@ import FilePanel from './FilePanel'
 import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
+import { detachPointerDrag, startPointerDrag, type PointerDragListeners } from './pointer-drag'
+import { clampRailWidth } from './rail-width'
 import { useSessionRuntime } from './session/useSessionRuntime'
 import AppShell from './shell/AppShell'
 import ContextBar, { STATE_TEXT } from './shell/ContextBar'
@@ -37,7 +40,7 @@ import {
 import TerminalView from './terminal/TerminalView'
 
 /** 分隔条方向键每次微调的像素数。 */
-const SPLITTER_STEP = 16
+const RESIZE_STEP = 16
 
 /** 设置写盘重试上限：Windows 上临时文件 rename 偶发 EPERM（杀软/索引短暂占用目标文件）。 */
 const SETTINGS_WRITE_ATTEMPTS = 3
@@ -51,16 +54,6 @@ async function writeSettings(patch: SettingsPatch, attempt = 1): Promise<AppSett
     await new Promise((resolve) => setTimeout(resolve, 100 * attempt))
     return writeSettings(patch, attempt + 1)
   }
-}
-
-type SplitterDrag = {
-  pointerId: number
-  startX: number
-  startWidth: number
-  /** rAF 句柄，0 表示当前没有待执行的帧。 */
-  frame: number
-  /** 最新一次 pointermove 算出的宽度，等下一帧再写进 state。 */
-  pending: number
 }
 
 export default function App() {
@@ -98,22 +91,21 @@ export default function App() {
   /** 工作区宽度（已扣掉会话栏）：文件面板的上限按它算，侧栏收起、窗口缩放都自动跟随。 */
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  /** 会话栏宽度：拖动中随预览更新，松手/键盘/双击才写盘。 */
+  const [railWidth, setRailWidth] = useState(DEFAULT_APP_SETTINGS.railWidth)
 
   const historyRef = useRef(history)
   // ref 只给事件回调读：跟着 state 走，避免渲染期写 ref。
   useEffect(() => {
     historyRef.current = history
   }, [history])
-  /** 分隔条拖动中的临时状态；不在 React state 里，避免 pointermove 逐帧触发渲染。 */
-  const splitterDragRef = useRef<SplitterDrag | null>(null)
-  /** 拖动期间挂在 window 上的监听：拖出分隔条、指针捕获丢失后仍能收到移动与抬起。 */
-  const splitterDragListenersRef = useRef<{
-    move: (event: PointerEvent) => void
-    end: (event: PointerEvent) => void
-  } | null>(null)
+  /** 两条分隔条的 window 监听：拖出分隔条、指针捕获丢失后仍能收到移动与抬起。 */
+  const splitterDragListenersRef = useRef<PointerDragListeners | null>(null)
+  const railDragListenersRef = useRef<PointerDragListeners | null>(null)
 
   const panelWidthMax = filePanelMaxWidth(workspaceWidth)
   const effectivePanelWidth = clampFilePanelWidth(panelWidth, workspaceWidth)
+  const effectiveRailWidth = clampRailWidth(railWidth)
   /** 断线或失败时给出会话级动作条；关闭只是正常退出，同样是重开入口。 */
   const reconnectable = active !== undefined && (active.status === 'closed' || active.status === 'failed')
 
@@ -145,6 +137,7 @@ export default function App() {
           setSidebarCollapsed(loaded.sidebarCollapsed)
           // 宽度与设置一起读回；拖动/双击改宽都先写本地状态，不再需要同步 effect 回灌。
           setPanelWidth(loaded.filePanelWidth)
+          setRailWidth(loaded.railWidth)
         }
       } catch {
         // 设置读不到就用出厂值。
@@ -240,63 +233,67 @@ export default function App() {
     [settings.filePanelWidth, updateSettings, workspaceWidth],
   )
 
-  const detachSplitterDragListeners = useCallback((): void => {
-    const listeners = splitterDragListenersRef.current
-    if (!listeners) return
-    window.removeEventListener('pointermove', listeners.move)
-    window.removeEventListener('pointerup', listeners.end)
-    window.removeEventListener('pointercancel', listeners.end)
-    splitterDragListenersRef.current = null
-  }, [])
+  /** 会话栏宽度同样只落盘一次；上下限固定，不随窗口变化。 */
+  const commitRailWidth = useCallback(
+    (next: number): void => {
+      const clamped = clampRailWidth(next)
+      setRailWidth(clamped)
+      if (clamped !== settings.railWidth) updateSettings({ railWidth: clamped })
+    },
+    [settings.railWidth, updateSettings],
+  )
 
   // App 常驻不会卸载，这里只是兜底：卸载/热更新后不留 window 监听。
-  useEffect(() => () => detachSplitterDragListeners(), [detachSplitterDragListeners])
+  useEffect(
+    () => () => {
+      detachPointerDrag(splitterDragListenersRef)
+      detachPointerDrag(railDragListenersRef)
+    },
+    [],
+  )
 
   const startSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    event.preventDefault()
-    event.currentTarget.focus()
-    const drag: SplitterDrag = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: effectivePanelWidth,
-      frame: 0,
-      pending: effectivePanelWidth,
-    }
-    splitterDragRef.current = drag
-
-    // 监听挂在 window 上而不是靠指针捕获：捕获在合成输入下可能丢，拖动就会在指针离开 5px 分隔条时失去后续事件。
-    const move = (moveEvent: PointerEvent): void => {
-      if (moveEvent.pointerId !== drag.pointerId) return
-      drag.pending = clampFilePanelWidth(drag.startWidth - (moveEvent.clientX - drag.startX), workspaceWidth)
-      if (drag.frame !== 0) return
-      drag.frame = window.requestAnimationFrame(() => {
-        drag.frame = 0
-        setPanelWidth(drag.pending)
-      })
-    }
-
-    const end = (endEvent: PointerEvent): void => {
-      if (endEvent.pointerId !== drag.pointerId) return
-      if (splitterDragRef.current !== drag) return
-      detachSplitterDragListeners()
-      splitterDragRef.current = null
-      if (drag.frame !== 0) {
-        window.cancelAnimationFrame(drag.frame)
-        drag.frame = 0
-      }
-      commitPanelWidth(drag.pending)
-    }
-
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
-    splitterDragListenersRef.current = { move, end }
+    startPointerDrag(
+      event,
+      {
+        direction: -1,
+        startWidth: effectivePanelWidth,
+        clamp: (width) => clampFilePanelWidth(width, workspaceWidth),
+        preview: setPanelWidth,
+        commit: commitPanelWidth,
+      },
+      splitterDragListenersRef,
+    )
   }
 
   const onSplitterKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
-    commitPanelWidth(effectivePanelWidth + (event.key === 'ArrowLeft' ? SPLITTER_STEP : -SPLITTER_STEP))
+    commitPanelWidth(effectivePanelWidth + (event.key === 'ArrowLeft' ? RESIZE_STEP : -RESIZE_STEP))
+  }
+
+  const startRailDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    startPointerDrag(
+      event,
+      {
+        direction: 1,
+        startWidth: effectiveRailWidth,
+        clamp: clampRailWidth,
+        preview: setRailWidth,
+        commit: commitRailWidth,
+      },
+      railDragListenersRef,
+    )
+  }
+
+  const onRailResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    commitRailWidth(effectiveRailWidth + (event.key === 'ArrowLeft' ? -RESIZE_STEP : RESIZE_STEP))
+  }
+
+  const resetRailWidth = (): void => {
+    commitRailWidth(RAIL_DEFAULT_WIDTH)
   }
 
   const clearHistory = useCallback((): void => {
@@ -381,6 +378,7 @@ export default function App() {
             activeId={tabs.activeId}
             collapsed={sidebarCollapsed}
             collapsedGroups={settings.collapsedGroups}
+            width={effectiveRailWidth}
             onActivate={(id) => setTabs((current) => activateTab(current, id))}
             onClose={closeTab}
             onRename={(id, title) => setTabs((current) => renameTab(current, id, title))}
@@ -390,6 +388,9 @@ export default function App() {
             onToggleCollapsed={toggleSidebar}
             onSettings={() => setSettingsOpen(true)}
             onHosts={() => setDialogOpen(true)}
+            onResizeStart={startRailDrag}
+            onResizeKeyDown={onRailResizeKeyDown}
+            onResizeReset={resetRailWidth}
           />
         }
         banner={

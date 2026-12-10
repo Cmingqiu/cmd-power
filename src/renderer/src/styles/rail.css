@@ -1,10 +1,11 @@
 /* ============ rail（会话栏） ============
-   品牌头 + 分组折叠 + 会话行 + 右键菜单 + 栏底工具行。
+   品牌头 + 分组折叠 + 会话行 + 右键菜单 + 栏底工具行 + 右缘宽度分隔条。
    视觉取自设计稿 `.sidebar` / `.group` / `.tab` / `.popup`；
-   56px 窄条的完整形态在 T8。 */
+   收起时收成 56px 窄条，只留栏底工具图标。 */
 
-/* 栏容器与栏底工具行常驻；内容收起时只留 56px 窄条（T8 定稿窄条形态）。 */
+/* 栏容器与栏底工具行常驻；展开态宽度由 Rail 的行内样式给（settings.railWidth，默认 252 作为兜底）。 */
 .rail-column {
+  position: relative;
   width: 252px;
   flex: none;
   display: flex;
@@ -14,7 +15,6 @@
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
   backdrop-filter: blur(22px) saturate(1.15);
   border-right: 1px solid var(--line);
-  transition: width 0.18s ease;
 }
 
 .rail-column[data-collapsed='true'] {
@@ -33,12 +33,13 @@
   display: none;
 }
 
-/* 收起后仍能从这里展开：按钮始终渲染在栏底。 */
+/* 收起后仍能从这里展开：按钮始终渲染在栏底；窄条里内容整列消失，靠 margin-top:auto 仍贴底。 */
 .rail__foot {
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
+  margin-top: auto;
   padding: 6px 8px;
   border-top: 1px solid var(--line);
 }
@@ -84,8 +85,47 @@
   outline-offset: -1px;
 }
 
+/* ---- 右缘宽度分隔条 ---- */
+
+/* 跨在 1px 描边上：栏内一侧不盖住滚动条太多，栏外一侧吞掉起拖时的几像素抖动。
+   从品牌头下沿开始：头部是拖拽区（app-region: drag），覆盖上去会被窗口拖动吞掉指针。 */
+.rail__resize {
+  position: absolute;
+  top: 52px;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  z-index: 6;
+  cursor: col-resize;
+  outline: none;
+}
+
+/* 悬停 / 键盘聚焦时露出强调线；平时完全透明，不增加栏的视觉重量。 */
+.rail__resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.rail__resize:hover::after,
+.rail__resize:focus-visible::after {
+  opacity: 0.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .rail-column {
+  .rail__new,
+  .group__head,
+  .chev,
+  .tab,
+  .tab__close,
+  .menu__item {
     transition: none;
   }
 }
@@ -106,6 +146,8 @@
   width: 26px;
   height: 26px;
   flex: none;
+  /* 设计稿 `.brand{margin-right:auto}`：品牌靠左、新建按钮贴右缘。 */
+  margin-left: auto;
   display: grid;
   place-items: center;
   padding: 0;

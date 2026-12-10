@@ -107,6 +107,14 @@ test('上下文栏展示名称/路径/状态，窗口无标题栏且只有一条
     const viewportWidth = await page.evaluate(() => window.innerWidth)
     expect(Math.abs(statusBox.width - viewportWidth)).toBeLessThanOrEqual(1)
     expect(statusBox.x).toBeLessThanOrEqual(1)
+    // 外壳插槽是 div，StatusBar 自己是唯一的 footer：不能出现 footer 套 footer。
+    expect(
+      await page.evaluate(() => ({
+        wrapper: document.querySelector('.shell__statusbar')?.tagName,
+        nestedFooters: document.querySelectorAll('footer footer').length,
+        footers: document.querySelectorAll('footer').length,
+      })),
+    ).toEqual({ wrapper: 'DIV', nestedFooters: 0, footers: 1 })
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true })
@@ -272,12 +280,24 @@ test('双击两块拖拽区各切换一次最大化，并保持 app-region 契�
     const mainWindowMaximized = (): Promise<boolean> =>
       app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized() ?? false)
 
-    /** 双击拖拽区空白处：会话栏头部取最右侧留白，上下文栏取标题与三键之间。 */
+    /** 双击拖拽区空白处：会话栏头部取品牌与新建按钮之间的留白，上下文栏取标题与三键之间。 */
     const doubleClickBlank = async (selector: string): Promise<void> => {
       const region = page.locator(selector)
       const box = await region.boundingBox()
       if (!box) throw new Error(`${selector} 没有布局盒`)
-      const x = selector === '.rail__head' ? box.width - 20 : 300
+      // 品牌靠左、新建按钮贴右缘（T8），空白只剩两者之间；按实际布局算中点，不写死像素。
+      const gapCenter = await page.evaluate((headSelector) => {
+        const head = document.querySelector(headSelector)
+        const brand = document.querySelector('[data-testid="brand-lockup"]')
+        const button = document.querySelector('[data-testid="rail-new"]')
+        if (!head || !brand || !button) return 0
+        const headBox = head.getBoundingClientRect()
+        const brandBox = brand.getBoundingClientRect()
+        const buttonBox = button.getBoundingClientRect()
+        return (brandBox.right + buttonBox.left) / 2 - headBox.left
+      }, selector)
+      if (selector === '.rail__head' && gapCenter <= 0) throw new Error('会话栏头部没有可双击的留白')
+      const x = selector === '.rail__head' ? gapCenter : 300
       await region.dblclick({ position: { x, y: box.height / 2 } })
     }
 
