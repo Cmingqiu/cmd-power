@@ -1,23 +1,23 @@
 ## 1. P1 外壳（T1–T8）
 
-- [ ] 1.1 `tabs.ts` 增加 `Tab.group` 字段与 `groupsOf` / `setGroup` / `defaultGroup` / `rememberGroup` 纯函数（先写 `tests/unit/tabs-groups.test.ts`：分组保序计数、默认分组回退、最近分组去重上限 8）
-- [ ] 1.2 设置新增 `filesCollapsed` / `collapsedGroups` / `recentGroups` / `railWidth` / `watermarkEnabled` 与默认值，`SettingsStore` patch 合并保留旧字段
-- [ ] 1.3 建立设计令牌：`styles/{tokens,base,rail,ctxbar,files,statusbar,terminal,dialogs}.css`，打包 Inter + JetBrains Mono（latin 子集 OFL），`main.tsx` 按序导入
-- [ ] 1.4 品牌组件 `BrandLockup`（32px 高、原色不改）与 `BrandMark`（水印用），`data-testid="brand-lockup"`
-- [ ] 1.5 抽取 `useSessionRuntime`（连接/端口/凭据/OSC7/关闭/重连，原样搬移不改行为），`App.tsx` 改为消费；单测与 `terminal.spec.ts`/`tabs.spec.ts` 全绿
-- [ ] 1.6 `Rail` + `GroupBlock` + `TabRow`：分组按首次出现顺序聚合、分组独立折叠并持久化、状态点四态、选中态（青绿底 + 左侧 2px 细线）、关闭按钮仅悬停/选中可见
-- [ ] 1.7 `Menu` 通用右键菜单：会话行支持双击改名、右键「重命名 / 移动到分组… / 关闭」；关闭后优先激活右侧邻居
-- [ ] 1.8 `ContextBar` 骨架：名称 / 路径（cwd → 初始目录 → `~` 降级链） / 连接状态，与终端同底色、无分割线
-- [ ] 1.9 `StatusBar` 骨架：28px 高、横贯整窗、右对齐占位
-- [ ] 1.10 无边框窗口：`frame:false` / `titleBarStyle:'hidden'`，`main/window.ts` 提供最小化 / 切换最大化 / 关闭 / 查询状态与 `window:maximized` 事件；渲染层三键放上下文栏最右，拖拽区与双击最大化
-- [ ] 1.11 设置与主机管理入口迁到 rail 底部工具行（折叠 / 设置 / 主机），删除 `.titlebar`，`sidebarCollapsed` 语义改为 56px 窄条并持久化
-- [ ] 1.12 e2e 迁移：`session-sidebar.spec.ts` → `rail.spec.ts`，`tabs.spec.ts` 改侧栏断言，新增 `shell.spec.ts`（无顶栏、上下文栏、降级、三键）
-- [ ] 1.13 P1 门禁：`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿；截图与 `docs/design/terminal-workbench-16x10@2x.png` 并排比对（文件面板仍为远端形态）
+- [x] 1.1 `tabs.ts` 增加 `Tab.group` 字段与 `groupsOf` / `setGroup` / `defaultGroup` / `rememberGroup` 纯函数（先写 `tests/unit/tabs-groups.test.ts`：分组保序计数、默认分组回退、最近分组去重上限 8）
+- [x] 1.2 设置新增 `filesCollapsed` / `collapsedGroups` / `recentGroups` / `railWidth` / `watermarkEnabled` 与默认值，`SettingsStore` patch 合并保留旧字段
+- [x] 1.3 建立设计令牌：`styles/{tokens,base,rail,ctxbar,files,statusbar,terminal,dialogs}.css`，打包 Inter + JetBrains Mono（latin 子集 OFL），`main.tsx` 按序导入
+- [x] 1.4 品牌组件 `BrandLockup`（32px 高、原色不改）与 `BrandMark`（水印用），`data-testid="brand-lockup"`
+- [x] 1.5 抽取 `useSessionRuntime`（连接/端口/凭据/OSC7/关闭/重连，原样搬移不改行为），`App.tsx` 改为消费；单测与 `terminal.spec.ts`/`tabs.spec.ts` 全绿
+- [x] 1.6 `Rail` + `GroupBlock` + `TabRow`：分组按首次出现顺序聚合、分组独立折叠并持久化、状态点四态、选中态（青绿底 + 左侧 2px 细线）、关闭按钮仅悬停/选中可见
+- [x] 1.7 `Menu` 通用右键菜单：会话行支持双击改名、右键「重命名 / 移动到分组… / 关闭」；关闭后优先激活右侧邻居
+- [x] 1.8 `ContextBar` 骨架：名称 / 路径（cwd → 初始目录 → `~` 降级链） / 连接状态，与终端同底色、无分割线
+- [x] 1.9 `StatusBar` 骨架：28px 高、横贯整窗、右对齐占位
+- [x] 1.10 无边框窗口：`frame:false` / `titleBarStyle:'hidden'`，`main/window.ts` 提供最小化 / 切换最大化 / 关闭 / 查询状态与 `window:maximized` 事件；渲染层三键放上下文栏最右，拖拽区与双击最大化
+- [x] 1.11 设置与主机管理入口迁到 rail 底部工具行（折叠 / 设置 / 主机），删除 `.titlebar`，`sidebarCollapsed` 语义改为 56px 窄条并持久化
+- [x] 1.12 e2e 迁移：`session-sidebar.spec.ts` → `rail.spec.ts`，`tabs.spec.ts` 改侧栏断言，新增 `shell.spec.ts`（无顶栏、上下文栏、降级、三键）
+- [x] 1.13 P1 门禁：`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿；截图与 `docs/design/terminal-workbench-16x10@2x.png` 并排比对（文件面板仍为远端形态）
 
 ## 2. P2 文件面板（T9–T14）
 
-- [ ] 2.1 主进程 `localfs`：`listDir/mkdir/rename/remove/homeDir`，绝对路径 / 存在性 / 类型校验，错误码 `E_LOCALFS_*`，含 `tests/unit/localfs.test.ts`
-- [ ] 2.2 `localfs:*` IPC 通道 + preload `api.localFs.*` 白名单
+- [x] 2.1 主进程 `localfs`：`listDir/mkdir/rename/remove/homeDir`，绝对路径 / 存在性 / 类型校验，错误码 `E_LOCALFS_*`，含 `tests/unit/localfs.test.ts`
+- [x] 2.2 `localfs:*` IPC 通道 + preload `api.localFs.*` 白名单
 - [ ] 2.3 本地 git：`parsePorcelainZ` 解析（M/A/D/U/R、`-z`、含空格路径）与 `localGitStatus`（`execFile` 3s 超时、5s 缓存、非仓库返回空），含单测
 - [ ] 2.4 `SessionManager.exec(sessionId, command, timeoutMs)`：仅内部可用，超时 `E_EXEC_TIMEOUT`、本地会话 `E_NO_EXEC`，含集成测试
 - [ ] 2.5 远端 git：经 `SessionManager.exec` 执行 `rev-parse` / `status --porcelain`，`git:status` 通道按 `source` 分流
