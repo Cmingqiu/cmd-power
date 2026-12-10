@@ -1,3 +1,128 @@
 /* ============ ctxbar（上下文栏） ============
-   名称/路径/分支/状态与窗口三键。样式随 Task 6/7 迁入；
-   本任务只建分区，避免改动仍在 styles.css 里的现有外壳。 */
+   会话名 + 路径 + 连接状态，与终端同底色、无下边框：它是终端区的第一行，不是标题栏。
+   右侧留给 T7 的窗口控制，分支节点由 T14 接入。视觉取自设计稿 `.ctxbar` / `.state`。 */
+
+.ctxbar {
+  height: 46px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 22px;
+  background: var(--bg-center);
+  user-select: none;
+}
+
+.ctxbar__title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ctxbar__name {
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: -0.004em;
+  color: #eaf2f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctxbar__sep {
+  width: 1px;
+  height: 14px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ctxbar__path {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+  color: #76828f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctxbar__right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--accent-l);
+  white-space: nowrap;
+}
+
+.state__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.state[data-status='connecting'] {
+  color: var(--ink-3);
+}
+
+.state[data-status='connecting'] .state__dot {
+  background: var(--accent);
+  animation: ctxbar-breath 1.8s ease-in-out infinite;
+}
+
+.state[data-status='connected'] {
+  color: var(--accent-l);
+}
+
+.state[data-status='connected'] .state__dot {
+  background: var(--accent);
+}
+
+.state[data-status='closed'] {
+  color: var(--ink-4);
+}
+
+.state[data-status='closed'] .state__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.4px var(--ink-5);
+}
+
+.state[data-status='failed'] {
+  color: var(--err);
+}
+
+.state[data-status='failed'] .state__dot {
+  background: var(--err);
+}
+
+@keyframes ctxbar-breath {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state[data-status='connecting'] .state__dot {
+    animation: none;
+  }
+}

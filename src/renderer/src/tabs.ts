@@ -39,6 +39,8 @@ export type Tab = {
   sessionId?: string
   /** 远端 shell 通过 OSC 7 上报的当前目录，仅用于活动标签的面板跟随。 */
   cwd?: string
+  /** 本地会话启动时的工作目录（SSH 标签没有）：OSC 7 缺位时上下文栏的降级来源。 */
+  initialCwd?: string
 }
 
 /** 新建标签的输入：`group` 可省略，`addTab` 会按默认规则补齐。 */
@@ -155,6 +157,16 @@ export function setCwd(state: TabsState, id: string, cwd: string): TabsState {
   return {
     ...state,
     tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, cwd } : tab)),
+  }
+}
+
+/** 只在本地会话建立时写入；断线重连沿用首次启动目录，不回到 `~`。 */
+export function setInitialCwd(state: TabsState, id: string, cwd: string): TabsState {
+  const current = state.tabs.find((tab) => tab.id === id)
+  if (!current || current.initialCwd === cwd) return state
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, initialCwd: cwd } : tab)),
   }
 }
 

@@ -20,7 +20,9 @@ import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
 import { useSessionRuntime } from './session/useSessionRuntime'
 import AppShell from './shell/AppShell'
+import ContextBar, { STATE_TEXT } from './shell/ContextBar'
 import Rail from './shell/rail/Rail'
+import StatusBar from './shell/StatusBar'
 import SettingsDialog from './SettingsDialog'
 import {
   activateTab,
@@ -31,21 +33,8 @@ import {
   renameTab,
   setSession,
   setStatus,
-  type TabStatus,
 } from './tabs'
 import TerminalView from './terminal/TerminalView'
-
-type Status = TabStatus | 'idle'
-
-type AppInfoView = { version: string; platform: string; electron: string }
-
-const STATUS_TEXT: Record<Status, string> = {
-  idle: '未连接',
-  connecting: '连接中…',
-  connected: '已连接',
-  closed: '已断开',
-  failed: '连接失败',
-}
 
 /** 分隔条方向键每次微调的像素数。 */
 const SPLITTER_STEP = 16
@@ -96,7 +85,6 @@ export default function App() {
     finalizeClose,
     setGroup,
   } = useSessionRuntime()
-  const [info, setInfo] = useState<AppInfoView | null>(null)
   const [hosts, setHosts] = useState<HostSummary[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [knownHostsOpen, setKnownHostsOpen] = useState(false)
@@ -124,10 +112,10 @@ export default function App() {
     end: (event: PointerEvent) => void
   } | null>(null)
 
-  const status: Status = active?.status ?? 'idle'
-  const statusDetail = active ? (active.detail ?? active.shellName ?? active.host.name) : undefined
   const panelWidthMax = filePanelMaxWidth(workspaceWidth)
   const effectivePanelWidth = clampFilePanelWidth(panelWidth, workspaceWidth)
+  /** 断线或失败时给出会话级动作条；关闭只是正常退出，同样是重开入口。 */
+  const reconnectable = active !== undefined && (active.status === 'closed' || active.status === 'failed')
 
   /** 只由弹窗内的操作触发刷新：失败上抛，由弹窗就地显示原因（全屏遮罩会盖住全局错误条）。 */
   const refreshHosts = useCallback(async (): Promise<void> => {
@@ -137,12 +125,6 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      try {
-        const view = await api.appInfo()
-        if (!cancelled) setInfo(view)
-      } catch {
-        // 版本信息拿不到不影响主流程。
-      }
       try {
         const list = await api.listHosts()
         if (!cancelled) setHosts(list)
@@ -392,45 +374,7 @@ export default function App() {
   return (
     <>
       <AppShell
-        header={
-          <header className="titlebar">
-            <button
-              type="button"
-              className="titlebar__toggle"
-              aria-label={sidebarCollapsed ? '展开会话栏' : '收起会话栏'}
-              aria-expanded={!sidebarCollapsed}
-              aria-controls="sessions-sidebar"
-              title={sidebarCollapsed ? '展开会话栏 (Ctrl+Shift+B)' : '收起会话栏 (Ctrl+Shift+B)'}
-              onClick={toggleSidebar}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <rect x="2" y="3" width="12" height="10" rx="2" />
-                <path d="M6.5 3v10" />
-              </svg>
-            </button>
-            <span className={`status status--${status}`} data-status={status}>
-              {STATUS_TEXT[status]}
-              {statusDetail ? ` · ${statusDetail}` : ''}
-            </span>
-            {(status === 'closed' || status === 'failed') && active && (
-              <button type="button" className="titlebar__button" onClick={() => reconnect(active.id)}>
-                {active.kind === 'local' ? '重开' : '重连'}
-              </button>
-            )}
-            <span className="titlebar__spacer" />
-            {info && (
-              <span className="meta">
-                v{info.version} · {info.platform} · Electron {info.electron}
-              </span>
-            )}
-            <button type="button" className="titlebar__button" onClick={() => setSettingsOpen(true)}>
-              设置
-            </button>
-            <button type="button" className="titlebar__button" onClick={() => setDialogOpen(true)}>
-              主机
-            </button>
-          </header>
-        }
+        contextbar={<ContextBar tab={active} />}
         rail={
           <Rail
             tabs={tabs.tabs}
@@ -443,18 +387,35 @@ export default function App() {
             onSetGroup={setGroup}
             onToggleGroup={toggleGroup}
             onNew={() => setDialogOpen(true)}
+            onToggleCollapsed={toggleSidebar}
+            onSettings={() => setSettingsOpen(true)}
+            onHosts={() => setDialogOpen(true)}
           />
         }
         banner={
-          error && (
-            <div className="banner banner--error" role="alert">
-              {error}
-              <button type="button" onClick={() => setError(null)}>
-                关闭
-              </button>
-            </div>
-          )
+          <>
+            {error && (
+              <div className="banner banner--error" role="alert">
+                {error}
+                <button type="button" onClick={() => setError(null)}>
+                  关闭
+                </button>
+              </div>
+            )}
+            {reconnectable && active && (
+              <div className="banner banner--session" role="status" data-testid="session-notice">
+                <span className="banner__text">
+                  {STATE_TEXT[active.status]}
+                  {active.detail ? ` · ${active.detail}` : ''}
+                </span>
+                <button type="button" onClick={() => reconnect(active.id)}>
+                  {active.kind === 'local' ? '重开' : '重连'}
+                </button>
+              </div>
+            )}
+          </>
         }
+        statusbar={<StatusBar />}
         workspaceRef={workspaceRef}
         workspaceStyle={workspaceStyle}
       >

@@ -42,6 +42,8 @@ export type OpenLocalSessionResult = {
   sessionId: string
   /** 实际运行的 shell 名（pwsh / powershell / cmd / 自定义文件名），状态栏显示用。 */
   shellName: string
+  /** 会话启动时的工作目录：终端不上报 OSC 7 时上下文栏用它降级。 */
+  cwd: string
 }
 
 /** 会话记录按来源区分：SSH 会话必有连接占用（SFTP 也挂在它上面），本地会话没有。 */
@@ -206,7 +208,7 @@ export class SessionManager {
         dispose: () => finish({ t: 'close', reason: 'local-closed' }),
       }, closed)
 
-      return { sessionId, shellName: local.name }
+      return { sessionId, shellName: local.name, cwd: local.cwd }
     } catch (error) {
       detachCommand?.()
       request.sink.close()

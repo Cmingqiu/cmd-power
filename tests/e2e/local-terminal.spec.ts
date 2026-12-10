@@ -124,7 +124,9 @@ test('启动即有本地终端：能执行命令、不显示文件面板，可�
 
     await openLocalTabFromHostsDialog(page)
     await expect(page.getByRole('tab')).toHaveCount(3)
-    await expect(page.locator('[data-status="connected"]')).toContainText('cmd', { timeout: 20_000 })
+    // 连接状态文案只保留四态；实际 shell 名在会话行的 tooltip 上（标题栏已移除）。
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('tab-本地终端 (3)')).toHaveAttribute('title', /· cmd$/, { timeout: 20_000 })
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true })
@@ -190,7 +192,7 @@ test('切到本地标签再切回 SSH：面板展开态与暂停跟随都保留'
   }
 })
 
-test('本地 shell 退出后标签与内容保留，标题栏「重开」能再起 shell', async () => {
+test('本地 shell 退出后标签与内容保留，顶部提示条「重开」能再起 shell', async () => {
   test.setTimeout(180_000)
   const { app, userData } = await launchApp()
   try {

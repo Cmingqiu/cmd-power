@@ -89,6 +89,8 @@ export type SessionOpenLocalResult = {
   sessionId: string
   /** 实际运行的 shell 名（pwsh / powershell / cmd / 自定义文件名）。 */
   shellName: string
+  /** 会话启动时的工作目录（设置未指定时为主目录）。 */
+  cwd: string
 }
 
 export type RemoveHostResult = {

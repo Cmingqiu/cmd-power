@@ -18,6 +18,10 @@ type Props = {
   onSetGroup: (id: string, group: string) => void
   onToggleGroup: (name: string) => void
   onNew: () => void
+  /** 收起 / 展开会话栏；按钮留在栏底，收起后仍能展开。 */
+  onToggleCollapsed: () => void
+  onSettings: () => void
+  onHosts: () => void
 }
 
 type ContextMenuState = {
@@ -27,8 +31,9 @@ type ContextMenuState = {
 }
 
 /**
- * 会话栏：品牌头 + 按分组聚合的会话行。
- * 收起仍是整列隐藏（T8 改成 56px 窄条）；分组折叠状态由上层持有并落盘。
+ * 会话栏：品牌头 + 按分组聚合的会话行 + 栏底工具行。
+ * 收起时内容整列移除、只保留 56px 窄条（窄条内容与样式在 T8 定稿）；底部按钮常驻，收起后靠它再展开。
+ * 设置 / 主机入口暂时放在这里：T6 移除标题栏后旧入口失去宿主，T8 再定稿其视觉与语义。
  */
 export default function Rail(props: Props) {
   const groups = groupsOf({ tabs: props.tabs, activeId: props.activeId })
@@ -54,7 +59,7 @@ export default function Rail(props: Props) {
     : []
 
   return (
-    <>
+    <div className="rail-column" data-collapsed={props.collapsed ? 'true' : undefined}>
       <aside id="sessions-sidebar" className="rail" aria-label="会话栏" data-testid="rail" hidden={props.collapsed}>
         <div className="rail__head">
           <BrandLockup />
@@ -93,6 +98,51 @@ export default function Rail(props: Props) {
         </div>
       </aside>
 
+      <div className="rail__foot">
+        <button
+          type="button"
+          className="rail__foot-btn"
+          data-testid="rail-collapse"
+          aria-label={props.collapsed ? '展开会话栏' : '收起会话栏'}
+          aria-expanded={!props.collapsed}
+          aria-controls="sessions-sidebar"
+          title={props.collapsed ? '展开会话栏 (Ctrl+Shift+B)' : '收起会话栏 (Ctrl+Shift+B)'}
+          onClick={props.onToggleCollapsed}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <path d="M9.5 3v18" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="rail__foot-btn"
+          data-testid="rail-settings"
+          aria-label="设置"
+          title="设置"
+          onClick={props.onSettings}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="rail__foot-btn"
+          data-testid="rail-hosts"
+          aria-label="主机"
+          title="主机"
+          onClick={props.onHosts}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="3" y="4" width="18" height="7" rx="2" />
+            <rect x="3" y="13" width="18" height="7" rx="2" />
+            <path d="M7 7.5h.01M7 16.5h.01" />
+          </svg>
+        </button>
+      </div>
+
       {menu && <Menu x={menu.x} y={menu.y} items={menuItems} onClose={closeMenu} />}
 
       {movingTab && (
@@ -109,6 +159,6 @@ export default function Rail(props: Props) {
           onCancel={() => setMovingId(null)}
         />
       )}
-    </>
+    </div>
   )
 }

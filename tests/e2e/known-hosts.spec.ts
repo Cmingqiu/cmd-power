@@ -100,8 +100,8 @@ test('已知主机：公钥变化时阻断、删除记录后重新确认并写�
     await page.getByRole('button', { name: '重连' }).click()
     await enterPassword(page)
     await expect(page.locator('[data-status="failed"]')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.status')).toContainText('E_HOSTKEY_MISMATCH')
-    await expect(page.locator('.status')).toContainText('中间人')
+    await expect(page.getByTestId('session-notice')).toContainText('E_HOSTKEY_MISMATCH')
+    await expect(page.getByTestId('session-notice')).toContainText('中间人')
     // 不存在「一键忽略」的路径：只有重连入口，没有继续连接。
     await expect(page.getByRole('button', { name: /忽略|仍然连接|继续连接/ })).toHaveCount(0)
 

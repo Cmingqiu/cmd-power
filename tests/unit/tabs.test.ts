@@ -13,6 +13,7 @@ import {
   LOCAL_TAB_TITLE,
   renameTab,
   setCwd,
+  setInitialCwd,
   setSession,
   setShellName,
   setStatus,
@@ -137,6 +138,17 @@ describe('标签状态 reducer', () => {
     const updated = setCwd(state, 't1', '/var/log')
     expect(updated.tabs[0]?.cwd).toBe('/var/log')
     expect(updated.tabs[1]?.cwd).toBeUndefined()
+  })
+
+  it('初始目录只写目标标签；重新连接不清掉它', () => {
+    const state = addLocalTab(withTabs('t1', 't2').state, 'l1')
+    const updated = setInitialCwd(state, 'l1', 'C:\\Users\\tester')
+    expect(updated.tabs.find((item) => item.id === 'l1')?.initialCwd).toBe('C:\\Users\\tester')
+    expect(updated.tabs.find((item) => item.id === 't1')?.initialCwd).toBeUndefined()
+    expect(setInitialCwd(updated, 'l1', 'C:\\Users\\tester')).toBe(updated)
+
+    const reconnected = setStatus(setSession(updated, 'l1', undefined), 'l1', 'connecting')
+    expect(reconnected.tabs.find((item) => item.id === 'l1')?.initialCwd).toBe('C:\\Users\\tester')
   })
 
   it('只返回去重后的主机 id，保持标签出现顺序', () => {

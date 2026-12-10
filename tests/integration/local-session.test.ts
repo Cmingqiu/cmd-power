@@ -96,9 +96,10 @@ describeOnWindows('SessionManager 本地会话', () => {
     const manager = createManager()
     const sink = createFakeSink()
 
-    const { sessionId, shellName } = await manager.openLocal({ cols: 100, rows: 30, sink })
+    const { sessionId, shellName, cwd } = await manager.openLocal({ cols: 100, rows: 30, sink })
     expect(sessionId).toBeTruthy()
     expect(['pwsh', 'powershell', 'cmd']).toContain(shellName)
+    expect(cwd).toBe(homedir())
     expect(manager.size).toBe(1)
 
     sink.emit(textInput('echo local-marker\r'))

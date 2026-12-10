@@ -1,3 +1,21 @@
 /* ============ statusbar（状态栏） ============
-   底部 Network/CPU/Memory 指标。样式随 Task 6/16 迁入；
-   本任务只建分区，避免改动仍在 styles.css 里的现有外壳。 */
+   横贯整窗、高 28px；右侧留给 Network/CPU/Memory（T16 填充），左侧不渲染内容。
+   视觉取自设计稿 `.statusbar`。 */
+
+.statusbar {
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 14px 0 18px;
+  background: var(--bg-status);
+  border-top: 1px solid rgba(255, 255, 255, 0.045);
+  position: relative;
+  z-index: 10;
+}
+
+.statusbar__right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}

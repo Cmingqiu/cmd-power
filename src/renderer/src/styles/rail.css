@@ -1,9 +1,10 @@
 /* ============ rail（会话栏） ============
-   品牌头 + 分组折叠 + 会话行 + 右键菜单。
+   品牌头 + 分组折叠 + 会话行 + 右键菜单 + 栏底工具行。
    视觉取自设计稿 `.sidebar` / `.group` / `.tab` / `.popup`；
-   底部工具行与 56px 窄条形态在 T8。 */
+   56px 窄条的完整形态在 T8。 */
 
-.rail {
+/* 栏容器与栏底工具行常驻；内容收起时只留 56px 窄条（T8 定稿窄条形态）。 */
+.rail-column {
   width: 252px;
   flex: none;
   display: flex;
@@ -13,11 +14,80 @@
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
   backdrop-filter: blur(22px) saturate(1.15);
   border-right: 1px solid var(--line);
+  transition: width 0.18s ease;
+}
+
+.rail-column[data-collapsed='true'] {
+  width: 56px;
+}
+
+.rail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* 收起时整列移除：宽度让给终端，而不是留一条空栏。 */
 .rail[hidden] {
   display: none;
+}
+
+/* 收起后仍能从这里展开：按钮始终渲染在栏底。 */
+.rail__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.rail-column[data-collapsed='true'] .rail__foot {
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 0;
+}
+
+.rail__foot-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+}
+
+.rail__foot-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rail__foot-btn:hover {
+  color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.rail__foot-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-column {
+    transition: none;
+  }
 }
 
 .rail__head {

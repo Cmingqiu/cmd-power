@@ -34,6 +34,8 @@ export type PtySpawn = (file: string, args: string[], options: PtySpawnOptions) 
 export type LocalShell = ShellSession & {
   readonly name: string
   readonly pid: number
+  /** 实际 spawn 的工作目录：上下文栏与本地文件面板用它做路径降级。 */
+  readonly cwd: string
 }
 
 export type ResolveLocalShellInput = {
@@ -133,12 +135,13 @@ export async function openLocalShell(options: OpenLocalShellOptions): Promise<Lo
   })
   const size = normalizeSize(options.cols, options.rows)
   const spawn = options.spawnPty ?? spawnNodePty
+  const cwd = options.cwd ?? homedir()
 
   const pty = await spawn(target.file, target.args, {
     name: TERM,
     cols: size.cols,
     rows: size.rows,
-    cwd: options.cwd ?? homedir(),
+    cwd,
     env: { ...(options.env ?? process.env), TERM },
   })
 
@@ -155,6 +158,7 @@ export async function openLocalShell(options: OpenLocalShellOptions): Promise<Lo
   return {
     name: target.name,
     pid: pty.pid,
+    cwd,
     write(data) {
       if (closed) return
       pty.write(data)

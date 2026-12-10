@@ -1,13 +1,13 @@
 import type { CSSProperties, ReactNode, Ref } from 'react'
 
 type Props = {
-  /** 顶栏：T6 引入上下文栏之前仍是旧的 titlebar。 */
-  header: ReactNode
+  /** 上下文栏：终端列自己的第一行，不是标题栏。 */
+  contextbar: ReactNode
   /** 会话栏插槽：外壳只管布局，不持有会话状态。 */
   rail: ReactNode
   /** 工作区上方的错误条等条带。 */
   banner?: ReactNode
-  /** 状态栏插槽：T6 之前没有内容，空插槽不占高度。 */
+  /** 状态栏插槽：横贯整窗，位于三栏之下。 */
   statusbar?: ReactNode
   /** 工作区宽度观察者需要拿到 `main.workspace` 本身。 */
   workspaceRef?: Ref<HTMLElement>
@@ -16,9 +16,9 @@ type Props = {
   children: ReactNode
 }
 
-/** 窗口外壳：顶栏 + 会话栏 + 工作区 + 状态栏，后续任务只替换各插槽的内容。 */
+/** 窗口外壳：会话栏 + 终端/文件工作区 + 状态栏，上下文栏属于工作区里终端列的第一行。 */
 export default function AppShell({
-  header,
+  contextbar,
   rail,
   banner,
   statusbar,
@@ -28,12 +28,12 @@ export default function AppShell({
 }: Props) {
   return (
     <div className="shell">
-      {header}
       <div className="shell__body">
         {rail}
         <div className="shell__main">
           {banner}
           <main ref={workspaceRef} className="workspace" style={workspaceStyle}>
+            {contextbar}
             {children}
           </main>
         </div>

@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import {
   openLocalShell,
@@ -157,7 +158,7 @@ describe('openLocalShell', () => {
   it('按解析结果 spawn，工作目录与 TERM 进环境', async () => {
     const fake = createFakePty()
     const calls: { file?: string; args?: string[]; options?: Record<string, unknown> }[] = []
-    await openLocalShell({
+    const shell = await openLocalShell({
       cols: 100,
       rows: 30,
       localShell: 'C:\\fake\\pwsh.exe',
@@ -179,6 +180,22 @@ describe('openLocalShell', () => {
       cwd: 'C:\\Users\\tester',
       env: { FOO: 'bar', TERM: 'xterm-256color' },
     })
+    expect(shell.cwd).toBe('C:\\Users\\tester')
+  })
+
+  it('未指定 cwd 时暴露真正 spawn 的 homedir', async () => {
+    const fake = createFakePty()
+    const calls: { options?: Record<string, unknown> }[] = []
+    const shell = await openLocalShell({
+      cols: 80,
+      rows: 24,
+      spawnPty: fakeSpawn(fake, calls),
+      onOutput: () => {},
+      onEvent: () => {},
+    })
+
+    expect(shell.cwd).toBe(homedir())
+    expect(calls[0]?.options?.cwd).toBe(shell.cwd)
   })
 
   it('pty 输出转成 Buffer 交给 onOutput', async () => {

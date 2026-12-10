@@ -22,7 +22,47 @@
   flex-direction: column;
 }
 
-/* T6 接入状态栏之前的空插槽：没有内容时不占高度。 */
+/* 工作区网格：上下文栏只占终端列的第一行，终端在其下；
+   文件面板与分隔条跨两行，从工作区顶端开始，与设计稿的「三栏从窗口顶开始」一致。 */
+.workspace {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.workspace > .ctxbar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.workspace > .terminal-pane {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.workspace > .workspace__splitter {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.workspace > .file-pane {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+
+/* 会话级条带：断线/失败时的状态说明与重连入口；详情文本过长时省略，不推开按钮。 */
+.banner--session {
+  color: var(--ink-2);
+  background: rgba(221, 177, 110, 0.08);
+}
+
+.banner--session .banner__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态栏插槽为空时（单独渲染外壳）不占高度；接入 StatusBar 后自然有 28px。 */
 .shell__statusbar:empty {
   display: none;
 }

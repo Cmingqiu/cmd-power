@@ -56,8 +56,8 @@ test('连接失败的三种路径都有可读文案与对应错误码', async ()
     await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
 
     await expect(page.locator('[data-status="failed"]')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.status')).toContainText('E_AUTH_REJECTED')
-    await expect(page.locator('.status')).toContainText('认证失败')
+    await expect(page.getByTestId('session-notice')).toContainText('E_AUTH_REJECTED')
+    await expect(page.getByTestId('session-notice')).toContainText('认证失败')
 
     // 失败后可直接重连，补正确密码即可恢复。
     await page.getByRole('button', { name: '重连' }).click()
@@ -76,7 +76,7 @@ test('连接失败的三种路径都有可读文案与对应错误码', async ()
     await hostsDialog.getByRole('button', { name: /dead-box/ }).click()
 
     await expect(page.locator('[data-status="failed"]')).toBeVisible({ timeout: 20_000 })
-    const failureText = await page.locator('.status').innerText()
+    const failureText = await page.getByTestId('session-notice').innerText()
     expect(failureText).toMatch(/E_PORT_REFUSED|E_UNREACHABLE/)
     expect(failureText).toMatch(/端口被拒绝|无法连接/)
 
@@ -87,7 +87,7 @@ test('连接失败的三种路径都有可读文案与对应错误码', async ()
     // —— 路径三：连接意外中断后可重连，历史输出保留 ——
     server.dropConnections()
     await expect(page.locator('[data-status="closed"]')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.status')).toContainText('已断开')
+    await expect(page.getByTestId('session-notice')).toContainText('已断开')
 
     await page.getByRole('button', { name: '重连' }).click()
     await fillPassword(page, 'test-password')

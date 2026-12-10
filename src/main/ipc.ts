@@ -306,7 +306,7 @@ export function registerIpc(deps: IpcDependencies): {
     window.webContents.postMessage(TERMINAL_PORT_CHANNEL, { type: TERMINAL_PORT_CHANNEL, sessionId }, [port1])
 
     try {
-      const { shellName } = await sessions.openLocal({
+      const { shellName, cwd } = await sessions.openLocal({
         sessionId,
         sink,
         cols: input.cols,
@@ -314,7 +314,7 @@ export function registerIpc(deps: IpcDependencies): {
         localShell: settings.localShell,
         localShellArgs: settings.localShellArgs,
       })
-      return ok({ sessionId, shellName })
+      return ok({ sessionId, shellName, cwd })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       sink.post({ t: 'error', code: 'E_LOCAL_SHELL', message })

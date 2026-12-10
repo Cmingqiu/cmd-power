@@ -12,6 +12,7 @@ import {
   initialTabs,
   setCwd,
   setGroup as setGroupState,
+  setInitialCwd,
   setSession,
   setShellName,
   setStatus,
@@ -109,10 +110,13 @@ export function useSessionRuntime() {
     try {
       let sessionId: string
       let shellName: string | undefined
+      /** 本地会话启动目录；SSH 标签没有初始目录，路径降级由上下文栏补 `~`。 */
+      let initialCwd: string | undefined
       if (tab.kind === 'local') {
         const opened = await api.openLocalSession({ cols: size.cols, rows: size.rows })
         sessionId = opened.sessionId
         shellName = opened.shellName
+        initialCwd = opened.cwd
       } else {
         const opened = await api.openSession({
           hostId: tab.host.id,
@@ -129,7 +133,8 @@ export function useSessionRuntime() {
       }
       setTabs((current) => {
         const connected = setSession(current, tabId, sessionId)
-        return shellName ? setShellName(connected, tabId, shellName) : connected
+        const named = shellName ? setShellName(connected, tabId, shellName) : connected
+        return initialCwd ? setInitialCwd(named, tabId, initialCwd) : named
       })
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'E_AUTH_REQUIRED') {
