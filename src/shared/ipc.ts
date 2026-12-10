@@ -2,6 +2,11 @@
 
 export const IPC = {
   appInfo: 'app:info',
+  windowMinimize: 'window:minimize',
+  windowToggleMaximize: 'window:toggleMaximize',
+  windowClose: 'window:close',
+  windowIsMaximized: 'window:isMaximized',
+  windowMaximized: 'window:maximized',
   hostsList: 'hosts:list',
   hostsAdd: 'hosts:add',
   hostsRemove: 'hosts:remove',
@@ -42,6 +47,11 @@ export const IPC = {
 
 /** 终端数据面的端口通道名（main → preload → 渲染进程主世界）。 */
 export const TERMINAL_PORT_CHANNEL = 'cmdpower:terminal-port'
+
+/** 窗口最大化状态：`window:maximized` 事件的载荷，也是 `window:isMaximized` 的返回值。 */
+export type WindowMaximizedEvent = {
+  maximized: boolean
+}
 
 export type AuthKind = 'password' | 'privateKey' | 'keyboardInteractive'
 

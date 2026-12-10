@@ -135,3 +135,104 @@ test('本地会话不上报 OSC 7 时路径降级到初始目录，终端输入�
     await rm(userData, { recursive: true, force: true })
   }
 })
+
+test('上下文栏最右是三键，最大化状态由主进程事件驱动', async () => {
+  test.setTimeout(180_000)
+  const userData = await createUserData('cmdpower-shell-controls-')
+  const app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    const ctxbar = page.getByTestId('ctxbar')
+    await expect(ctxbar).toBeVisible({ timeout: 20_000 })
+
+    const minimize = page.getByTestId('window-minimize')
+    const maximize = page.getByTestId('window-maximize')
+    const close = page.getByTestId('window-close')
+    await expect(minimize).toBeVisible()
+    await expect(maximize).toBeVisible()
+    await expect(close).toBeVisible()
+    await expect(minimize).toHaveAttribute('aria-label', '最小化')
+    await expect(close).toHaveAttribute('aria-label', '关闭')
+    await expect(maximize).toHaveAttribute('aria-label', '最大化')
+
+    // —— 位置：三键都在上下文栏内、按最小化/最大化/关闭从左到右、右端是关闭 ——
+    const layout = await ctxbar.evaluate((bar) => {
+      const barBox = bar.getBoundingClientRect()
+      const buttons = ['window-minimize', 'window-maximize', 'window-close'].map((id) => {
+        const node = bar.querySelector(`[data-testid="${id}"]`)
+        if (!node) throw new Error(`缺少 ${id}`)
+        const box = node.getBoundingClientRect()
+        return { id, x: box.x, y: box.y, width: box.width, height: box.height }
+      })
+      return { bar: { x: barBox.x, y: barBox.y, width: barBox.width, height: barBox.height }, buttons }
+    })
+    const [minBox, maxBox, closeBox] = layout.buttons
+    if (!minBox || !maxBox || !closeBox) throw new Error('窗口控制缺少布局盒')
+    for (const box of layout.buttons) {
+      expect(box.x).toBeGreaterThanOrEqual(layout.bar.x - 0.5)
+      expect(box.x + box.width).toBeLessThanOrEqual(layout.bar.x + layout.bar.width + 0.5)
+      expect(box.y).toBeGreaterThanOrEqual(layout.bar.y - 0.5)
+      expect(box.y + box.height).toBeLessThanOrEqual(layout.bar.y + layout.bar.height + 0.5)
+      // 命中区 24–26px。
+      expect(box.width).toBeGreaterThanOrEqual(24)
+      expect(box.width).toBeLessThanOrEqual(26)
+      expect(box.height).toBeGreaterThanOrEqual(24)
+      expect(box.height).toBeLessThanOrEqual(26)
+    }
+    expect(minBox.x).toBeLessThan(maxBox.x)
+    expect(maxBox.x).toBeLessThan(closeBox.x)
+    const rightGap = layout.bar.x + layout.bar.width - (closeBox.x + closeBox.width)
+    expect(rightGap).toBeGreaterThanOrEqual(0)
+    expect(rightGap).toBeLessThanOrEqual(20)
+
+    // —— 无边框：客户区与窗口边界等大；有系统标题栏时内容区会明显更矮 ——
+    const bounds = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (!win) return null
+      return { outer: win.getBounds(), inner: win.getContentBounds() }
+    })
+    if (!bounds) throw new Error('没有可检查的 BrowserWindow')
+    expect(bounds.inner.width).toBe(bounds.outer.width)
+    expect(bounds.inner.height).toBe(bounds.outer.height)
+
+    // —— 最大化：属性只跟主进程的 window:maximized 事件走，主进程状态可交叉验证 ——
+    const mainWindowMaximized = (): Promise<boolean> =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized() ?? false)
+    await expect(maximize).toHaveAttribute('data-maximized', 'false')
+    await maximize.click()
+    await expect(maximize).toHaveAttribute('data-maximized', 'true', { timeout: 15_000 })
+    await expect(maximize).toHaveAttribute('aria-label', '还原')
+    await expect.poll(mainWindowMaximized, { timeout: 15_000 }).toBe(true)
+
+    await maximize.click()
+    await expect(maximize).toHaveAttribute('data-maximized', 'false', { timeout: 15_000 })
+    await expect(maximize).toHaveAttribute('aria-label', '最大化')
+    await expect.poll(mainWindowMaximized, { timeout: 15_000 }).toBe(false)
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('点击上下文栏的关闭键结束应用', async () => {
+  test.setTimeout(180_000)
+  const userData = await createUserData('cmdpower-shell-close-')
+  const app = await launch(userData)
+  let closed = false
+  try {
+    const page = await app.firstWindow()
+    const close = page.getByTestId('window-close')
+    await expect(close).toBeVisible({ timeout: 20_000 })
+
+    // 真实进程关闭：点击后 Electron 应用必须退出，不能只解绑 UI。
+    const closedEvent = app.waitForEvent('close', { timeout: 30_000 })
+    // 窗口销毁可能让 Playwright 的点击回执以 target closed 失败；立即吞掉，断言对象是应用真正退出。
+    const click = close.click({ timeout: 10_000 }).catch(() => {})
+    await closedEvent
+    closed = true
+    await click
+  } finally {
+    if (!closed) await app.close().catch(() => {})
+    await rm(userData, { recursive: true, force: true })
+  }
+})

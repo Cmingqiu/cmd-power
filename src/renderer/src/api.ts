@@ -11,6 +11,7 @@ import type {
   SessionOpenInput,
   SessionOpenLocalInput,
   SettingsPatch,
+  WindowMaximizedEvent,
 } from '../../shared/ipc'
 
 export class ApiError extends Error {
@@ -50,6 +51,14 @@ export const api = {
   clipboard: {
     read: (): Promise<string> => unwrap(window.cmdpower.readClipboard()),
     write: (text: string): Promise<null> => unwrap(window.cmdpower.writeClipboard(text)),
+  },
+  window: {
+    minimize: (): Promise<null> => unwrap(window.cmdpower.window.minimize()),
+    toggleMaximize: (): Promise<null> => unwrap(window.cmdpower.window.toggleMaximize()),
+    close: (): Promise<null> => unwrap(window.cmdpower.window.close()),
+    isMaximized: (): Promise<WindowMaximizedEvent> => unwrap(window.cmdpower.window.isMaximized()),
+    onMaximized: (handler: Parameters<typeof window.cmdpower.window.onMaximized>[0]): (() => void) =>
+      window.cmdpower.window.onMaximized(handler),
   },
   homeDir: (sessionId: string): Promise<string | undefined> =>
     unwrap(window.cmdpower.homeDir(sessionId)).then((result) => result.path),

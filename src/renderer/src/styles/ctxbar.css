@@ -1,6 +1,6 @@
 /* ============ ctxbar（上下文栏） ============
-   会话名 + 路径 + 连接状态，与终端同底色、无下边框：它是终端区的第一行，不是标题栏。
-   右侧留给 T7 的窗口控制，分支节点由 T14 接入。视觉取自设计稿 `.ctxbar` / `.state`。 */
+   会话名 + 路径 + 连接状态 + 窗口三键，与终端同底色、无下边框：它是终端区的第一行，不是标题栏。
+   整栏是窗口拖拽区，交互元素（三键）单独标 no-drag。视觉取自设计稿 `.ctxbar` / `.state` / `.iconbtn`。 */
 
 .ctxbar {
   height: 46px;
@@ -12,6 +12,8 @@
   /* 与终端表面同一令牌：栏是终端区的第一行，换底色就会在窗口顶部出现一条更暗的带。 */
   background: var(--bg-window);
   user-select: none;
+  /* 无边框窗口：按在空白处拖动窗口；双击空白处由 ContextBar 的 onDoubleClick 切换最大化。 */
+  -webkit-app-region: drag;
 }
 
 .ctxbar__title {
@@ -54,6 +56,75 @@
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.ctxbar__vsep {
+  width: 1px;
+  height: 13px;
+  flex: none;
+  margin: 0 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* ---- 窗口三键 ----
+   26px 命中区（24–26 允许范围）；低对比字形，关闭键 hover 用珊瑚色。
+   整组在拖拽区内，必须 no-drag，否则点击会被窗口拖动吞掉。 */
+.wincontrols {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.wincontrols__btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.wincontrols__btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wincontrols__btn:hover {
+  color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wincontrols__btn:active {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.wincontrols__btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.wincontrols__btn--close:hover {
+  color: #fff;
+  background: var(--err);
+}
+
+.wincontrols__btn--close:active {
+  background: #c96f68;
 }
 
 .state {

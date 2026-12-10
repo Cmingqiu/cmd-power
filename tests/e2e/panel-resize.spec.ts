@@ -172,11 +172,12 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     expect(new Set(buttons.map((button) => button.top)).size).toBeGreaterThan(1)
 
     // 窗口缩小时按 60vw 重新夹取，面板不会把终端挤到不可用。
+    // 无边框窗口最小宽度 960（设计 D7），setSize(900) 会被夹到 960，工作区 = 960 − 252 侧栏 = 708。
     await dragSplitter(page, -600)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(300)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 700))
     await expect.poll(() => windowWidth(page), { timeout: 10_000 }).toBeLessThan(1000)
-    await expect.poll(() => workspaceWidth(page), { timeout: 10_000 }).toBeLessThan(700)
+    await expect.poll(() => workspaceWidth(page), { timeout: 10_000 }).toBeLessThan(720)
     const narrowMax = maxPanelWidth(await workspaceWidth(page))
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(narrowMax + 1)
     expect(await panelWidth(page)).toBeGreaterThan(narrowMax - 6)

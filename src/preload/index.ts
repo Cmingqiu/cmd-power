@@ -29,6 +29,7 @@ import {
   type SettingsPatch,
   type TerminalPortHandoff,
   type TransferProgress,
+  type WindowMaximizedEvent,
 } from '../shared/ipc'
 
 export type AppInfo = {
@@ -127,6 +128,19 @@ const api = {
     return () => {
       ipcRenderer.removeListener(IPC.sessionCwd, listener)
     }
+  },
+  window: {
+    minimize: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.windowMinimize),
+    toggleMaximize: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.windowToggleMaximize),
+    close: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.windowClose),
+    isMaximized: (): Promise<IpcResult<WindowMaximizedEvent>> => ipcRenderer.invoke(IPC.windowIsMaximized),
+    onMaximized: (handler: (state: WindowMaximizedEvent) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: WindowMaximizedEvent): void => handler(state)
+      ipcRenderer.on(IPC.windowMaximized, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.windowMaximized, listener)
+      }
+    },
   },
 }
 

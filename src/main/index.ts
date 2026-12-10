@@ -8,6 +8,7 @@ import { SshPool } from './ssh/pool'
 import { HostsStore } from './store/hosts'
 import { HistoryStore } from './store/history'
 import { SettingsStore } from './store/settings'
+import { createMainWindow, registerWindowIpc } from './window'
 
 const RENDERER_DEV_URL = process.env['ELECTRON_RENDERER_URL']
 
@@ -28,40 +29,25 @@ if (process.env['CMDPOWER_USER_DATA']) {
 
 let mainWindow: BrowserWindow | undefined
 let disposeServices: (() => void) | undefined
+let disposeWindow: (() => void) | undefined
 
 function createWindow(): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 900,
-    minHeight: 600,
-    show: false,
-    title: 'cmdpower',
-    backgroundColor: '#111318',
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
+  return createMainWindow({
+    preload: join(__dirname, '../preload/index.js'),
+    load: (win) => {
+      // 渲染进程里的外链一律交给系统浏览器，不在应用内开新窗口。
+      win.webContents.setWindowOpenHandler(({ url }) => {
+        void shell.openExternal(url)
+        return { action: 'deny' }
+      })
+
+      if (!app.isPackaged && RENDERER_DEV_URL) {
+        void win.loadURL(withTestFlags(RENDERER_DEV_URL))
+      } else {
+        void win.loadFile(join(__dirname, '../renderer/index.html'), { search: testSearch() })
+      }
     },
   })
-
-  win.once('ready-to-show', () => win.show())
-
-  // 渲染进程里的外链一律交给系统浏览器，不在应用内开新窗口。
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-
-  if (!app.isPackaged && RENDERER_DEV_URL) {
-    void win.loadURL(withTestFlags(RENDERER_DEV_URL))
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), { search: testSearch() })
-  }
-
-  return win
 }
 
 /** 端到端测试在无 GPU 的环境下要退回 DOM 渲染器，文本才可被断言。 */
@@ -102,6 +88,7 @@ app.whenReady().then(() => {
     pool.dispose()
   }
 
+  disposeWindow = registerWindowIpc()
   mainWindow = createWindow()
   mainWindow.on('closed', () => {
     mainWindow = undefined
@@ -119,6 +106,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   if (process.env['CMDPOWER_DEBUG']) console.log('[app] before-quit')
+  disposeWindow?.()
+  disposeWindow = undefined
   disposeServices?.()
   disposeServices = undefined
 })
