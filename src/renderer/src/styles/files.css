@@ -366,6 +366,114 @@
   color: var(--ink-5);
 }
 
+/* ---- 搜索 ---- */
+
+/* 内联搜索条：展开后占一行，不新开弹窗；结果列表替换树的显示区。 */
+.files__search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.files__search-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-4);
+}
+
+.files__search-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.files__search-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.files__search-input::placeholder {
+  color: var(--ink-5);
+}
+
+.files__search-input:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.files__search-btn {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.files__search-btn:hover:not(:disabled) {
+  color: var(--accent-l);
+  border-color: var(--accent-d);
+}
+
+.files__search-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.files__search-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 状态行：进行中/未搜完/失败各用一种语义色；完整结果走中性色。 */
+.files__search-status {
+  flex: none;
+  padding: 6px 14px 4px;
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.files__search-status[data-state='running'] {
+  color: var(--accent-l);
+}
+
+.files__search-status[data-state='partial'] {
+  color: var(--warn);
+}
+
+.files__search-status[data-state='error'] {
+  color: var(--err);
+}
+
+/* 结果列表与树同底色、同滚动行为；行样式直接复用 .file-row。 */
+.files .file-search {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .files__op,
   .file-row__caret svg {

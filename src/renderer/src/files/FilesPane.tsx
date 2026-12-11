@@ -9,6 +9,8 @@ import { createSourceGuard } from './guard'
 import { useDerivedState } from './use-derived-state'
 import { gitMarkOf, type PaneInput } from './pane-input'
 import { baseNameOf, cwdChain, joinPath, parentOf } from './path'
+import SearchResults from './SearchResults'
+import { SEARCH_MAX_RESULTS } from './search'
 import type { GitMark, TreeEntry } from './source'
 import TreeView, { type TreeRow } from './TreeView'
 
@@ -31,6 +33,24 @@ type ConflictState = {
 }
 
 type TransferState = { id: string; text: string }
+
+/**
+ * 搜索视图：输入在头部下一行，结果替换树；`cancelled` / `truncated` 都表示「未搜完」。
+ * 取消后仍带着已得结果（骨架在 signal 触发时返回部分结果），面板据此保留列表。
+ */
+type SearchView =
+  | { status: 'running'; query: string; cancelling: boolean }
+  | {
+      status: 'done'
+      query: string
+      entries: readonly TreeEntry[]
+      cancelled: boolean
+      truncated: boolean
+    }
+  | { status: 'error'; query: string; message: string }
+
+/** 一次进行中的搜索：取消只翻自己的标记并 abort，晚到的旧搜索靠引用比对丢弃。 */
+type SearchRun = { controller: AbortController; cancelled: boolean }
 
 type Props = {
   /** 由 paneInputFor 决定的活动会话：远端数据源或「挂载但隐藏」。 */
@@ -84,6 +104,22 @@ export default function FilesPane(props: Props) {
    */
   const [guard] = useState(createSourceGuard)
   const [token] = useDerivedState<symbol>(() => guard.enter(sourceToken), [sourceToken])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchView, setSearchView] = useState<SearchView | null>(null)
+  const [searchToken, setSearchToken] = useState(token)
+  const searchRunRef = useRef<SearchRun | null>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  /**
+   * 换数据源（换会话 / 重连）时搜索必须回到初始态：上一代的输入与结果留在面板上会误导，
+   * 而晚到的结果本来就会被令牌守卫丢弃。渲染期调整状态，避免 effect 里同步 setState。
+   */
+  if (searchToken !== token) {
+    setSearchToken(token)
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchView(null)
+  }
   const sourceRef = useRef(source)
   const rootRef = useRef(root)
   const selectedRef = useRef(selectedPath)
@@ -104,6 +140,12 @@ export default function FilesPane(props: Props) {
   useEffect(() => {
     visitedRef.current = props.onPathsVisited
   }, [props.onPathsVisited])
+  // 卸载或数据源换代时中止还在跑的搜索，别让 SFTP 读继续占着旧会话。
+  useEffect(() => () => searchRunRef.current?.controller.abort(), [token])
+  // 搜索框一展开就聚焦：用户点完按钮可以直接输入，不用再点一次。
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus()
+  }, [searchOpen])
 
   const recordVisits = useCallback((path: string, entries: readonly TreeEntry[]): void => {
     const visits: PathVisit[] = [
@@ -273,6 +315,84 @@ export default function FilesPane(props: Props) {
     setSelectedPath(undefined)
   }
 
+  /** 搜索入口：展开内联输入框；再点一次收起，进行中的搜索随之取消。 */
+  const toggleSearch = (): void => {
+    if (searchOpen) closeSearch()
+    else setSearchOpen(true)
+  }
+
+  /** 关闭搜索即回到原树：展开集合不动，所以恢复时仍是搜索前的层级。 */
+  const closeSearch = (): void => {
+    searchRunRef.current?.controller.abort()
+    searchRunRef.current = null
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchView(null)
+  }
+
+  /**
+   * 开始一次搜索：每次自建 AbortController，旧的一次先中止；
+   * 结果晚到时用「还算不算当前这次」与数据源令牌两道守卫丢弃。
+   */
+  const runSearch = (text: string): void => {
+    const current = sourceRef.current
+    const search = current?.search
+    const query = text.trim()
+    if (!current || !search) return
+    // 清空输入再回车：回到原树，但保留搜索条供继续输入。
+    if (!query) {
+      searchRunRef.current?.controller.abort()
+      searchRunRef.current = null
+      setSearchView(null)
+      return
+    }
+    searchRunRef.current?.controller.abort()
+    const controller = new AbortController()
+    const run: SearchRun = { controller, cancelled: false }
+    searchRunRef.current = run
+    setSearchQuery(query)
+    setSearchView({ status: 'running', query, cancelling: false })
+    void (async () => {
+      try {
+        const entries = await search(current.root, query, controller.signal)
+        if (searchRunRef.current !== run || !guard.isCurrent(token)) return
+        searchRunRef.current = null
+        setSearchView({
+          status: 'done',
+          query,
+          entries,
+          cancelled: run.cancelled,
+          truncated: entries.length >= SEARCH_MAX_RESULTS,
+        })
+      } catch (caught) {
+        if (searchRunRef.current !== run || !guard.isCurrent(token)) return
+        searchRunRef.current = null
+        setSearchView({
+          status: 'error',
+          query,
+          message: caught instanceof Error ? caught.message : String(caught),
+        })
+      }
+    })()
+  }
+
+  /** 取消只置标记并 abort；骨架会在下一次 await 后带着已得结果返回，因此列表不丢。 */
+  const cancelSearch = (): void => {
+    const run = searchRunRef.current
+    if (!run || run.cancelled) return
+    run.cancelled = true
+    run.controller.abort()
+    setSearchView((state) => (state?.status === 'running' ? { ...state, cancelling: true } : state))
+  }
+
+  /** 点命中项：回到树并展开到它（目录进入它、文件展开父链），选中同步过去。 */
+  const revealHit = (entry: TreeEntry): void => {
+    const target = entry.type === 'dir' ? entry.path : parentOf(entry.path, root)
+    closeSearch()
+    followTo(target)
+    setSelectedPath(entry.path)
+  }
+
   const runAction = async (action: () => Promise<void>): Promise<void> => {
     setActionError(null)
     try {
@@ -398,6 +518,32 @@ export default function FilesPane(props: Props) {
           ? '跟随不可用（远端未上报目录）'
           : ''
 
+  const searchResults = searchView?.status === 'done' ? searchView.entries : undefined
+  const searchState: 'running' | 'done' | 'partial' | 'error' = !searchView
+    ? 'done'
+    : searchView.status === 'running'
+      ? 'running'
+      : searchView.status === 'error'
+        ? 'error'
+        : searchView.cancelled || searchView.truncated
+          ? 'partial'
+          : 'done'
+  const searchStatus = !searchView
+    ? ''
+    : searchView.status === 'running'
+      ? searchView.cancelling
+        ? '正在取消搜索…'
+        : `正在搜索「${searchView.query}」…`
+      : searchView.status === 'error'
+        ? `搜索失败：${searchView.message}`
+        : searchView.cancelled
+          ? `已取消，保留已找到的 ${searchView.entries.length} 项（未搜完）`
+          : searchView.truncated
+            ? `已找到 ${searchView.entries.length} 项（达到 ${SEARCH_MAX_RESULTS} 条上限，未搜完）`
+            : searchView.entries.length === 0
+              ? `没有匹配「${searchView.query}」的条目`
+              : `找到 ${searchView.entries.length} 项`
+
   return (
     <div className="files">
       <div className="files__head">
@@ -405,7 +551,13 @@ export default function FilesPane(props: Props) {
           {input.kind === 'remote' ? input.title : ''}
         </span>
         <div className="files__ops">
-          <HeadButton testid="files-search" label="搜索文件" disabled>
+          <HeadButton
+            testid="files-search"
+            label="搜索文件"
+            disabled={!source?.search}
+            expanded={searchOpen}
+            onClick={toggleSearch}
+          >
             <SearchIcon />
           </HeadButton>
           <HeadButton
@@ -432,6 +584,52 @@ export default function FilesPane(props: Props) {
           </HeadButton>
         </div>
       </div>
+
+      {searchOpen && (
+        <div className="files__search" data-testid="files-search-bar">
+          <span className="files__search-icon" aria-hidden="true">
+            <SearchIcon />
+          </span>
+          <input
+            ref={searchInputRef}
+            className="files__search-input"
+            data-testid="files-search-input"
+            aria-label="搜索文件"
+            placeholder="在当前目录内搜索，回车开始"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                runSearch(searchQuery)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                closeSearch()
+              }
+            }}
+          />
+          {searchView?.status === 'running' && (
+            <button
+              type="button"
+              className="files__search-btn"
+              data-testid="files-search-cancel"
+              disabled={searchView.cancelling}
+              onClick={cancelSearch}
+            >
+              {searchView.cancelling ? '取消中…' : '取消'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="files__search-btn"
+            data-testid="files-search-close"
+            aria-label="关闭搜索"
+            onClick={closeSearch}
+          >
+            关闭
+          </button>
+        </div>
+      )}
 
       <div className="files__follow">
         <span className="files__follow-text">{followText}</span>
@@ -464,30 +662,50 @@ export default function FilesPane(props: Props) {
       {source && rootState?.status === 'error' && (
         <div className="files__error">无法读取根目录：{rootState.message}</div>
       )}
-      {source && rootState?.status === 'ready' && rows.length === 0 && <div className="files__empty">目录为空</div>}
+      {source && rootState?.status === 'ready' && rows.length === 0 && !searchOpen && (
+        <div className="files__empty">目录为空</div>
+      )}
 
-      <TreeView
-        rows={markedRows}
-        expanded={expanded}
-        selectedPath={selectedPath}
-        cwdPath={followCwd}
-        loadingPaths={loadingPaths}
-        errorPaths={errorPaths}
-        acceptsDrop={Boolean(source?.supportsTransfer)}
-        onSelect={(entry) => setSelectedPath(entry.path)}
-        onActivate={(entry) => {
-          // 手动浏览目录即视为接管面板，暂停自动跟随。
-          setPausedFollow(true)
-          toggle(entry)
-        }}
-        onContextMenu={(entry, x, y) => {
-          if (entry) setSelectedPath(entry.path)
-          setMenu({ entry, x, y })
-        }}
-        onDrop={(files, target) => {
-          void startDropUpload(uploadTarget(target), files)
-        }}
-      />
+      {searchOpen && searchView ? (
+        // 搜索态替换树：结果用扁平列表；关闭搜索后重画原树，展开集合从未被清空。
+        <div className="files__search-body">
+          <div className="files__search-status" data-testid="files-search-status" data-state={searchState}>
+            {searchStatus}
+          </div>
+          {searchResults && searchResults.length > 0 && (
+            <SearchResults
+              root={root}
+              entries={searchResults}
+              selectedPath={selectedPath}
+              onSelect={(entry) => setSelectedPath(entry.path)}
+              onActivate={revealHit}
+            />
+          )}
+        </div>
+      ) : (
+        <TreeView
+          rows={markedRows}
+          expanded={expanded}
+          selectedPath={selectedPath}
+          cwdPath={followCwd}
+          loadingPaths={loadingPaths}
+          errorPaths={errorPaths}
+          acceptsDrop={Boolean(source?.supportsTransfer)}
+          onSelect={(entry) => setSelectedPath(entry.path)}
+          onActivate={(entry) => {
+            // 手动浏览目录即视为接管面板，暂停自动跟随。
+            setPausedFollow(true)
+            toggle(entry)
+          }}
+          onContextMenu={(entry, x, y) => {
+            if (entry) setSelectedPath(entry.path)
+            setMenu({ entry, x, y })
+          }}
+          onDrop={(files, target) => {
+            void startDropUpload(uploadTarget(target), files)
+          }}
+        />
+      )}
 
       <div className="files__statusbar" data-testid="files-statusbar">
         <StatusButton
@@ -586,6 +804,8 @@ function HeadButton(props: {
   testid: string
   label: string
   disabled?: boolean
+  /** 搜索按钮用它表达「内联搜索框是否展开」。 */
+  expanded?: boolean
   onClick?: () => void
   children: React.ReactNode
 }) {
@@ -595,6 +815,7 @@ function HeadButton(props: {
       className="files__op"
       data-testid={props.testid}
       aria-label={props.label}
+      aria-expanded={props.expanded}
       title={props.label}
       disabled={props.disabled}
       onClick={props.onClick}
