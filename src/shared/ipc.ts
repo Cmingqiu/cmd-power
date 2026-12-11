@@ -170,6 +170,18 @@ export type LocalEntryDto = {
 
 export type LocalFsRemoveInput = { path: string; kind: 'dir' | 'file' }
 
+/** git 行的单字符标记，与 spec 的 M/A/D/U/R 一一对应。 */
+export type GitMark = 'M' | 'A' | 'D' | 'U' | 'R'
+
+/**
+ * git 状态：`branch` 为 null 表示不是仓库或查询失败，渲染层据此整块隐藏。
+ * `changes` 的键是相对仓库根的正斜杠路径，不是绝对路径。
+ */
+export type GitStatusDto = {
+  branch: string | null
+  changes: Record<string, GitMark> | null
+}
+
 /** 本机家目录：本地文件面板的初始根。 */
 export type LocalFsHomeDirResult = { path: string }
 
