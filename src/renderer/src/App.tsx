@@ -18,6 +18,7 @@ import { describeFailure } from './error-text'
 import FilesPane from './files/FilesPane'
 import FilesStrip from './files/FilesStrip'
 import { paneInputFor } from './files/pane-input'
+import { resolveLocalRoot } from './files/source-local'
 import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
@@ -33,6 +34,7 @@ import {
   activateTab,
   defaultGroup,
   hostIdsOf,
+  LOCAL_HOST_ID,
   LOCAL_TAB_TITLE,
   rememberGroup,
   renameTab,
@@ -95,6 +97,8 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   /** 文件面板是否折叠成 40px 窄条；与 `filesCollapsed` 设置同步。 */
   const [filesCollapsed, setFilesCollapsed] = useState(false)
+  /** 本地会话的面板根：异步解析（启动目录 → 家目录），没拿到之前本地面板保持隐藏。 */
+  const [localRoot, setLocalRoot] = useState<string | undefined>(undefined)
   /** 会话栏宽度：拖动中随预览更新，松手/键盘/双击才写盘。 */
   const [railWidth, setRailWidth] = useState(DEFAULT_APP_SETTINGS.railWidth)
 
@@ -165,6 +169,26 @@ export default function App() {
   }, [])
 
   useEffect(() => api.onHostKeyPrompt(setHostKey), [])
+
+  /**
+   * 本地会话的面板根：优先用会话启动目录（OSC 7 缺位时的降级来源），拿不到再问家目录。
+   * 只在本地标签活动时解析，切走就丢弃结果——避免上一个会话的根盖住新会话的面板。
+   */
+  useEffect(() => {
+    if (active?.kind !== 'local') return
+    let cancelled = false
+    void resolveLocalRoot(active.initialCwd)
+      .then((root) => {
+        if (!cancelled) setLocalRoot(root)
+      })
+      .catch(() => {
+        // 拿不到根只是本地面板不显示，终端与其它功能不受影响。
+        if (!cancelled) setLocalRoot(undefined)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active?.kind, active?.initialCwd])
 
   /**
    * 设置写入串行化：主进程 JsonStore 用同一个 `.tmp` 落盘，并发 update 会互相覆盖，
@@ -368,10 +392,10 @@ export default function App() {
   }
 
   const hostIds = hostIdsOf(tabs)
-  /** 有 SSH 主机就挂载面板：按主机实例常挂载，切到本地标签再切回时浏览状态不丢。 */
-  const hasFilePanel = hostIds.length > 0
-  /** 只有活动标签是 SSH 时才显示；本地标签下隐藏面板与分隔条，终端占满。 */
-  const showFilePanel = active?.kind === 'ssh'
+  /** 有活动会话就有面板：SSH 主机按主机常挂载，本地标签一个实例（设计 D3）。 */
+  const hasFilePanel = hostIds.length > 0 || active?.kind === 'local'
+  /** 面板跟随活动会话显示：SSH 看当前主机，本地看本机目录；没有活动会话时整块不渲染。 */
+  const showFilePanel = active !== undefined
   /** 折叠时列宽收成 40px 窄条；面板实例不卸载，展开后浏览状态不丢。 */
   const filePanelColumns = !showFilePanel
     ? 'minmax(0, 1fr)'
@@ -494,7 +518,7 @@ export default function App() {
                 {/* 常挂载只隐藏：切回 SSH 标签时展开链与暂停跟随不丢；display:none 同时移出可访问性树。 */}
                 <aside
                   className="file-pane"
-                  aria-label="远程文件"
+                  aria-label={active?.kind === 'local' ? '本地文件' : '远程文件'}
                   style={showFilePanel && !filesCollapsed ? undefined : { display: 'none' }}
                 >
                   {hostIds.map((hostId) => {
@@ -524,6 +548,23 @@ export default function App() {
                       </div>
                     )
                   })}
+                  {active?.kind === 'local' && (
+                    // 本地标签一个实例就够：重开 shell 时 sessionId 变化会换代数据源，旧结果自然丢弃。
+                    <div
+                      className="file-pane__host"
+                      data-testid="files-pane"
+                      data-host-id={LOCAL_HOST_ID}
+                      aria-hidden={false}
+                    >
+                      <FilesPane
+                        input={paneInputFor(active, active.sessionId, localRoot)}
+                        sessionId={active.sessionId}
+                        connectionState={active.status}
+                        followEnabled={settings.followEnabled}
+                        onPathsVisited={(visits) => pathHistoryRef.current.record(LOCAL_HOST_ID, visits)}
+                      />
+                    </div>
+                  )}
                 </aside>
               </>
             )}

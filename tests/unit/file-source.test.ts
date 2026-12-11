@@ -168,9 +168,21 @@ describe('paneInputFor：数据源按会话来源切换', () => {
     expect(input.source.root).toBe('/')
   })
 
-  it('本地标签与无标签都是 hidden（面板挂载但不显示）', () => {
-    expect(paneInputFor(sshTab({ kind: 'local' }), undefined)).toEqual({ kind: 'hidden', reason: 'local' })
-    expect(paneInputFor(undefined, undefined)).toEqual({ kind: 'hidden', reason: 'local' })
+  it('本地标签在根解析出来后给出本地源，根未就绪时挂载但不显示', () => {
+    const pending = paneInputFor(sshTab({ kind: 'local' }), undefined)
+    expect(pending).toEqual({ kind: 'hidden', reason: 'local-root-pending' })
+
+    const input = paneInputFor(sshTab({ kind: 'local' }), 's-local', 'D:\\work\\app')
+    expect(input.kind).toBe('local')
+    if (input.kind !== 'local') return
+    expect(input.source.kind).toBe('local')
+    expect(input.source.root).toBe('D:\\work\\app')
+    // 本机文件没有传输语义：上传/下载入口由 supportsTransfer 关掉。
+    expect(input.source.supportsTransfer).toBe(false)
+  })
+
+  it('无活动标签时 hidden', () => {
+    expect(paneInputFor(undefined, undefined)).toEqual({ kind: 'hidden', reason: 'no-session' })
   })
 
   it('面板可复用的会话 id 进入数据源（活动标签重连时用同主机其它标签的会话）', () => {

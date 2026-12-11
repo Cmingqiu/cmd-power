@@ -82,12 +82,14 @@ async function connect(page: Page): Promise<void> {
   await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
 }
 
-/** 第一段：无 SSH 标签 → 连接 → 三列布局 → 拖动变宽 → 返回拖动后的面板宽度。 */
-async function resizeSession(): Promise<number> {  const app = await launch()
+/** 第一段：本地标签已有面板 → 连接 → 三列布局 → 拖动变宽 → 返回拖动后的面板宽度。 */
+async function resizeSession(): Promise<number> {
+  const app = await launch()
   try {
     const page = await app.firstWindow()
-    await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
-    await expect(splitter(page)).toHaveCount(0)
+    // 启动即有一个本地标签，它已经有本机目录面板与分隔条；连接后换成远端那一份。
+    await expect(page.getByRole('complementary', { name: '本地文件' })).toHaveCount(1)
+    await expect(splitter(page)).toHaveCount(1)
 
     await connect(page)
     await expect(activePanel(page)).toBeVisible({ timeout: 15_000 })

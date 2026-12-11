@@ -56,9 +56,9 @@ export default function FilesPane(props: Props) {
    * 而不是拿失效的会话 id 再发请求（那只会得到「参数不合法」这类噪声错误）。
    */
   const connected = props.connectionState === 'connecting' || props.connectionState === 'connected'
-  const source = input.kind === 'remote' && connected ? input.source : undefined
+  const source = input.kind !== 'hidden' && connected ? input.source : undefined
   const root = source?.root ?? '/'
-  const followCwd = input.kind === 'remote' ? input.cwd : undefined
+  const followCwd = input.kind === 'hidden' ? undefined : input.cwd
   /**
    * 数据源令牌：`kind + 会话 id + 根`。成员是原始值而不是对象引用 ——
    * 重连后 sessionId 必换，App 再渲染也不会重读整树；但旧的异步结果会因令牌不符被丢弃。
@@ -395,14 +395,18 @@ export default function FilesPane(props: Props) {
       : followCwd
         ? `跟随 ${followCwd}`
         : source
-          ? '跟随不可用（远端未上报目录）'
+          ? input.kind === 'local'
+            ? '跟随不可用（本地 shell 未上报目录）'
+            : '跟随不可用（远端未上报目录）'
           : ''
+
+  const title = input.kind === 'hidden' ? '' : input.title
 
   return (
     <div className="files">
       <div className="files__head">
-        <span className="files__title" data-testid="files-title" title={input.kind === 'remote' ? input.title : ''}>
-          {input.kind === 'remote' ? input.title : ''}
+        <span className="files__title" data-testid="files-title" title={title}>
+          {title}
         </span>
         <div className="files__ops">
           <HeadButton testid="files-search" label="搜索文件" disabled>

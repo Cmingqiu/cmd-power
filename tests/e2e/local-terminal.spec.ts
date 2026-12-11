@@ -100,7 +100,10 @@ test('启动即有本地终端：能执行命令、不显示文件面板，可�
     // 本地标签没有主机地址，tooltip 不能出现伪主机的 @localhost:0
     await expect(localTab).not.toHaveAttribute('title', /@localhost/)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
-    // 本地标签没有远端目录，文件面板整块（含分隔条）不渲染
+    // 本地标签显示本机目录面板（P2：数据源按会话来源切换），不再整块隐藏。
+    const localPanel = page.locator('[data-testid="files-pane"][aria-hidden="false"]')
+    await expect(localPanel).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('complementary', { name: '本地文件' })).toHaveCount(1)
     await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
 
     // —— 数据面：命令进 PTY，回显与输出回到 xterm ——
@@ -170,9 +173,10 @@ test('切到本地标签再切回 SSH：面板展开态与暂停跟随都保留'
         .getByRole('complementary', { name: '远程文件' })
         .evaluate((element) => element.getBoundingClientRect().width)
 
-      // 切到本地标签：面板与分隔条隐藏、终端占满，但面板实例仍挂载。
+      // 切到本地标签：面板换成该会话的本机目录（不再整块隐藏），远端那一份转入隐藏。
       await openLocalTabFromHostsDialog(page)
       await expect(page.getByRole('tab')).toHaveCount(3)
+      await expect(page.getByRole('complementary', { name: '本地文件' })).toHaveCount(1)
       await expect(page.getByRole('complementary', { name: '远程文件' })).toHaveCount(0)
 
       // 切回 SSH 标签：面板宽度、展开链与暂停跟随都还在，不用重新点开。
