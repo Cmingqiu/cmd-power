@@ -15,7 +15,8 @@ import {
 import { api } from './api'
 import { ConfirmDialog, HostKeyDialog, HostsDialog, PasswordDialog } from './dialogs'
 import { describeFailure } from './error-text'
-import FilePanel from './FilePanel'
+import FilesPane from './files/FilesPane'
+import { paneInputFor } from './files/pane-input'
 import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
@@ -360,7 +361,6 @@ export default function App() {
   const hasFilePanel = hostIds.length > 0
   /** 只有活动标签是 SSH 时才显示；本地标签下隐藏面板与分隔条，终端占满。 */
   const showFilePanel = active?.kind === 'ssh'
-
   /** 文件面板列宽：外壳只负责挂样式，宽度计算仍留在 App。 */
   const workspaceStyle = hasFilePanel
     ? {
@@ -484,17 +484,20 @@ export default function App() {
                     // 同一主机共享连接，活动标签正在重连时先用同主机其它标签的会话撑住面板。
                     const sessionId = activeForHost?.sessionId ?? hostTabs.find((tab) => tab.sessionId)?.sessionId
                     const visible = Boolean(activeForHost)
+                    // 面板实例按主机常挂载；数据源由它自己的活动标签决定，不用全局 active。
+                    const input = paneInputFor(activeForHost, sessionId)
                     return (
                       <div
                         key={hostId}
                         className="file-pane__host"
+                        data-testid="files-pane"
                         data-host-id={hostId}
                         aria-hidden={!visible}
                         style={{ display: visible ? 'block' : 'none' }}
                       >
-                        <FilePanel
+                        <FilesPane
+                          input={input}
                           sessionId={sessionId}
-                          cwd={activeForHost?.cwd}
                           connectionState={activeForHost?.status ?? 'connecting'}
                           followEnabled={settings.followEnabled}
                           onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}

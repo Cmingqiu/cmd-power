@@ -192,10 +192,10 @@ test('路径候选：按主机历史、目录补斜杠、含空格路径加引�
     await connect(page)
 
     // 浏览 /var 与 /var/my app：这些路径成为本主机的路径历史。
-    const panel = page.locator('.file-pane__host:not([aria-hidden="true"])')
-    await panel.getByRole('button', { name: /var\// }).click()
-    await expect(panel.getByRole('button', { name: /my app\// })).toBeVisible({ timeout: 10_000 })
-    await panel.getByRole('button', { name: /my app\// }).click()
+    const panel = page.locator('[data-testid="files-pane"][aria-hidden="false"]')
+    await panel.getByTestId('tree-row-/var').click()
+    await expect(panel.getByTestId('tree-row-/var/my app')).toBeVisible({ timeout: 10_000 })
+    await panel.getByTestId('tree-row-/var/my app').click()
 
     // 目录补斜杠：cd /var/lo → 虚影 g/
     await type(page, 'cd /var/lo')

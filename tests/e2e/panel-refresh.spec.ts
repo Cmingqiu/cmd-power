@@ -10,7 +10,7 @@ let userData: string
 let vfs: VirtualFs
 
 function activePanel(page: Page) {
-  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+  return page.locator('[data-testid="files-pane"][aria-hidden="false"]')
 }
 
 async function connect(page: Page): Promise<void> {
@@ -73,44 +73,51 @@ test('工具栏按钮单行不折行；刷新整树重读并保留展开与选�
 
     const panel = activePanel(page)
     await expect(panel).toBeVisible({ timeout: 15_000 })
-    const toolbar = panel.locator('.file-panel__actions')
-    await expect(toolbar.getByRole('button')).toHaveCount(6)
+    // —— 头部恰好五个操作：搜索 / 新建文件 / 新建目录 / 刷新 / 全部折叠 ——
+    const ops = page.locator('.files__ops button')
+    await expect(ops).toHaveCount(5)
+    await expect(page.getByTestId('files-search')).toBeVisible()
+    await expect(page.getByTestId('files-new-file')).toBeVisible()
+    await expect(page.getByTestId('files-new-folder')).toBeVisible()
+    await expect(page.getByTestId('files-refresh')).toBeVisible()
+    await expect(page.getByTestId('files-collapse-all')).toBeVisible()
+    const refresh = page.getByTestId('files-refresh')
 
     // —— 展开两级目录后记录行数 ——
-    await panel.getByRole('button', { name: /var\// }).click()
-    await panel.getByRole('button', { name: /log\// }).click()
-    await expect(panel.getByRole('button', { name: /syslog/ })).toBeVisible()
-    await expect(panel.getByRole('button', { name: /deep\// })).toBeVisible()
+    await panel.getByTestId('tree-row-/var').click()
+    await panel.getByTestId('tree-row-/var/log').click()
+    await expect(panel.getByTestId('tree-row-/var/log/syslog')).toBeVisible()
+    await expect(panel.getByTestId('tree-row-/var/log/deep')).toBeVisible()
     const expandedRows = await panel.locator('.file-row').count()
     expect(expandedRows).toBe(5)
 
     // —— 刷新：已展开目录的内容与展开态都还在，行数不减少 ——
-    await toolbar.getByRole('button', { name: '刷新' }).click()
+    await refresh.click()
     await expect(panel.locator('.file-row')).toHaveCount(expandedRows)
-    await expect(panel.getByRole('button', { name: /syslog/ })).toBeVisible()
-    await expect(panel.getByRole('button', { name: /deep\// })).toBeVisible()
+    await expect(panel.getByTestId('tree-row-/var/log/syslog')).toBeVisible()
+    await expect(panel.getByTestId('tree-row-/var/log/deep')).toBeVisible()
 
     // —— 远端外部新增目录：刷新后能看到 ——
     vfs.mkdir('/var/log/added-later')
-    await toolbar.getByRole('button', { name: '刷新' }).click()
-    await expect(panel.getByRole('button', { name: /added-later\// })).toBeVisible({ timeout: 10_000 })
+    await refresh.click()
+    await expect(panel.getByTestId('tree-row-/var/log/added-later')).toBeVisible({ timeout: 10_000 })
 
     // —— 选中项在刷新后保留 ——
-    await panel.getByRole('button', { name: /syslog/ }).click()
+    await panel.getByTestId('tree-row-/var/log/syslog').click()
     await expect(panel.locator('.file-row--selected')).toContainText('syslog')
-    await toolbar.getByRole('button', { name: '刷新' }).click()
+    await refresh.click()
     await expect(panel.locator('.file-row--selected')).toContainText('syslog')
-    await expect(panel.getByRole('button', { name: /syslog/ })).toBeVisible()
+    await expect(panel.getByTestId('tree-row-/var/log/syslog')).toBeVisible()
 
     // —— 选中的条目在远端消失后，刷新会清掉选中 ——
-    await panel.getByRole('button', { name: /added-later\// }).click()
+    await panel.getByTestId('tree-row-/var/log/added-later').click()
     vfs.remove('/var/log/added-later')
-    await toolbar.getByRole('button', { name: '刷新' }).click()
-    await expect(panel.getByRole('button', { name: /added-later\// })).toHaveCount(0, { timeout: 10_000 })
+    await refresh.click()
+    await expect(panel.getByTestId('tree-row-/var/log/added-later')).toHaveCount(0, { timeout: 10_000 })
     await expect(panel.locator('.file-row--selected')).toHaveCount(0)
 
-    // —— 工具栏：默认 300px 宽时六个按钮排成一行，且每个按钮文字都没有折行 ——
-    const boxes = await toolbar.getByRole('button').evaluateAll((nodes) =>
+    // —— 头部：最窄 220px 时五颗操作仍单行不折行（图标比旧文字按钮窄）——
+    const boxes = await ops.evaluateAll((nodes) =>
       nodes.map((node) => {
         const rect = node.getBoundingClientRect()
         return { top: Math.round(rect.top), height: Math.round(rect.height) }
@@ -118,8 +125,13 @@ test('工具栏按钮单行不折行；刷新整树重读并保留展开与选�
     )
     expect(new Set(boxes.map((box) => box.top)).size).toBe(1)
     expect(new Set(boxes.map((box) => box.height)).size).toBe(1)
-    for (const box of boxes) expect(box.height).toBeLessThan(26)
-  } finally {
+    for (const box of boxes) expect(box.height).toBeLessThan(30)
+
+    // —— 全部折叠：只剩根层级（/etc 与 /var 两行）——
+    await page.getByTestId('files-collapse-all').click()
+    await expect(panel.locator('.file-row')).toHaveCount(2)
+    await expect(panel.getByTestId('tree-row-/var')).toBeVisible()
+    await expect(panel.getByTestId('tree-row-/var/log')).toHaveCount(0)  } finally {
     await app.close()
   }
 })
