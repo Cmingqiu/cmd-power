@@ -1,9 +1,14 @@
-import { lstat, mkdir as makeDirectory, readdir, rename as renamePath, rmdir, stat, unlink } from 'node:fs/promises'
+import { lstat, mkdir as makeDirectory, readdir, rename as renamePath, rmdir, stat, unlink, writeFile as createFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { LocalEntryDto } from '../../shared/ipc'
 
-export type LocalFsErrorCode = 'E_LOCALFS_PATH' | 'E_LOCALFS_MISSING' | 'E_LOCALFS_TYPE' | 'E_LOCALFS_DENIED'
+export type LocalFsErrorCode =
+  | 'E_LOCALFS_PATH'
+  | 'E_LOCALFS_MISSING'
+  | 'E_LOCALFS_TYPE'
+  | 'E_LOCALFS_DENIED'
+  | 'E_LOCALFS_EXISTS'
 
 /** 本地文件系统的稳定错误码：IPC 层原样转成 `IpcResult` 的失败分支。 */
 export class LocalFsError extends Error {
@@ -39,6 +44,8 @@ function toLocalFsError(error: unknown): LocalFsError {
   const code = (error as { code?: string }).code
   if (code === 'EACCES' || code === 'EPERM') return new LocalFsError('E_LOCALFS_DENIED', message)
   if (code === 'ENOENT') return new LocalFsError('E_LOCALFS_MISSING', message)
+  // 新建文件用 'wx'：重名不能静默覆盖用户已有的文件。
+  if (code === 'EEXIST') return new LocalFsError('E_LOCALFS_EXISTS', message)
   return new LocalFsError('E_LOCALFS_PATH', message)
 }
 
@@ -87,6 +94,14 @@ export async function mkdir(path: string): Promise<void> {
   assertAbsolutePath(path)
   return run(async () => {
     await makeDirectory(path)
+  })
+}
+
+/** 新建空文件：`wx` 保证不覆盖同名文件，重名与远端「同名冲突」的处理口径一致。 */
+export async function writeFile(path: string): Promise<void> {
+  assertAbsolutePath(path)
+  return run(async () => {
+    await createFile(path, '', { flag: 'wx' })
   })
 }
 

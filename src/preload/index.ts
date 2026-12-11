@@ -137,6 +137,7 @@ const api = {
     listDir: (path: string): Promise<IpcResult<LocalEntryDto[]>> =>
       ipcRenderer.invoke(IPC.localFsListDir, { path }),
     mkdir: (path: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.localFsMkdir, { path }),
+    writeFile: (path: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.localFsWriteFile, { path }),
     rename: (from: string, to: string): Promise<IpcResult<null>> =>
       ipcRenderer.invoke(IPC.localFsRename, { from, to }),
     remove: (path: string, kind: 'dir' | 'file'): Promise<IpcResult<null>> =>

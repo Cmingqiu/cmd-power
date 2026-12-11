@@ -66,6 +66,7 @@ export const api = {
   localFs: {
     listDir: (path: string) => unwrap(window.cmdpower.localFs.listDir(path)),
     mkdir: (path: string): Promise<null> => unwrap(window.cmdpower.localFs.mkdir(path)),
+    writeFile: (path: string): Promise<null> => unwrap(window.cmdpower.localFs.writeFile(path)),
     rename: (from: string, to: string): Promise<null> => unwrap(window.cmdpower.localFs.rename(from, to)),
     remove: (path: string, kind: 'dir' | 'file'): Promise<null> =>
       unwrap(window.cmdpower.localFs.remove(path, kind)),

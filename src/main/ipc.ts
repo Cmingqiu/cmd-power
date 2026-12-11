@@ -51,6 +51,7 @@ import {
   mkdir as localMkdir,
   remove as localRemove,
   rename as localRename,
+  writeFile as localWriteFile,
 } from './localfs'
 import { ConnectError, type ConnectRequest } from './ssh/connect'
 import { fingerprintSha256, hostPattern, type KnownHostsFile } from './ssh/known-hosts'
@@ -713,6 +714,17 @@ export function registerIpc(deps: IpcDependencies): {
     if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
     try {
       await localMkdir(parsed.data.path)
+      return ok(null)
+    } catch (error) {
+      return localFsFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsWriteFile, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const parsed = localFsPathSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    try {
+      await localWriteFile(parsed.data.path)
       return ok(null)
     } catch (error) {
       return localFsFailure(error)

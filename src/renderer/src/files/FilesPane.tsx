@@ -21,6 +21,7 @@ type DirState =
 
 type PromptState =
   | { mode: 'mkdir'; parent: string; value: string }
+  | { mode: 'newFile'; parent: string; value: string }
   | { mode: 'rename'; path: string; value: string }
 
 type ConflictableUpload = (conflictChoice: 'overwrite' | 'skip' | 'rename') => Promise<void>
@@ -573,8 +574,8 @@ export default function FilesPane(props: Props) {
           <HeadButton
             testid="files-new-file"
             label="新建文件"
-            // 现有主进程只有 mkdir/rename/remove，没有写文件通道；等新建文件有了 IPC 再启用。
-            disabled
+            disabled={!source}
+            onClick={() => setPrompt({ mode: 'newFile', parent: targetParent(), value: '' })}
           >
             <FilePlusIcon />
           </HeadButton>
@@ -751,10 +752,10 @@ export default function FilesPane(props: Props) {
 
       {prompt && (
         <PromptDialog
-          title={prompt.mode === 'mkdir' ? '新建目录' : '重命名'}
-          label={prompt.mode === 'mkdir' ? '目录名' : '新名称'}
+          title={prompt.mode === 'mkdir' ? '新建目录' : prompt.mode === 'newFile' ? '新建文件' : '重命名'}
+          label={prompt.mode === 'mkdir' ? '目录名' : prompt.mode === 'newFile' ? '文件名' : '新名称'}
           initialValue={prompt.value}
-          confirmText={prompt.mode === 'mkdir' ? '创建' : '保存'}
+          confirmText={prompt.mode === 'mkdir' || prompt.mode === 'newFile' ? '创建' : '保存'}
           onCancel={() => setPrompt(null)}
           onSubmit={(value) => {
             const name = value.trim()
@@ -764,6 +765,9 @@ export default function FilesPane(props: Props) {
             void runAction(async () => {
               if (current.mode === 'mkdir') {
                 await source.mkdir(joinPath(current.parent, name, root))
+                await load(current.parent)
+              } else if (current.mode === 'newFile') {
+                await source.writeFile(joinPath(current.parent, name, root))
                 await load(current.parent)
               } else {
                 const from = current.path

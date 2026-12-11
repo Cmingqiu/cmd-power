@@ -1,5 +1,5 @@
 import type { RemoteEntryDto } from '../../../shared/ipc'
-import { api } from '../api'
+import { api, transferApi } from '../api'
 import { searchTree } from './search'
 
 /** git 变更标记：与 `GitStatusDto.changes` 的取值一致，注入后由树行右端渲染。 */
@@ -34,6 +34,8 @@ export type FileSource = {
   root: string
   list(path: string): Promise<TreeEntry[]>
   mkdir(path: string): Promise<void>
+  /** 新建空文件；重名由数据源报错，不静默覆盖。 */
+  writeFile(path: string): Promise<void>
   rename(from: string, to: string): Promise<void>
   remove(path: string, kind: Exclude<Kind, 'other'>): Promise<void>
   /** 远端 true（上传/下载可达），本地 false（本机文件没有传输语义）。 */
@@ -71,6 +73,12 @@ export function createRemoteSource(input: RemotePaneInput): FileSource {
     list,
     mkdir: async (path) => {
       await api.mkdir(sessionId, path)
+    },
+    // 远端没有「建空文件」的专用通道，复用 uploadBytes 写一份零字节内容。
+    writeFile: async (path) => {
+      const parent = path.slice(0, path.lastIndexOf('/')) || '/'
+      const name = path.slice(path.lastIndexOf('/') + 1)
+      await transferApi.uploadBytes({ sessionId, remoteDir: parent, name, data: new ArrayBuffer(0), conflict: 'skip' })
     },
     rename: async (from, to) => {
       await api.rename(sessionId, from, to)

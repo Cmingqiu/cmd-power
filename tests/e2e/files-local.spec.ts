@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -54,6 +54,19 @@ test('本地会话显示本机目录树，右键只有重命名/删除且没有�
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('files-status-upload')).toHaveCount(0)
     await expect(page.getByTestId('files-status-download')).toHaveCount(0)
+
+    // 头部五操作在本机源上同样可用：新建文件写的是真实本机文件。
+    await activePanel(page).getByTestId(`tree-row-${projectDir}`).click()
+    await expect(activePanel(page).getByTestId(`tree-row-${join(projectDir, 'src')}`)).toBeVisible()
+    await activePanel(page).getByTestId(`tree-row-${join(projectDir, 'src')}`).click()
+    await page.getByTestId('files-new-file').click()
+    const newFileDialog = page.getByRole('dialog', { name: '新建文件' })
+    await newFileDialog.getByLabel('文件名').fill('created.ts')
+    await newFileDialog.getByRole('button', { name: '创建' }).click()
+    await expect(activePanel(page).getByTestId(`tree-row-${join(projectDir, 'src', 'created.ts')}`)).toBeVisible({
+      timeout: 10_000,
+    })
+    expect(await stat(join(projectDir, 'src', 'created.ts'))).toMatchObject({ size: 0 })
   } finally {
     await app?.close()
     await rm(userData, { recursive: true, force: true })

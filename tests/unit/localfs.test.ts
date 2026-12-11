@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { homeDir, listDir, mkdir as localMkdir, remove, rename } from '../../src/main/localfs'
+import { homeDir, listDir, mkdir as localMkdir, remove, rename, writeFile as localWriteFile } from '../../src/main/localfs'
 
 const dirs: string[] = []
 
@@ -88,6 +88,31 @@ describe('mkdir / rename', () => {
   })
 })
 
+describe('writeFile', () => {
+  it('新建空文件并出现在列表里', async () => {
+    const root = await tempDir()
+
+    await localWriteFile(join(root, 'new.txt'))
+
+    expect((await listDir(root)).map((entry) => entry.name)).toEqual(['new.txt'])
+    expect((await stat(join(root, 'new.txt'))).size).toBe(0)
+  })
+
+  it('重名时报 E_LOCALFS_EXISTS，不覆盖已有内容', async () => {
+    const root = await makeTempTree({ 'keep.txt': 'original' })
+
+    await expect(localWriteFile(join(root, 'keep.txt'))).rejects.toMatchObject({ code: 'E_LOCALFS_EXISTS' })
+    expect(await readFile(join(root, 'keep.txt'), 'utf8')).toBe('original')
+  })
+
+  it('校验绝对路径，父目录不存在时报 MISSING', async () => {
+    await expect(localWriteFile('relative.txt')).rejects.toMatchObject({ code: 'E_LOCALFS_PATH' })
+    await expect(localWriteFile(join(tmpdir(), 'cmdpower-missing-dir', 'a.txt'))).rejects.toMatchObject({
+      code: 'E_LOCALFS_MISSING',
+    })
+  })
+})
+
 describe('remove', () => {
   it('kind 与实际类型不符时拒绝', async () => {
     const root = await makeTempTree({ 'f.txt': 'x', 'd/': null })
@@ -117,3 +142,4 @@ describe('homeDir', () => {
     expect(homeDir()).toBe(homedir())
   })
 })
+

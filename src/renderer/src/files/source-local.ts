@@ -83,6 +83,9 @@ export function createLocalSource(input: { root: string }): FileSource {
     mkdir: async (path) => {
       await api.localFs.mkdir(path)
     },
+    writeFile: async (path) => {
+      await api.localFs.writeFile(path)
+    },
     rename: async (from, to) => {
       await api.localFs.rename(from, to)
     },

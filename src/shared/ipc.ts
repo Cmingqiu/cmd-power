@@ -43,6 +43,7 @@ export const IPC = {
   localFsMkdir: 'localfs:mkdir',
   localFsRename: 'localfs:rename',
   localFsRemove: 'localfs:remove',
+  localFsWriteFile: 'localfs:writeFile',
   localFsHomeDir: 'localfs:homeDir',
   historyList: 'history:list',
   historyRecord: 'history:record',
