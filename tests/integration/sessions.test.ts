@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { remoteGitStatus } from '../../src/main/git/status'
 import { SshPool } from '../../src/main/ssh/pool'
 import { SessionManager, type TerminalSink } from '../../src/main/ssh/sessions'
 import type { TerminalPortCommand, TerminalPortMessage } from '../../src/shared/ipc'
@@ -216,5 +217,103 @@ describe('SessionManager', () => {
 
     expect(events).toContainEqual({ sessionId, path: '/var/log' })
     manager.closeAll()
+  })
+})
+
+/** exec 用例要自定义远端应答，所以不复用 setup()。 */
+async function setupExec(
+  options: Parameters<typeof startServer>[0] = {},
+): Promise<{ server: TestServer; harness: HostHarness; manager: SessionManager }> {
+  const server = await startServer(options)
+  servers.push(server)
+  const harness = await createHostHarness()
+  harnesses.push(harness)
+  const manager = new SessionManager(new SshPool({ idleDisconnectMs: 5_000 }))
+  managers.push(manager)
+  return { server, harness, manager }
+}
+
+describe('SessionManager.exec', () => {
+  it('返回远端 stdout 与退出码', async () => {
+    const { server, harness, manager } = await setupExec({ exec: () => ({ stdout: 'main\n', code: 0 }) })
+    const sessionId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink: createFakeSink() })
+
+    await expect(manager.exec(sessionId, 'git rev-parse --abbrev-ref HEAD')).resolves.toEqual({ code: 0, stdout: 'main\n' })
+  })
+
+  it('非零退出码原样返回，不抛错', async () => {
+    const { server, harness, manager } = await setupExec({ exec: () => ({ stdout: '', code: 128 }) })
+    const sessionId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink: createFakeSink() })
+
+    await expect(manager.exec(sessionId, 'git status')).resolves.toEqual({ code: 128, stdout: '' })
+  })
+
+  it('命令原文到达远端，长输出完整收集', async () => {
+    const commands: string[] = []
+    const long = `${'x'.repeat(8_000)}\n`
+    const { server, harness, manager } = await setupExec({
+      exec: (command) => {
+        commands.push(command)
+        return { stdout: long, code: 0 }
+      },
+    })
+    const sessionId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink: createFakeSink() })
+
+    const result = await manager.exec(sessionId, "git -C '/srv/my repo' status --porcelain=v1 -z")
+    expect(commands).toEqual(["git -C '/srv/my repo' status --porcelain=v1 -z"])
+    expect(result).toEqual({ code: 0, stdout: long })
+  })
+
+  it('超时抛 E_EXEC_TIMEOUT，且会话与终端通道都还能继续用', async () => {
+    const { server, harness, manager } = await setupExec({ exec: () => ({ hang: true }) })
+    const sink = createFakeSink()
+    const sessionId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink })
+
+    await expect(manager.exec(sessionId, 'sleep 100', 50)).rejects.toMatchObject({ code: 'E_EXEC_TIMEOUT' })
+
+    expect(manager.has(sessionId)).toBe(true)
+    expect(sink.closed).toBe(false)
+    sink.emit({ t: 'input', data: Buffer.from('still-alive').buffer as ArrayBuffer })
+    expect(await waitForOutput(sink, 'still-alive')).toContain('still-alive')
+  })
+
+  it('本地会话与不存在的会话都抛 E_NO_EXEC', async () => {
+    const { server, harness, manager } = await setupExec()
+    const localSink = createFakeSink()
+    const { sessionId: localId } = await manager.openLocal({ cols: 80, rows: 24, sink: localSink })
+    const sshId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink: createFakeSink() })
+
+    expect(manager.has(sshId)).toBe(true)
+    await expect(manager.exec(localId, ':')).rejects.toMatchObject({ code: 'E_NO_EXEC' })
+    await expect(manager.exec('missing-session', ':')).rejects.toMatchObject({ code: 'E_NO_EXEC' })
+  })
+
+  it('remoteGitStatus 经 exec 拿到分支与改动，远端路径注入被引号挡住', async () => {
+    const commands: string[] = []
+    const { server, harness, manager } = await setupExec({
+      exec: (command) => {
+        commands.push(command)
+        return command.includes('rev-parse')
+          ? { stdout: 'feature/x\n', code: 0 }
+          : { stdout: ' M src/a.ts\0?? src/b.ts\0', code: 0 }
+      },
+    })
+    const sessionId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink: createFakeSink() })
+
+    await expect(remoteGitStatus(manager, sessionId, "/srv/it's here")).resolves.toEqual({
+      branch: 'feature/x',
+      changes: { 'src/a.ts': 'M', 'src/b.ts': 'U' },
+    })
+    expect(commands).toEqual([
+      "git -C '/srv/it'\\''s here' rev-parse --abbrev-ref HEAD",
+      "git -C '/srv/it'\\''s here' status --porcelain=v1 -z",
+    ])
+  })
+
+  it('本地会话的 remoteGitStatus 不抛错，直接返回空', async () => {
+    const { manager } = await setupExec()
+    const { sessionId } = await manager.openLocal({ cols: 80, rows: 24, sink: createFakeSink() })
+
+    await expect(remoteGitStatus(manager, sessionId, '/srv/app')).resolves.toEqual({ branch: null, changes: null })
   })
 })

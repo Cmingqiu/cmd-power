@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
+import type { ClientChannel } from 'ssh2'
 import type { TerminalPortCommand, TerminalPortMessage } from '../../shared/ipc'
 import { openLocalShell } from '../local/shell'
 import type { ConnectRequest } from './connect'
@@ -54,6 +55,19 @@ type SessionRecord =
 export type SessionManagerOptions = {
   /** 远端 shell 上报当前目录时回调（OSC 7）。 */
   onCwd?: (sessionId: string, path: string) => void
+}
+
+export type ExecErrorCode = 'E_EXEC_TIMEOUT' | 'E_NO_EXEC'
+
+/** 远端执行的失败形态与 ConnectError/SftpError 一致：界面与上层按 code 判断，不解析文案。 */
+export class ExecError extends Error {
+  constructor(
+    readonly code: ExecErrorCode,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ExecError'
+  }
 }
 
 /** shell 事件 → 终端数据面的终态消息：SSH 与本地会话共用同一映射。 */
@@ -234,6 +248,64 @@ export class SessionManager {
 
   has(sessionId: string): boolean {
     return this.sessions.has(sessionId)
+  }
+
+  /**
+   * 在会话所属连接上执行一条命令，供主进程内部模块（git 状态、RTT 探测）使用，不暴露给渲染进程。
+   * 走独立的 client.exec 通道，不与交互式 shell 抢输入；超时只关这条通道，会话本身不受影响。
+   */
+  async exec(sessionId: string, command: string, timeoutMs = 3000): Promise<{ code: number | null; stdout: string }> {
+    const record = this.sessions.get(sessionId)
+    // E_NO_EXEC 同时覆盖「没有会话」与「本地会话」：调用方对两者的处理一致（返回空结果）。
+    if (!record || record.kind === 'local') throw new ExecError('E_NO_EXEC', `会话不支持远端执行: ${sessionId}`)
+
+    return await new Promise((resolve, reject) => {
+      let settled = false
+      let stdout = ''
+      let code: number | null = null
+      let channel: ClientChannel | undefined
+      const settle = (finish: () => void): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        finish()
+      }
+      const timer = setTimeout(() => {
+        settle(() => reject(new ExecError('E_EXEC_TIMEOUT', `远端命令超时: ${command}`)))
+        // 只关通道，不碰会话的 shell 与连接占用。
+        channel?.close()
+      }, timeoutMs)
+
+      record.lease.connection.client.exec(command, (error, stream) => {
+        if (error) {
+          settle(() => reject(error))
+          return
+        }
+        if (settled) {
+          // 超时先到、通道随后才建好：立刻关掉，避免留下无人读取的通道。
+          stream.close()
+          return
+        }
+        channel = stream
+        stream.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString('utf8')
+        })
+        // 服务端可能把诊断信息单独走 stderr；合并进 stdout，非零退出时调用方能拿到原因。
+        stream.stderr.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString('utf8')
+        })
+        stream.on('exit', (exitCode: number | null) => {
+          code = exitCode
+        })
+        // 以 close 为准而不是 exit：close 之后才保证 data 已经收全。
+        stream.on('close', () => {
+          settle(() => resolve({ code, stdout }))
+        })
+        stream.on('error', (streamError: Error) => {
+          settle(() => reject(streamError))
+        })
+      })
+    })
   }
 
   /** 家目录：本地会话取本机家目录，供 `~` 路径候选使用；SSH 会话走远端 realpath。 */

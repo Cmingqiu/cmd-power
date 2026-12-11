@@ -14,6 +14,15 @@ export type TestServerOptions = {
   port?: number
   /** 提供后启用 SFTP 子系统，读写这个内存文件系统。 */
   sftp?: VirtualFs
+  /** 覆盖 exec 通道的应答；不给时沿用固定的 `exec:<command>` 回显。 */
+  exec?: (command: string) => TestExecResult | Promise<TestExecResult>
+}
+
+export type TestExecResult = {
+  stdout?: string
+  code?: number
+  /** 不写任何输出也不结束通道，用来验证客户端的超时与关闭语义。 */
+  hang?: boolean
 }
 
 export type TestServerStats = {
@@ -151,9 +160,26 @@ export async function startTestSshServer(options: TestServerOptions = {}): Promi
 
         session.on('exec', (acceptExec, _reject, info) => {
           const stream = acceptExec()
-          stream.write(`exec:${info.command}\n`)
-          stream.exit(0)
-          stream.end()
+          const command = info.command
+          if (!options.exec) {
+            stream.write(`exec:${command}\n`)
+            stream.exit(0)
+            stream.end()
+            return
+          }
+          // 应答异步给出：夹具要能模拟「命令迟迟不返回」，这种场景下通道只能等客户端关。
+          void Promise.resolve()
+            .then(() => options.exec?.(command))
+            .then((result) => {
+              if (!result || result.hang) return
+              if (result.stdout) stream.write(result.stdout)
+              stream.exit(result.code ?? 0)
+              stream.end()
+            })
+            .catch(() => {
+              stream.exit(1)
+              stream.end()
+            })
         })
 
         session.on('pty', (acceptPty, _rejectPty, info) => {
