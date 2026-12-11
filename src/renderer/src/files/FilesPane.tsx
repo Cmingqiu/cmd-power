@@ -65,6 +65,8 @@ type Props = {
   onPathsVisited?: (visits: PathVisit[]) => void
   /** 「刷新」同时重查 git 状态；由 App 传入 useGitStatus 的 refresh。 */
   onRefreshGit?: () => void
+  /** 收起面板成窄条；入口在底部状态条，头部保持恰好五操作。 */
+  onCollapse?: () => void
 }
 
 /**
@@ -741,6 +743,9 @@ export default function FilesPane(props: Props) {
             </StatusButton>
           </>
         )}
+        <StatusButton testid="files-status-collapse" label="收起文件面板" onClick={() => props.onCollapse?.()}>
+          <CollapsePanelIcon />
+        </StatusButton>
         <span className="files__root" title={root}>
           {root}
         </span>
@@ -903,6 +908,16 @@ function CollapseIcon() {
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d="M6 6l5 5M11 6H6v5" />
       <path d="M18 18l-5-5M13 18h5v-5" />
+    </svg>
+  )
+}
+
+/** 收起面板：向右的尖角贴着右边框，暗示面板会收成右边缘的窄条。 */
+function CollapsePanelIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M19 5v14" />
+      <path d="M15 8l-4 4 4 4" />
     </svg>
   )
 }

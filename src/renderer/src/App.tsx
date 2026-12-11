@@ -557,6 +557,7 @@ export default function App() {
                           followEnabled={settings.followEnabled}
                           gitChanges={activeForHost ? git.changes : null}
                           onRefreshGit={activeForHost ? git.refresh : undefined}
+                          onCollapse={toggleFilesCollapsed}
                           onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
                         />
                       </div>
@@ -577,6 +578,7 @@ export default function App() {
                         followEnabled={settings.followEnabled}
                         gitChanges={git.changes}
                         onRefreshGit={git.refresh}
+                        onCollapse={toggleFilesCollapsed}
                         onPathsVisited={(visits) => pathHistoryRef.current.record(LOCAL_HOST_ID, visits)}
                       />
                     </div>
@@ -662,4 +664,5 @@ export default function App() {
     </>
   )
 }
+
 

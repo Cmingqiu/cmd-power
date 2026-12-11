@@ -104,6 +104,23 @@ async function resizeSession(): Promise<number> {
       .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' '))
     expect(columns).toHaveLength(3)
 
+    // —— 收起：面板换成 40px 窄条，分隔条消失，展开入口仍在 ——
+    const widthBeforeCollapse = await panelWidth(page)
+    await activePanel(page).getByTestId('files-status-collapse').click()
+    await expect(page.getByTestId('files-strip')).toBeVisible()
+    await expect(splitter(page)).toHaveCount(0)
+    const collapsedColumns = await page
+      .locator('main.workspace')
+      .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' '))
+    expect(collapsedColumns).toHaveLength(2)
+    expect(Math.round(Number.parseFloat(collapsedColumns[1] ?? '0'))).toBe(40)
+
+    // 再展开：宽度回到收起前的值，浏览状态不必重建。
+    await page.getByTestId('files-expand').click()
+    await expect(activePanel(page)).toBeVisible()
+    await expect(splitter(page)).toHaveCount(1)
+    await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(widthBeforeCollapse - 2)
+
     await expect.poll(() => termCols(page), { timeout: 15_000 }).toBeGreaterThan(0)
     const initialWidth = await panelWidth(page)
     const initialCols = await termCols(page)
