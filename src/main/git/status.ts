@@ -16,6 +16,16 @@ function emptyStatus(): GitStatusDto {
   return { branch: null, changes: null }
 }
 
+/**
+ * `rev-parse` 在空仓库里成功但输出为空、detached HEAD 时输出 `HEAD`，
+ * 两者都不是可展示的分支名；`HEAD` 若照原样显示，面板会出现一个不存在的分支。
+ */
+function branchName(stdout: string): string | null {
+  const name = stdout.trim()
+  if (!name || name === 'HEAD') return null
+  return name
+}
+
 type CacheEntry = { at: number; status: Promise<GitStatusDto> }
 
 /** 按路径缓存的是 Promise 而不是结果：同一目录的并发查询共用一次 exec。 */
@@ -28,9 +38,7 @@ async function readStatus(path: string): Promise<GitStatusDto> {
       run('git', ['-C', path, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: GIT_TIMEOUT_MS }),
       run('git', ['-C', path, 'status', '--porcelain=v1', '-z'], { timeout: GIT_TIMEOUT_MS }),
     ])
-    // 空仓库里 rev-parse 成功但输出为空，按无分支处理。
-    const branch = branchResult.stdout.trim()
-    return { branch: branch.length > 0 ? branch : null, changes: parsePorcelainZ(statusResult.stdout) }
+    return { branch: branchName(branchResult.stdout), changes: parsePorcelainZ(statusResult.stdout) }
   } catch {
     // git 缺失、非仓库（退出码 128）、超时都在这里：静默降级，因为这只是面板上的装饰信息。
     return emptyStatus()
@@ -45,4 +53,39 @@ export async function localGitStatus(path: string): Promise<GitStatusDto> {
   const entry: CacheEntry = { at: Date.now(), status: readStatus(path) }
   cache.set(path, entry)
   return entry.status
+}
+
+export type ExecResult = { code: number | null; stdout: string }
+
+/** 只依赖 exec 的最小接口，便于用假实现单测；SessionManager 直接满足。 */
+export type GitExec = (sessionId: string, command: string, timeoutMs?: number) => Promise<ExecResult>
+
+/**
+ * 安全地把路径塞进远端命令：用单引号包起来，内部单引号写成 `'\''`。
+ * 远端 shell 一定是 POSIX（ssh exec 经 /bin/sh），单引号内一切都不展开。
+ */
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`
+}
+
+/** 远端路径的 git 状态；任何失败（非仓库、超时、本地会话无 exec）都返回空结果，绝不向上抛错。 */
+export async function remoteGitStatus(
+  sessions: { exec: GitExec },
+  sessionId: string,
+  path: string,
+): Promise<GitStatusDto> {
+  const at = `git -C ${shellQuote(path)}`
+  try {
+    const branch = await sessions.exec(sessionId, `${at} rev-parse --abbrev-ref HEAD`)
+    if (branch.code !== 0) return emptyStatus()
+    const name = branchName(branch.stdout)
+    if (!name) return emptyStatus()
+
+    // rev-parse 不是仓库时已经退出，非仓库目录到这里最多多跑一条 status，省去二次连接往返。
+    const status = await sessions.exec(sessionId, `${at} status --porcelain=v1 -z`)
+    if (status.code !== 0) return emptyStatus()
+    return { branch: name, changes: parsePorcelainZ(status.stdout) }
+  } catch {
+    return emptyStatus()
+  }
 }

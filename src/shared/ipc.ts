@@ -48,6 +48,7 @@ export const IPC = {
   historyRecord: 'history:record',
   historyClear: 'history:clear',
   historyClearHost: 'history:clear-host',
+  gitStatus: 'git:status',
 } as const
 
 /** 终端数据面的端口通道名（main → preload → 渲染进程主世界）。 */
@@ -184,6 +185,13 @@ export type GitStatusDto = {
 
 /** 本机家目录：本地文件面板的初始根。 */
 export type LocalFsHomeDirResult = { path: string }
+
+/** 本地路径走主进程 execFile，远端路径走该会话的 SSH exec（sessionId 必填）。 */
+export type GitStatusInput = {
+  source: 'local' | 'remote'
+  path: string
+  sessionId?: string
+}
 
 export type ConflictChoice = 'overwrite' | 'skip' | 'rename'
 
