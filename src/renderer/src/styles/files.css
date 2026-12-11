@@ -1,3 +1,374 @@
 /* ============ files（文件面板） ============
-   项目名、操作行、目录树与调整手柄。样式随 Task 12/13/14 迁入；
-   本任务只建分区，避免改动仍在 styles.css 里的现有外壳。 */
+   头部（项目名 + 恰好五个操作）+ 跟随提示 + 目录树 + 底部状态条。
+   其余能力（新建/重命名/删除/上传/下载/隐藏文件）收进右键菜单与状态条；
+   视觉延续设计稿的低对比线性图标，强调色只用 accent 令牌。 */
+
+.files {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* ---- 头部 ---- */
+
+.files__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.files__title {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 550;
+  letter-spacing: -0.004em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 五颗操作贴右端单行排列：面板最窄（220px）时也不折行，图标本身足够紧凑。 */
+.files__ops {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.files__op {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.files__op svg,
+.files__status-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.files__op:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.files__op:active:not(:disabled) {
+  background: var(--accent-wash);
+  color: var(--accent-l);
+}
+
+.files__op:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.files__op:disabled {
+  color: var(--ink-5);
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* ---- 跟随提示 ---- */
+
+.files__follow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px 0 14px;
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.files__follow-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files__follow-btn {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.files__follow-btn:hover {
+  color: var(--accent-l);
+  border-color: var(--accent-d);
+}
+
+.files__empty {
+  padding: 10px 14px;
+  color: var(--ink-4);
+  font-size: 12px;
+}
+
+.files__error {
+  padding: 8px 14px;
+  color: var(--err);
+  font-size: 12px;
+}
+
+.files__transfer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  background: rgba(63, 191, 154, 0.06);
+}
+
+.files__transfer-cancel {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* ---- 目录树 ---- */
+
+.files .file-tree {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  min-height: 0;
+}
+
+.files .file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 3px 8px;
+  text-align: left;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  cursor: default;
+}
+
+.files .file-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+/* 展开/折叠图标与状态一致：折叠朝右、展开朝下。 */
+.file-row__caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-5);
+}
+
+.file-row__caret svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease;
+}
+
+.file-row__caret svg.is-open {
+  transform: rotate(90deg);
+}
+
+.file-row__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-4);
+}
+
+.file-row__icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.file-row--dir .file-row__icon {
+  color: var(--accent-d);
+}
+
+.file-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.file-row--dir .file-row__name {
+  color: var(--ink);
+}
+
+.file-row__size {
+  margin-left: auto;
+  flex: none;
+  color: var(--ink-5);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* git 标记右对齐，永远贴在最右：文件名再长也不挤掉它。 */
+.file-row__git {
+  margin-left: auto;
+  flex: none;
+  min-width: 12px;
+  text-align: right;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 有大小与标记同时出现时，标记仍靠右、大小在它左侧。 */
+.file-row__git + .file-row__size,
+.file-row__note + .file-row__size {
+  margin-left: 0;
+}
+
+.file-row .file-row__note {
+  flex: none;
+  color: var(--ink-4);
+  font-size: 10.5px;
+}
+
+.file-row .file-row__note--error {
+  color: var(--err);
+}
+
+/* 选中：低饱和青绿底 + 文字提亮，其他行不受影响。 */
+.files .file-row--selected {
+  background: var(--accent-wash);
+}
+
+.files .file-row--selected .file-row__name {
+  color: #eafaf4;
+}
+
+/* 定位（终端 cwd）：只加左侧细线，不改变选中态。 */
+.files .file-row--cwd {
+  box-shadow: inset 2px 0 0 var(--accent-d);
+}
+
+.files .file-row--cwd .file-row__name {
+  color: var(--accent-l);
+}
+
+/* ---- 底部状态条 ---- */
+
+.files__statusbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+.files__status-btn {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+}
+
+.files__status-btn:hover:not(:disabled) {
+  color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.files__status-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.files__status-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 根路径靠右、等宽、单行省略：它是状态条里唯一的信息位。 */
+.files__root {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .files__op,
+  .file-row__caret svg {
+    transition: none;
+  }
+}

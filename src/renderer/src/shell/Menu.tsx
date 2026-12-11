@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom'
 
 export type MenuItem = {
   label: string
+  /** 稳定的测试锚点：菜单项文字可能随状态变化（如隐藏文件开关），e2e 不应依赖它。 */
+  testid?: string
   onSelect: () => void
 }
 
@@ -65,6 +67,7 @@ export default function Menu({ x, y, items, onClose }: Props) {
           type="button"
           role="menuitem"
           className="menu__item"
+          data-testid={item.testid}
           autoFocus={index === 0}
           onClick={() => {
             item.onSelect()

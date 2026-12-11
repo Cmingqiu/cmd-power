@@ -68,7 +68,7 @@ async function waitForSetting(userData: string, key: string, value: string): Pro
 
 /** 当前活动的文件面板：同一时间只应有一个可访问的实例。 */
 function activePanel(page: Page) {
-  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+  return page.locator('[data-testid="files-pane"][aria-hidden="false"]')
 }
 
 /** 连上一台导入主机（补密码 + 首次信任指纹）。 */
@@ -161,9 +161,9 @@ test('切到本地标签再切回 SSH：面板展开态与暂停跟随都保留'
       await connectImportedHost(page)
 
       // 手动展开 /etc 即接管面板并暂停跟随，这是切标签后要保留的浏览状态。
-      await activePanel(page).getByRole('button', { name: /etc\// }).click()
+      await activePanel(page).getByTestId('tree-row-/etc').click()
       await expect(page.getByText('已暂停跟随')).toBeVisible()
-      await expect(activePanel(page).getByRole('button', { name: /motd/ })).toBeVisible()
+      await expect(activePanel(page).getByTestId('tree-row-/etc/motd')).toBeVisible()
 
       // 记录当前面板宽度：切走再切回时必须恢复（用户故事 18）。
       const widthBefore = await page
@@ -178,7 +178,7 @@ test('切到本地标签再切回 SSH：面板展开态与暂停跟随都保留'
       // 切回 SSH 标签：面板宽度、展开链与暂停跟随都还在，不用重新点开。
       await page.getByRole('tab', { name: /imported-box$/ }).click()
       await expect(page.getByText('已暂停跟随')).toBeVisible({ timeout: 10_000 })
-      await expect(activePanel(page).getByRole('button', { name: /motd/ })).toBeVisible()
+      await expect(activePanel(page).getByTestId('tree-row-/etc/motd')).toBeVisible()
       const widthAfter = await page
         .getByRole('complementary', { name: '远程文件' })
         .evaluate((element) => element.getBoundingClientRect().width)

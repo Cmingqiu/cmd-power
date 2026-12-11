@@ -1,0 +1,700 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { describeFailure } from '../error-text'
+import type { PathVisit } from '../path-history'
+import { ConfirmDialog, ConflictDialog, PromptDialog } from '../dialogs'
+import Menu, { type MenuItem } from '../shell/Menu'
+import type { TabStatus } from '../tabs'
+import { transferApi } from '../api'
+import { createSourceGuard } from './guard'
+import { useDerivedState } from './use-derived-state'
+import { gitMarkOf, type PaneInput } from './pane-input'
+import { baseNameOf, cwdChain, joinPath, parentOf } from './path'
+import type { GitMark, TreeEntry } from './source'
+import TreeView, { type TreeRow } from './TreeView'
+
+type DirState =
+  | { status: 'loading' }
+  | { status: 'ready'; entries: readonly TreeEntry[] }
+  | { status: 'error'; message: string }
+
+type PromptState =
+  | { mode: 'mkdir'; parent: string; value: string }
+  | { mode: 'rename'; path: string; value: string }
+
+type ConflictableUpload = (conflictChoice: 'overwrite' | 'skip' | 'rename') => Promise<void>
+
+type ConflictState = {
+  remoteDir: string
+  /** 冲突弹窗只列出重名的几个。 */
+  names: string[]
+  upload: ConflictableUpload
+}
+
+type TransferState = { id: string; text: string }
+
+type Props = {
+  /** 由 paneInputFor 决定的活动会话：远端数据源或「挂载但隐藏」。 */
+  input: PaneInput
+  /** SSH 会话 id；传输进度与取消只按它过滤，本地源为 undefined。 */
+  sessionId?: string
+  connectionState: TabStatus
+  followEnabled?: boolean
+  /** Task 14 注入 git 标记；缺省不显示任何标记。 */
+  gitChanges?: Record<string, GitMark> | null
+  onPathsVisited?: (visits: PathVisit[]) => void
+}
+
+/**
+ * 文件面板：头部五操作 + 跟随提示 + 目录树 + 底部状态条。
+ * 数据源由 activity 决定（远端/本地），树视图只接收展平后的行；
+ * 跟随、传输进度与错误态的既有行为原样保留，入口从头部挪到右键菜单与状态条。
+ */
+export default function FilesPane(props: Props) {
+  const { input } = props
+  /**
+   * 连接断开时没有可用的数据源：面板保留已加载的结构并提示「连接已断开」，
+   * 而不是拿失效的会话 id 再发请求（那只会得到「参数不合法」这类噪声错误）。
+   */
+  const connected = props.connectionState === 'connecting' || props.connectionState === 'connected'
+  const source = input.kind === 'remote' && connected ? input.source : undefined
+  const root = source?.root ?? '/'
+  const followCwd = input.kind === 'remote' ? input.cwd : undefined
+  /**
+   * 数据源令牌：`kind + 会话 id + 根`。成员是原始值而不是对象引用 ——
+   * 重连后 sessionId 必换，App 再渲染也不会重读整树；但旧的异步结果会因令牌不符被丢弃。
+   */
+  const sourceToken = source ? `${source.kind}\u0000${props.sessionId ?? ''}\u0000${root}` : ''
+  const [dirs, setDirs] = useState<Record<string, DirState>>({})
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set([root]))
+  const [showHidden, setShowHidden] = useState(false)
+  const [selectedPath, setSelectedPath] = useState<string | undefined>(undefined)
+  const [prompt, setPrompt] = useState<PromptState | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<TreeEntry | null>(null)
+  const [conflict, setConflict] = useState<ConflictState | null>(null)
+  const [transfer, setTransfer] = useState<TransferState | null>(null)
+  const [pausedFollow, setPausedFollow] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ entry?: TreeEntry; x: number; y: number } | null>(null)
+
+  /**
+   * 数据源令牌是唯一的「当前代」口径：换会话 / 重连后旧结果晚到时丢弃，避免串到新会话的树上。
+   * 每次数据源换代（会话 id / 根变化）重建实例，令牌随实例初始化 ——
+   * 不能靠 effect 后再读 ref：App 每帧都会重建数据源对象，而 effect 晚于异步读取发起，
+   * 以 ref 为准会让同一帧里的读取拿错代令牌。
+   */
+  const [guard] = useState(createSourceGuard)
+  const [token] = useDerivedState<symbol>(() => guard.enter(sourceToken), [sourceToken])
+  const sourceRef = useRef(source)
+  const rootRef = useRef(root)
+  const selectedRef = useRef(selectedPath)
+  const dirsRef = useRef(dirs)
+  /** 浏览过的目录/文件是路径候选的来源，回调放 ref 里避免 effect 依赖抖动。 */
+  const visitedRef = useRef(props.onPathsVisited)
+  // 同步放进 effect：渲染期间写 ref 会被 react-hooks/refs 判为不纯。
+  useEffect(() => {
+    sourceRef.current = source
+    rootRef.current = root
+  }, [source, root])
+  useEffect(() => {
+    selectedRef.current = selectedPath
+  }, [selectedPath])
+  useEffect(() => {
+    dirsRef.current = dirs
+  }, [dirs])
+  useEffect(() => {
+    visitedRef.current = props.onPathsVisited
+  }, [props.onPathsVisited])
+
+  const recordVisits = useCallback((path: string, entries: readonly TreeEntry[]): void => {
+    const visits: PathVisit[] = [
+      { path, isDir: true },
+      ...entries.map((entry) => ({ path: entry.path, isDir: entry.type === 'dir' })),
+    ]
+    visitedRef.current?.(visits)
+  }, [])
+
+  const load = useCallback(
+    async (path: string): Promise<void> => {
+      const current = sourceRef.current
+      if (!current) return
+      if (!guard.isCurrent(token)) return
+      setDirs((state) => ({ ...state, [path]: { status: 'loading' } }))
+      try {
+        const entries = await current.list(path)
+        if (!guard.isCurrent(token)) return
+        setDirs((state) => ({ ...state, [path]: { status: 'ready', entries } }))
+        recordVisits(path, entries)
+      } catch (caught) {
+        if (!guard.isCurrent(token)) return
+        const message = caught instanceof Error ? caught.message : String(caught)
+        setDirs((state) => ({ ...state, [path]: { status: 'error', message } }))
+      }
+    },
+    [recordVisits, guard, token],
+  )
+
+  /**
+   * 整树重读：串行读给定目录集合，成功就地替换该节点、失败只把该节点置错误态。
+   * 连接/重连后恢复已展开链与头部「刷新」共用这一入口，避免两套实现漂移。
+   * `read` 记录真正读成功的目录，供刷新校准选中项时判断「可不可以断定它不存在」。
+   * 数据源已切换时返回 undefined。
+   */
+  const reloadTree = useCallback(
+    async (targets: readonly string[]): Promise<{ present: Set<string>; read: Set<string> } | undefined> => {
+      const current = sourceRef.current
+      if (!current) return undefined
+      if (!guard.isCurrent(token)) return undefined
+      const present = new Set<string>()
+      const read = new Set<string>()
+      for (const path of targets) {
+        try {
+          const entries = await current.list(path)
+          if (!guard.isCurrent(token)) return undefined
+          setDirs((state) => ({ ...state, [path]: { status: 'ready', entries } }))
+          recordVisits(path, entries)
+          read.add(path)
+          for (const entry of entries) present.add(entry.path)
+        } catch (caught) {
+          if (!guard.isCurrent(token)) return undefined
+          const message = caught instanceof Error ? caught.message : String(caught)
+          setDirs((state) => ({ ...state, [path]: { status: 'error', message } }))
+        }
+      }
+      return { present, read }
+    },
+    [recordVisits, guard, token],
+  )
+
+  // 换数据源（首个连接、断线重连）时重读根与已展开链，恢复断开前正在看的路径。
+  useEffect(() => {
+    if (!sourceToken) return
+    const targets = [root, ...expanded].filter((path, index, all) => all.indexOf(path) === index)
+    void reloadTree(targets)
+    // 只在数据源换代时重读；展开链的变化由展开动作自己负责加载。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceToken, root, reloadTree])
+
+  // 传输进度由主进程推送；按会话过滤，多主机的面板才不会互相串进度。
+  useEffect(() => {
+    return transferApi.onProgress((progress) => {
+      if (!props.sessionId || progress.sessionId !== props.sessionId) return
+      const percent = progress.total > 0 ? Math.round((progress.transferred / progress.total) * 100) : 0
+      setTransfer({
+        id: progress.transferId,
+        text: `${progress.direction === 'upload' ? '上传' : '下载'} ${progress.name} ${percent}%`,
+      })
+      if (progress.total > 0 && progress.transferred >= progress.total) {
+        setTimeout(() => setTransfer(null), 600)
+      }
+    })
+  }, [props.sessionId])
+
+  const followTo = useCallback(
+    (path: string): void => {
+      const chain = cwdChain(path, rootRef.current)
+      if (chain.length === 0) return
+      setExpanded((current) => new Set([...current, ...chain]))
+      for (const link of chain) if (!dirsRef.current[link]) void load(link)
+    },
+    [load],
+  )
+
+  // 跟随远端 cwd：放到定时器里执行，避免 effect 体内同步 setState。
+  useEffect(() => {
+    if (!props.followEnabled || !followCwd || pausedFollow) return
+    const timer = setTimeout(() => followTo(followCwd), 0)
+    return () => clearTimeout(timer)
+  }, [followCwd, props.followEnabled, pausedFollow, followTo])
+
+  const toggle = (entry: TreeEntry): void => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(entry.path)) {
+        next.delete(entry.path)
+        return next
+      }
+      next.add(entry.path)
+      if (!dirsRef.current[entry.path]) void load(entry.path)
+      return next
+    })
+  }
+
+  /** 全部折叠：清空展开集合，只留根（根永远展开，否则面板会空成一片）。 */
+  const collapseAll = (): void => {
+    setExpanded(new Set([root]))
+  }
+
+  const rows = useMemo<TreeRow[]>(() => {
+    const result: TreeRow[] = []
+    const walk = (path: string, depth: number): void => {
+      const state = dirs[path]
+      if (!state || state.status !== 'ready') return
+      for (const entry of state.entries) {
+        if (!showHidden && entry.isHidden) continue
+        result.push({ entry, depth })
+        if (entry.type === 'dir' && expanded.has(entry.path)) walk(entry.path, depth + 1)
+      }
+    }
+    walk(root, 0)
+    return result
+  }, [dirs, expanded, showHidden, root])
+
+  const markedRows = useMemo<TreeRow[]>(() => {
+    const changes = props.gitChanges
+    if (!changes) return rows
+    return rows.map(({ entry, depth }) => ({ entry: { ...entry, git: gitMarkOf(entry, changes, root) }, depth }))
+  }, [rows, props.gitChanges, root])
+
+  const loadingPaths = useMemo(
+    () => new Set(Object.entries(dirs).filter(([, state]) => state.status === 'loading').map(([path]) => path)),
+    [dirs],
+  )
+  const errorPaths = useMemo(
+    () =>
+      new Map(
+        Object.entries(dirs)
+          .filter(([, state]) => state.status === 'error')
+          .map(([path, state]) => [path, state.status === 'error' ? state.message : '']),
+      ),
+    [dirs],
+  )
+
+  const selected = selectedPath ? markedRows.find((row) => row.entry.path === selectedPath)?.entry : undefined
+  const rootState = dirs[root]
+
+  const refreshTree = async (): Promise<void> => {
+    const targets = [root, ...expanded].filter((path, index, all) => all.indexOf(path) === index)
+    const result = await reloadTree(targets)
+    if (!result) return
+    const current = selectedRef.current
+    if (!current) return
+    // 只有选中项所在目录这次读成功了，才能断定它「已不存在」；父目录读失败时不动选中。
+    if (!result.read.has(parentOf(current, root)) || result.present.has(current)) return
+    setSelectedPath(undefined)
+  }
+
+  const runAction = async (action: () => Promise<void>): Promise<void> => {
+    setActionError(null)
+    try {
+      await action()
+    } catch (caught) {
+      setActionError(describeFailure(caught))
+    }
+  }
+
+  /** 新建目录的落点：选中的目录，选中文件时取其父目录，都没有就用根。 */
+  const targetParent = (): string => {
+    if (!selected) return root
+    return selected.type === 'dir' ? selected.path : parentOf(selected.path, root)
+  }
+
+  /** 上传落点：右键的那一项优先，否则沿用「选中目录优先」的既有规则。 */
+  const uploadTarget = (entry: TreeEntry | undefined): string => {
+    if (!entry) return targetParent()
+    return entry.type === 'dir' ? entry.path : parentOf(entry.path, root)
+  }
+
+  const startUpload = async (entry: TreeEntry | undefined): Promise<void> => {
+    if (!source || !props.sessionId) return
+    const remoteDir = uploadTarget(entry)
+    const { paths } = await transferApi.pickUploadFiles()
+    if (paths.length === 0) return
+    await acceptFiles(remoteDir, paths.map(baseNameOf), async (conflictChoice) => {
+      await transferApi.upload(props.sessionId ?? '', remoteDir, paths, conflictChoice)
+    })
+  }
+
+  /** 拖拽上传：渲染进程只能拿到字节，逐份走 uploadBytes。 */
+  const startDropUpload = async (remoteDir: string, files: File[]): Promise<void> => {
+    if (files.length === 0) return
+    await acceptFiles(remoteDir, files.map((file) => file.name), async (conflictChoice) => {
+      for (const file of files) {
+        await transferApi.uploadBytes({
+          sessionId: props.sessionId ?? '',
+          remoteDir,
+          name: file.name,
+          data: await file.arrayBuffer(),
+          conflict: conflictChoice,
+        })
+      }
+    })
+  }
+
+  /**
+   * 上传（选文件/拖拽）共用的冲突检测：有同名文件先弹窗，否则直接按覆盖走。
+   * `upload` 只管真正落盘，冲突判定的口径因此只有一份。
+   */
+  const acceptFiles = async (
+    remoteDir: string,
+    names: string[],
+    upload: ConflictableUpload,
+  ): Promise<void> => {
+    if (!props.sessionId) return
+    const { conflicts } = await transferApi.checkConflicts(props.sessionId, remoteDir, names)
+    if (conflicts.length === 0) {
+      await runUpload(upload, 'overwrite', remoteDir)
+      return
+    }
+    setConflict({ remoteDir, names: conflicts, upload })
+  }
+
+  const runUpload = async (
+    upload: ConflictableUpload,
+    conflictChoice: 'overwrite' | 'skip' | 'rename',
+    remoteDir: string,
+  ): Promise<void> => {
+    await runAction(async () => {
+      await upload(conflictChoice)
+      await load(remoteDir)
+    })
+  }
+
+  const startDownload = async (entry: TreeEntry | undefined): Promise<void> => {
+    const target = entry ?? selected
+    if (!props.sessionId || !target || target.type === 'dir') return
+    const { path } = await transferApi.pickDownloadDir()
+    if (!path) return
+    await runAction(async () => {
+      await transferApi.download(props.sessionId ?? '', target.path, path).then(() => undefined)
+    })
+  }
+
+  /** 右键菜单项：隐藏文件开关常驻；文件操作只在选中节点时出现。 */
+  const menuItems = (entry: TreeEntry | undefined): MenuItem[] => {
+    const hiddenLabel = showHidden ? '不显示隐藏文件' : '显示隐藏文件'
+    const toggleHidden: MenuItem = { label: hiddenLabel, testid: 'menu-hidden', onSelect: () => setShowHidden(!showHidden) }
+    if (!entry) {
+      return [
+        { label: '新建目录', testid: 'menu-new-folder', onSelect: () => setPrompt({ mode: 'mkdir', parent: root, value: '' }) },
+        toggleHidden,
+      ]
+    }
+    const items: MenuItem[] = [
+      {
+        label: '新建目录',
+        testid: 'menu-new-folder',
+        onSelect: () => setPrompt({ mode: 'mkdir', parent: uploadTarget(entry), value: '' }),
+      },
+    ]
+    if (entry.path !== root) {
+      items.push({ label: '重命名', testid: 'menu-rename', onSelect: () => setPrompt({ mode: 'rename', path: entry.path, value: entry.name }) })
+      items.push({ label: '删除', testid: 'menu-delete', onSelect: () => setConfirmRemove(entry) })
+    }
+    if (source?.supportsTransfer) {
+      items.push({ label: '上传', testid: 'menu-upload', onSelect: () => void startUpload(entry) })
+      if (entry.type !== 'dir') items.push({ label: '下载', testid: 'menu-download', onSelect: () => void startDownload(entry) })
+    }
+    items.push(toggleHidden)
+    return items
+  }
+
+  const followText = !props.followEnabled
+    ? '跟随已在设置中关闭'
+    : pausedFollow
+      ? '已暂停跟随'
+      : followCwd
+        ? `跟随 ${followCwd}`
+        : source
+          ? '跟随不可用（远端未上报目录）'
+          : ''
+
+  return (
+    <div className="files">
+      <div className="files__head">
+        <span className="files__title" data-testid="files-title" title={input.kind === 'remote' ? input.title : ''}>
+          {input.kind === 'remote' ? input.title : ''}
+        </span>
+        <div className="files__ops">
+          <HeadButton testid="files-search" label="搜索文件" disabled>
+            <SearchIcon />
+          </HeadButton>
+          <HeadButton
+            testid="files-new-file"
+            label="新建文件"
+            // 现有主进程只有 mkdir/rename/remove，没有写文件通道；等新建文件有了 IPC 再启用。
+            disabled
+          >
+            <FilePlusIcon />
+          </HeadButton>
+          <HeadButton
+            testid="files-new-folder"
+            label="新建目录"
+            disabled={!source}
+            onClick={() => setPrompt({ mode: 'mkdir', parent: targetParent(), value: '' })}
+          >
+            <FolderPlusIcon />
+          </HeadButton>
+          <HeadButton testid="files-refresh" label="刷新" disabled={!source} onClick={() => void refreshTree()}>
+            <RefreshIcon />
+          </HeadButton>
+          <HeadButton testid="files-collapse-all" label="全部折叠" disabled={!source} onClick={collapseAll}>
+            <CollapseIcon />
+          </HeadButton>
+        </div>
+      </div>
+
+      <div className="files__follow">
+        <span className="files__follow-text">{followText}</span>
+        {pausedFollow && props.followEnabled && (
+          <button type="button" className="files__follow-btn" onClick={() => setPausedFollow(false)}>
+            恢复跟随
+          </button>
+        )}
+      </div>
+
+      {transfer && (
+        <div className="files__transfer">
+          {transfer.text}
+          <button
+            type="button"
+            className="files__transfer-cancel"
+            onClick={() => {
+              void transferApi.cancelTransfer(transfer.id)
+            }}
+          >
+            取消
+          </button>
+        </div>
+      )}
+      {actionError && <div className="files__error">{actionError}</div>}
+      {!source && props.connectionState === 'connecting' && <div className="files__empty">正在连接主机…</div>}
+      {!source && (props.connectionState === 'closed' || props.connectionState === 'failed') && (
+        <div className="files__error">连接已断开：未完成的读取与传输已取消，重连后自动恢复</div>
+      )}
+      {source && rootState?.status === 'error' && (
+        <div className="files__error">无法读取根目录：{rootState.message}</div>
+      )}
+      {source && rootState?.status === 'ready' && rows.length === 0 && <div className="files__empty">目录为空</div>}
+
+      <TreeView
+        rows={markedRows}
+        expanded={expanded}
+        selectedPath={selectedPath}
+        cwdPath={followCwd}
+        loadingPaths={loadingPaths}
+        errorPaths={errorPaths}
+        acceptsDrop={Boolean(source?.supportsTransfer)}
+        onSelect={(entry) => setSelectedPath(entry.path)}
+        onActivate={(entry) => {
+          // 手动浏览目录即视为接管面板，暂停自动跟随。
+          setPausedFollow(true)
+          toggle(entry)
+        }}
+        onContextMenu={(entry, x, y) => {
+          if (entry) setSelectedPath(entry.path)
+          setMenu({ entry, x, y })
+        }}
+        onDrop={(files, target) => {
+          void startDropUpload(uploadTarget(target), files)
+        }}
+      />
+
+      <div className="files__statusbar" data-testid="files-statusbar">
+        <StatusButton
+          testid="files-status-hidden"
+          label={showHidden ? '显示隐藏文件' : '不显示隐藏文件'}
+          onClick={() => setShowHidden(!showHidden)}
+        >
+          <EyeIcon open={showHidden} />
+        </StatusButton>
+        {source?.supportsTransfer && (
+          <>
+            <StatusButton testid="files-status-upload" label="上传" onClick={() => void startUpload(undefined)}>
+              <UploadIcon />
+            </StatusButton>
+            <StatusButton
+              testid="files-status-download"
+              label="下载"
+              disabled={!selected || selected.type === 'dir'}
+              onClick={() => void startDownload(undefined)}
+            >
+              <DownloadIcon />
+            </StatusButton>
+          </>
+        )}
+        <span className="files__root" title={root}>
+          {root}
+        </span>
+      </div>
+
+      {menu && (
+        <Menu x={menu.x} y={menu.y} items={menuItems(menu.entry)} onClose={() => setMenu(null)} />
+      )}
+
+      {prompt && (
+        <PromptDialog
+          title={prompt.mode === 'mkdir' ? '新建目录' : '重命名'}
+          label={prompt.mode === 'mkdir' ? '目录名' : '新名称'}
+          initialValue={prompt.value}
+          confirmText={prompt.mode === 'mkdir' ? '创建' : '保存'}
+          onCancel={() => setPrompt(null)}
+          onSubmit={(value) => {
+            const name = value.trim()
+            if (!name || !source) return
+            const current = prompt
+            setPrompt(null)
+            void runAction(async () => {
+              if (current.mode === 'mkdir') {
+                await source.mkdir(joinPath(current.parent, name, root))
+                await load(current.parent)
+              } else {
+                const from = current.path
+                await source.rename(from, joinPath(parentOf(from, root), name, root))
+                await load(parentOf(from, root))
+              }
+            })
+          }}
+        />
+      )}
+
+      {conflict && (
+        <ConflictDialog
+          names={conflict.names}
+          onCancel={() => setConflict(null)}
+          onChoose={(choice) => {
+            const current = conflict
+            setConflict(null)
+            void runUpload(current.upload, choice, current.remoteDir)
+          }}
+        />
+      )}
+
+      {confirmRemove && (
+        <ConfirmDialog
+          title="删除远端文件"
+          message={`将删除 ${confirmRemove.type === 'dir' ? '目录' : '文件'}：${confirmRemove.path}。此操作不可撤销。`}
+          confirmText="删除"
+          onCancel={() => setConfirmRemove(null)}
+          onConfirm={() => {
+            const target = confirmRemove
+            setConfirmRemove(null)
+            void runAction(async () => {
+              if (!source) return
+              await source.remove(target.path, target.type === 'dir' ? 'dir' : 'file')
+              setSelectedPath(undefined)
+              await load(parentOf(target.path, root))
+            })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** 头部操作：低对比线性图标，悬停/按下/键盘聚焦都有可见反馈。 */
+function HeadButton(props: {
+  testid: string
+  label: string
+  disabled?: boolean
+  onClick?: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      className="files__op"
+      data-testid={props.testid}
+      aria-label={props.label}
+      title={props.label}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
+  )
+}
+
+function StatusButton(props: {
+  testid: string
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      className="files__status-btn"
+      data-testid={props.testid}
+      aria-label={props.label}
+      title={props.label}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
+  )
+}
+
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.5 15.5L20 20" />
+    </svg>
+  )
+}
+
+function FilePlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M13 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9.5z" />
+      <path d="M13 3.5v6h6" />
+      <path d="M12 12v5M9.5 14.5h5" />
+    </svg>
+  )
+}
+
+function FolderPlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M12 10.5v5M9.5 13h5" />
+    </svg>
+  )
+}
+
+function RefreshIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M19 12a7 7 0 1 1-2.1-5" />
+      <path d="M19.5 4.5V9H15" />
+    </svg>
+  )
+}
+
+function CollapseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M6 6l5 5M11 6H6v5" />
+      <path d="M18 18l-5-5M13 18h5v-5" />
+    </svg>
+  )
+}
+
+function EyeIcon({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" />
+      {open && <circle cx="12" cy="12" r="2.6" />}
+    </svg>
+  )
+}
+
+function UploadIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M12 16V4M7.5 8.5L12 4l4.5 4.5" />
+      <path d="M4.5 16v2.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V16" />
+    </svg>
+  )
+}
+
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M12 4v12M7.5 11.5L12 16l4.5-4.5" />
+      <path d="M4.5 16v2.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V16" />
+    </svg>
+  )
+}

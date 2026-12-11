@@ -10,7 +10,7 @@ let userData: string
 
 /** 活动标签对应的文件面板：同一时间应当只有一个是可访问的。 */
 function activePanel(page: Page) {
-  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+  return page.locator('[data-testid="files-pane"][aria-hidden="false"]')
 }
 
 async function sendToPort(page: Page, index: number, text: string): Promise<void> {
@@ -108,7 +108,7 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
     await expect(activePanel(page).getByText('跟随 /etc')).toBeVisible({ timeout: 10_000 })
 
     // 手动展开目录即暂停跟随；这是按主机保存的状态。
-    await activePanel(page).getByRole('button', { name: /var\// }).click()
+    await activePanel(page).getByTestId('tree-row-/var').click()
     await expect(activePanel(page).getByText('已暂停跟随')).toBeVisible()
 
     // 切标签不影响暂停状态，cwd 变化也不会把面板拽走。
@@ -146,7 +146,7 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
     await enterPassword(page)
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     await expect(activePanel(page).getByText('已暂停跟随')).toBeVisible({ timeout: 10_000 })
-    await expect(activePanel(page).getByRole('button', { name: /var\// })).toBeVisible({ timeout: 10_000 })
+    await expect(activePanel(page).getByTestId('tree-row-/var')).toBeVisible({ timeout: 10_000 })
   } finally {
     await app.close()
   }

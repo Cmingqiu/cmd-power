@@ -61,10 +61,11 @@ test('有未完成下载时关标签先确认：取消保留标签，传输完�
     await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
 
-    const panel = page.locator('.file-pane__host:not([aria-hidden="true"])')
-    await panel.getByRole('button', { name: /data\// }).click()
-    await panel.getByRole('button', { name: /big\.txt/ }).click()
-    await panel.getByRole('button', { name: '下载' }).click()
+    const panel = page.locator('[data-testid="files-pane"][aria-hidden="false"]')
+    await panel.getByTestId('tree-row-/data').click()
+    await panel.getByTestId('tree-row-/data/big.txt').click()
+    // 下载已不在头部：从底部状态条进入（右键菜单同样可达）。
+    await page.getByTestId('files-status-download').click()
 
     // —— 传输进行中关闭标签：必须确认 ——
     await page.getByRole('button', { name: '关闭 imported-box' }).click()

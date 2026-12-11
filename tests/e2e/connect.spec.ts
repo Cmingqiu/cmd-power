@@ -90,10 +90,10 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   expect(sent).toBe('sent')
   await expect(page.locator('.terminal-layer--active .xterm-rows')).toContainText('probe-1', { timeout: 10_000 })
 
-  // —— 右栏文件面板：懒加载目录树 ——
-  const filePanel = page.getByRole('complementary', { name: '远程文件' })
-  await expect(filePanel.getByRole('button', { name: /etc\// })).toBeVisible({ timeout: 15_000 })
-  await expect(filePanel.getByRole('button', { name: /var\// })).toBeVisible()
+  // —— 右栏文件面板：懒加载目录树（树的每一行带 tree-row-<路径>）——
+  const filePanel = page.locator('[data-testid="files-pane"][aria-hidden="false"]')
+  await expect(filePanel.getByTestId('tree-row-/etc')).toBeVisible({ timeout: 15_000 })
+  await expect(filePanel.getByTestId('tree-row-/var')).toBeVisible()
 
   // —— 跟随远端 cwd（OSC 7）：先跟随，再手动浏览触发暂停，最后恢复 ——
   await page.evaluate(() => {
@@ -103,48 +103,54 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await expect(filePanel.getByText('跟随 /var/log')).toBeVisible({ timeout: 10_000 })
 
   // 未展开前不应出现子项，展开后才加载；点击目录同时视为手动接管 → 暂停跟随。
-  await expect(filePanel.getByText('motd')).toHaveCount(0)
-  await filePanel.getByRole('button', { name: /etc\// }).click()
-  await expect(filePanel.getByText('motd')).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByTestId('tree-row-/etc/motd')).toHaveCount(0)
+  await filePanel.getByTestId('tree-row-/etc').click()
+  await expect(filePanel.getByTestId('tree-row-/etc/motd')).toBeVisible({ timeout: 10_000 })
   await expect(filePanel.getByText('已暂停跟随')).toBeVisible()
 
   await filePanel.getByRole('button', { name: '恢复跟随' }).click()
   await expect(filePanel.getByText('跟随 /var/log')).toBeVisible()
 
-  // —— 文件操作：新建目录 → 重命名 → 删除 ——
-  await filePanel.getByRole('button', { name: '新建目录' }).click()
+  // —— 文件操作：新建目录 → 重命名 → 删除（入口是头部五操作与右键菜单）——
+
+  // 新建目录：右键菜单的 menu-new-folder（头部五操作里同样有 files-new-folder）。
+  // 右键 /etc 即选中它，落点是这个目录；不再先左键点一次 —— 那会把 /etc 展开（e2e 有跟随恢复，点击顺序会影响展开态）。
+  await filePanel.getByTestId('tree-row-/etc').click({ button: 'right' })
+  await page.getByTestId('menu-new-folder').click()
   const mkdirDialog = page.getByRole('dialog', { name: '新建目录' })
   await mkdirDialog.getByLabel('目录名').fill('e2e-dir')
   await mkdirDialog.getByRole('button', { name: '创建' }).click()
-  await expect(filePanel.getByRole('button', { name: /e2e-dir\// })).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByTestId('tree-row-/etc/e2e-dir')).toBeVisible({ timeout: 10_000 })
 
-  await filePanel.getByRole('button', { name: /e2e-dir\// }).click()
-  await filePanel.getByRole('button', { name: '重命名' }).click()
+  // 重命名 / 删除：右键菜单项。
+  await filePanel.getByTestId('tree-row-/etc/e2e-dir').click({ button: 'right' })
+  await page.getByTestId('menu-rename').click()
   const renameDialog = page.getByRole('dialog', { name: '重命名' })
   await renameDialog.getByLabel('新名称').fill('e2e-renamed')
   await renameDialog.getByRole('button', { name: '保存' }).click()
-  await expect(filePanel.getByRole('button', { name: /e2e-renamed\// })).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByTestId('tree-row-/etc/e2e-renamed')).toBeVisible({ timeout: 10_000 })
 
-  await filePanel.getByRole('button', { name: /e2e-renamed\// }).click()
-  await filePanel.getByRole('button', { name: '删除' }).click()
+  await filePanel.getByTestId('tree-row-/etc/e2e-renamed').click({ button: 'right' })
+  await page.getByTestId('menu-delete').click()
   const removeDialog = page.getByRole('dialog', { name: '删除远端文件' })
-  await expect(removeDialog).toContainText('/e2e-renamed')
+  await expect(removeDialog).toContainText('/etc/e2e-renamed')
   await removeDialog.getByRole('button', { name: '删除' }).click()
-  await expect(filePanel.getByRole('button', { name: /e2e-renamed\// })).toHaveCount(0, { timeout: 10_000 })
+  await expect(filePanel.getByTestId('tree-row-/etc/e2e-renamed')).toHaveCount(0, { timeout: 10_000 })
 
-  // —— 上传 → 同名冲突（跳过）→ 下载 ——
-  await filePanel.getByRole('button', { name: '上传' }).click()
-  const uploadedRow = filePanel.getByRole('button', { name: /incoming\.txt/ })
+  // —— 上传 → 同名冲突（跳过）→ 下载：底部状态条入口 ——
+  await filePanel.getByTestId('tree-row-/etc').click()
+  await page.getByTestId('files-status-upload').click()
+  const uploadedRow = filePanel.getByTestId('tree-row-/etc/incoming.txt')
   await expect(uploadedRow).toBeVisible({ timeout: 10_000 })
 
-  await filePanel.getByRole('button', { name: '上传' }).click()
+  await page.getByTestId('files-status-upload').click()
   const conflictDialog = page.getByRole('dialog', { name: '同名文件' })
   await expect(conflictDialog).toBeVisible({ timeout: 10_000 })
   await conflictDialog.getByRole('button', { name: '跳过' }).click()
-  await expect(filePanel.getByRole('button', { name: /incoming\.txt/ })).toHaveCount(1)
+  await expect(filePanel.getByTestId('tree-row-/etc/incoming.txt')).toHaveCount(1)
 
   await uploadedRow.click()
-  await filePanel.getByRole('button', { name: '下载' }).click()
+  await page.getByTestId('files-status-download').click()
   await expect
     .poll(async () => readFile(join(downloadDir, 'incoming.txt'), 'utf8').catch(() => ''), { timeout: 10_000 })
     .toBe('uploaded-by-e2e')
@@ -153,13 +159,17 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await page.evaluate(() => {
     const transfer = new DataTransfer()
     transfer.items.add(new File(['dropped-by-e2e'], 'dropped.txt', { type: 'text/plain' }))
-    const target = document.querySelector('.file-tree')
-    if (!target) throw new Error('missing .file-tree')
+    const target = document.querySelector('[data-testid="files-tree"]')
+    if (!target) throw new Error('missing files-tree')
     target.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: transfer }))
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }))
   })
-  await expect(filePanel.getByRole('button', { name: /dropped\.txt/ })).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByTestId('tree-row-/etc/dropped.txt')).toBeVisible({ timeout: 10_000 })
 
+  // —— 隐藏文件开关：从右键菜单切换（头部不再有开关按钮）——
+  await filePanel.getByTestId('tree-row-/etc').click({ button: 'right' })
+  await expect(page.getByTestId('menu-hidden')).toHaveText('显示隐藏文件')
+  await page.keyboard.press('Escape')
   // —— 路径二：应用内新增主机，密码进系统密钥库；指纹已在 known_hosts 里，不再弹窗 ——
   await page.getByRole('button', { name: '主机' }).click()
   await dialog.getByLabel('地址').fill('127.0.0.1')

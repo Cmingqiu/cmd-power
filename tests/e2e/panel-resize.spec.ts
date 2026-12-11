@@ -9,7 +9,7 @@ let server: TestServer
 let userData: string
 
 function activePanel(page: Page) {
-  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+  return page.locator('[data-testid="files-pane"][aria-hidden="false"]')
 }
 
 function splitter(page: Page) {
@@ -157,19 +157,24 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(maxWidth + 1)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(maxWidth - 6)
 
-    // 往右拖到底：最窄 220；六个按钮仍保持单行高度（文字没有被拆开），只是整行换行。
+    // 往右拖到底：最窄 220；五颗纯图标操作仍保持单行且不溢出头部。
     await dragSplitter(page, 600)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(221)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(219)
-    const buttons = await page.locator('.file-panel__actions button').evaluateAll((nodes) =>
+    const ops = page.locator('.files__ops button')
+    await expect(ops).toHaveCount(5)
+    const buttons = await ops.evaluateAll((nodes) =>
       nodes.map((node) => {
         const box = node.getBoundingClientRect()
-        return { height: box.height, top: Math.round(box.top) }
+        return { height: box.height, top: Math.round(box.top), right: box.right, width: box.width }
       }),
     )
-    expect(buttons).toHaveLength(6)
-    for (const button of buttons) expect(button.height).toBeLessThan(26)
-    expect(new Set(buttons.map((button) => button.top)).size).toBeGreaterThan(1)
+    for (const button of buttons) expect(button.height).toBeLessThan(30)
+    // 图标操作不折行：五颗在同一行，且都在面板右缘以内。
+    expect(new Set(buttons.map((button) => button.top)).size).toBe(1)
+    const panelBox = await activePanel(page).boundingBox()
+    if (!panelBox) throw new Error('文件面板没有布局盒')
+    for (const button of buttons) expect(button.right).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1)
 
     // 窗口缩小时按 60vw 重新夹取，面板不会把终端挤到不可用。
     // 无边框窗口最小宽度 960（设计 D7），setSize(900) 会被夹到 960，工作区 = 960 − 252 侧栏 = 708。

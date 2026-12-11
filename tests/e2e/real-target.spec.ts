@@ -25,7 +25,7 @@ function activeRows(page: Page) {
 }
 
 function activePanel(page: Page) {
-  return page.locator('.file-pane__host:not([aria-hidden="true"])')
+  return page.locator('[data-testid="files-pane"][aria-hidden="false"]')
 }
 
 async function type(page: Page, text: string): Promise<void> {
@@ -250,7 +250,7 @@ test('真实 Linux：中文、vim/htop 全屏、OSC 7 跟随、大目录', async
     await type(page, 'cd /tmp/cmdpower-accept')
     await enter(page)
     await expect(activePanel(page).getByText('跟随 /tmp/cmdpower-accept')).toBeVisible({ timeout: 15_000 })
-    await expect(activePanel(page).getByRole('button', { name: /big-5000\// })).toBeVisible({ timeout: 15_000 })
+    await expect(activePanel(page).getByTestId('tree-row-/tmp/cmdpower-accept/big-5000')).toBeVisible({ timeout: 15_000 })
 
     // —— 20000 项目录：面板可用、终端仍可输入 ——
     const started = Date.now()
@@ -266,9 +266,9 @@ test('真实 Linux：中文、vim/htop 全屏、OSC 7 跟随、大目录', async
     // —— 符号链接环：标注为链接，不自动展开 ——
     await type(page, 'cd /tmp/cmdpower-accept')
     await enter(page)
-    const linkRow = activePanel(page).getByRole('button', { name: /link-loop/ })
+    const linkRow = activePanel(page).getByTestId('tree-row-/tmp/cmdpower-accept/link-loop')
     await expect(linkRow).toBeVisible({ timeout: 15_000 })
-    await expect(linkRow).toContainText('↳')
+    await expect(linkRow).toHaveClass(/file-row--other/)
     // —— 窗口 resize：PTY 尺寸同步给远端（用 stty size 交叉验证）——
     const beforeResize = await page.evaluate(
       () => (window as unknown as { __termSize?: { cols: number; rows: number } }).__termSize,
