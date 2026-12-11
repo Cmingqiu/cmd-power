@@ -44,6 +44,13 @@ docs/superpowers/plans/
 node_modules/
 dist/
 build/
+# 例外：build/ 里只放参与构建的图标源，构建产物仍被忽略。
+!build/
+!build/icon.svg
+!build/icon.ico
+!build/icon-16.png
+!build/icon-32.png
+!build/icon-256.png
 out/
 release/
 coverage/

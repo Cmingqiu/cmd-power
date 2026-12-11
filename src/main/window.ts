@@ -1,8 +1,15 @@
+import { join } from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC, type IpcResult, type WindowMaximizedEvent } from '../shared/ipc'
 
 /** 设计 D7：窗口首帧前的底色，与 `--bg-window` 同值，避免启动时闪白或闪黑。 */
 const WINDOW_BACKGROUND = '#0b0f14'
+
+/**
+ * 任务栏与 Alt+Tab 用的窗口图标。打包态不带 icon 时 Windows 取的是 exe 内嵌图标（构建期已注入），
+ * 只有开发态跑在 electron.exe 上，不显式指定就会显示 Electron 的原子图标。
+ */
+const WINDOW_ICON = join(__dirname, '../../build/icon-256.png')
 
 type MainWindowOptions = {
   /** preload 绝对路径由入口按 `__dirname` 计算。 */
@@ -21,6 +28,7 @@ export function createMainWindow({ preload, load }: MainWindowOptions): BrowserW
     show: false,
     title: 'cmdpower',
     backgroundColor: WINDOW_BACKGROUND,
+    icon: WINDOW_ICON,
     autoHideMenuBar: true,
     // Windows / Linux 直接去掉系统边框；macOS 用 hidden 隐藏标题文字，保留系统窗口手势。
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : { frame: false }),

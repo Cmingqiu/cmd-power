@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="512" height="512"
+     viewBox="0 0 512 512"
+     fill="none">
+
+  <defs>
+    <linearGradient id="glass"
+      x1="36" y1="36" x2="476" y2="476"
+      gradientUnits="userSpaceOnUse">
+      <stop stop-color="#59C8FF" stop-opacity=".72"/>
+      <stop offset=".48" stop-color="#596CFF" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#A13BFF" stop-opacity=".76"/>
+    </linearGradient>
+
+    <linearGradient id="edge"
+      x1="50" y1="42" x2="462" y2="468"
+      gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B9EAFF"/>
+      <stop offset=".45" stop-color="#718BFF"/>
+      <stop offset="1" stop-color="#E0A3FF"/>
+    </linearGradient>
+
+    <linearGradient id="wave"
+      x1="55" y1="370" x2="460" y2="470"
+      gradientUnits="userSpaceOnUse">
+      <stop stop-color="#168FFF"/>
+      <stop offset=".5" stop-color="#6255FF"/>
+      <stop offset="1" stop-color="#B52BFF"/>
+    </linearGradient>
+
+    <filter id="glow"
+      x="0" y="0" width="512" height="512"
+      filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+
+    <clipPath id="glassClip">
+      <rect x="36" y="36"
+            width="440" height="440"
+            rx="108"/>
+    </clipPath>
+  </defs>
+
+  <!-- 外部环境光 -->
+  <rect x="36" y="36"
+        width="440" height="440"
+        rx="108"
+        fill="#554BFF"
+        opacity=".35"
+        filter="url(#glow)"/>
+
+  <!-- 玻璃主体 -->
+  <rect x="36" y="36"
+        width="440" height="440"
+        rx="108"
+        fill="url(#glass)"
+        stroke="url(#edge)"
+        stroke-width="3"/>
+
+  <g clip-path="url(#glassClip)">
+
+    <!-- 内部玻璃层 -->
+    <rect x="38" y="38"
+          width="436" height="436"
+          rx="106"
+          fill="#FFFFFF"
+          fill-opacity=".035"/>
+
+    <!-- 顶部玻璃反光 -->
+    <path d="M40 142 Q40 38 144 38 H344"
+          stroke="white"
+          stroke-opacity=".42"
+          stroke-width="6"
+          stroke-linecap="round"/>
+
+    <path d="M40 92 Q40 38 110 38"
+          stroke="#C6EDFF"
+          stroke-opacity=".65"
+          stroke-width="2"/>
+
+    <!-- 底部渐变流体 -->
+    <path d="
+      M36 350
+      C130 300 200 390 280 365
+      C360 340 380 280 476 280
+      V476 H36 Z"
+      fill="url(#wave)"
+      fill-opacity=".9"/>
+
+    <!-- 流体边缘高光 -->
+    <path d="
+      M36 350
+      C130 300 200 390 280 365
+      C360 340 380 280 476 280"
+      stroke="#C5B8FF"
+      stroke-opacity=".65"
+      stroke-width="2"/>
+
+    <!-- Terminal 命令符号 -->
+    <path d="M145 165 L235 256 L145 347"
+          stroke="#FFFFFF"
+          stroke-width="27"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+
+    <!-- Terminal 下划线 -->
+    <path d="M278 347 H350"
+          stroke="#FFFFFF"
+          stroke-width="27"
+          stroke-linecap="round"/>
+
+    <!-- 左侧内部折射 -->
+    <path d="M54 120 V370"
+          stroke="#A9E9FF"
+          stroke-opacity=".28"
+          stroke-width="2"/>
+
+  </g>
+
+  <!-- 外轮廓高光 -->
+  <rect x="36" y="36"
+        width="440" height="440"
+        rx="108"
+        stroke="#8B9AFF"
+        stroke-opacity=".3"
+        stroke-width="3"/>
+
+</svg>
