@@ -59,16 +59,16 @@ async function makeRepo(): Promise<string> {
 async function removeDir(dir: string): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+      await rm(dir, { recursive: true, force: true })
       return
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'EBUSY' || attempt === 4) throw error
-      await new Promise((resolve) => setTimeout(resolve, 100))
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
   }
 }
 
 afterEach(async () => {
+  // 缓存是模块级的：清空目录不影响缓存，但不同用例用不同临时目录，键自然不同。
   await Promise.all(dirs.splice(0).map(removeDir))
 })
 
@@ -123,17 +123,28 @@ describeIfGit('localGitStatus', () => {
     expect(await localGitStatus(await tempDir())).toEqual({ branch: null, changes: null })
   })
 
-  it('仓库子目录同样返回完整分支与相对仓库根的路径', async () => {
+  it('仓库子目录的键相对传入路径（面板根），不是相对仓库根', async () => {
     const root = await makeRepo()
     await writeFile(join(root, 'src', 'b.ts'), 'x\n')
     git(root, 'add', '.')
 
-    // 面板的路径相对仓库根，不是相对传入的 cwd。
-    expect(await localGitStatus(join(root, 'src'))).toEqual({ branch: 'main', changes: { 'src/b.ts': 'A' } })
+    // 面板在 src 下时，树里的条目就是 b.ts；键必须与面板根对齐，否则标记永远对不上。
+    expect(await localGitStatus(join(root, 'src'))).toEqual({ branch: 'main', changes: { 'b.ts': 'A' } })
+  })
+
+  it('面板根比仓库根深时，面板之外的变更被丢弃', async () => {
+    const root = await makeRepo()
+    await writeFile(join(root, 'top.txt'), 'x\n')
+    await writeFile(join(root, 'src', 'b.ts'), 'x\n')
+
+    expect(await localGitStatus(join(root, 'src'))).toEqual({ branch: 'main', changes: { 'b.ts': 'U' } })
   })
 
   it('不存在的路径返回空且不抛错', async () => {
-    expect(await localGitStatus(join(tmpdir(), 'cmdpower-git-missing-dir'))).toEqual({ branch: null, changes: null })
+    expect(await localGitStatus(join(tmpdir(), 'cmdpower-git-missing-dir'))).toEqual({
+      branch: null,
+      changes: null,
+    })
   })
 
   it('5s 内的重复查询命中缓存，目录改动不会立刻反映', async () => {

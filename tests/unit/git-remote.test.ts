@@ -33,12 +33,31 @@ describe('shellQuote', () => {
 })
 
 describe('remoteGitStatus', () => {
-  // 不是仓库时 rev-parse 先非零退出，status 根本不会跑；要单独验第二条命令得让 rev-parse 成功。
-  const onBranch = (stdout: string, code = 0) => (command: string) =>
-    command.includes('rev-parse') ? { code: 0, stdout: 'main\n' } : { code, stdout }
+  /**
+   * 远端查询会发三条命令（分支、变更表、仓库根）。用一个按命令分派的假 executor，
+   * 默认是一条「在 /srv/app 里的干净仓库」，用例只覆盖自己关心的那一条。
+   */
+  const remoteFake = (overrides: {
+    branch?: ExecResult
+    status?: ExecResult
+    root?: ExecResult
+  } = {}) => {
+    const commands: string[] = []
+    const ids: string[] = []
+    const sessions = {
+      exec: async (sessionId: string, command: string): Promise<ExecResult> => {
+        ids.push(sessionId)
+        commands.push(command)
+        if (command.includes('--abbrev-ref')) return overrides.branch ?? { code: 0, stdout: 'main\n' }
+        if (command.includes('--show-toplevel')) return overrides.root ?? { code: 0, stdout: '/srv/app\n' }
+        return overrides.status ?? { code: 0, stdout: '' }
+      },
+    }
+    return { sessions, commands, ids }
+  }
 
   it('拿到分支与工作区改动', async () => {
-    const { sessions } = fakeSessions(onBranch(' M src/a.ts\0?? src/b.ts\0'))
+    const { sessions } = remoteFake({ status: { code: 0, stdout: ' M src/a.ts\0?? src/b.ts\0' } })
 
     await expect(remoteGitStatus(sessions, 's1', '/srv/app')).resolves.toEqual({
       branch: 'main',
@@ -47,39 +66,40 @@ describe('remoteGitStatus', () => {
   })
 
   it('路径按单引号转义后进入远端命令', async () => {
-    const { sessions, commands } = fakeSessions(onBranch(''))
+    const { sessions, commands } = remoteFake()
 
     await remoteGitStatus(sessions, 's1', "/srv/it's here")
 
     expect(commands).toEqual([
       "git -C '/srv/it'\\''s here' rev-parse --abbrev-ref HEAD",
       "git -C '/srv/it'\\''s here' status --porcelain=v1 -z",
+      "git -C '/srv/it'\\''s here' rev-parse --show-toplevel",
     ])
   })
 
-  it('两个命令都打在同一个会话上', async () => {
-    const ids: string[] = []
-    const sessions = {
-      exec: async (sessionId: string, command: string) => {
-        ids.push(sessionId)
-        return { code: 0, stdout: command.includes('rev-parse') ? 'main\n' : '' }
-      },
-    }
+  it('三条命令都打在同一个会话上', async () => {
+    const { sessions, ids } = remoteFake()
 
     await remoteGitStatus(sessions, 'session-7', '/srv/app')
-    expect(ids).toEqual(['session-7', 'session-7'])
+    expect(ids).toEqual(['session-7', 'session-7', 'session-7'])
   })
 
   it('非仓库或查询失败时返回空且不抛错', async () => {
-    const { sessions } = fakeSessions(() => ({ code: 128, stdout: '' }))
+    const { sessions } = remoteFake({ branch: { code: 128, stdout: '' } })
 
-    await expect(remoteGitStatus(sessions, 's1', '/not/a/repo')).resolves.toEqual({ branch: null, changes: null })
+    await expect(remoteGitStatus(sessions, 's1', '/not/a/repo')).resolves.toEqual({
+      branch: null,
+      changes: null,
+      })
   })
 
   it('status 失败时也不返回半截结果', async () => {
-    const { sessions } = fakeSessions(onBranch('', 1))
+    const { sessions } = remoteFake({ status: { code: 1, stdout: '' } })
 
-    await expect(remoteGitStatus(sessions, 's1', '/srv/app')).resolves.toEqual({ branch: null, changes: null })
+    await expect(remoteGitStatus(sessions, 's1', '/srv/app')).resolves.toEqual({
+      branch: null,
+      changes: null,
+      })
   })
 
   it('没有 exec 能力的会话（本地会话 E_NO_EXEC）同样降级为空', async () => {
@@ -89,15 +109,44 @@ describe('remoteGitStatus', () => {
       },
     }
 
-    await expect(remoteGitStatus(sessions, 'local-1', '/srv/app')).resolves.toEqual({ branch: null, changes: null })
+    await expect(remoteGitStatus(sessions, 'local-1', '/srv/app')).resolves.toEqual({
+      branch: null,
+      changes: null,
+      })
   })
 
   it('detached HEAD 不算分支', async () => {
-    const { sessions } = fakeSessions((command) =>
-      command.includes('rev-parse') ? { code: 0, stdout: 'HEAD\n' } : { code: 0, stdout: '' },
-    )
+    const { sessions } = remoteFake({ branch: { code: 0, stdout: 'HEAD\n' } })
 
-    await expect(remoteGitStatus(sessions, 's1', '/srv/app')).resolves.toEqual({ branch: null, changes: null })
+    await expect(remoteGitStatus(sessions, 's1', '/srv/app')).resolves.toEqual({
+      branch: null,
+      changes: null,
+      })
+  })
+
+  it('面板根在仓库之上时，键带上仓库所在的中间目录', async () => {
+    const { sessions } = remoteFake({
+      root: { code: 0, stdout: '/srv/proj\n' },
+      status: { code: 0, stdout: ' M src/a.ts\0' },
+    })
+
+    // 远端面板根固定 `/`，树里看到的是 home 下的完整层级，标记必须跟着带前缀。
+    await expect(remoteGitStatus(sessions, 's1', '/')).resolves.toEqual({
+      branch: 'main',
+      changes: { 'srv/proj/src/a.ts': 'M' },
+    })
+  })
+
+  it('面板根比仓库根深时，面板之外的变更被丢弃', async () => {
+    const { sessions } = remoteFake({
+      root: { code: 0, stdout: '/srv/proj\n' },
+      status: { code: 0, stdout: ' M src/a.ts\0 M top.txt\0' },
+    })
+
+    await expect(remoteGitStatus(sessions, 's1', '/srv/proj/src')).resolves.toEqual({
+      branch: 'main',
+      changes: { 'a.ts': 'M' },
+    })
   })
 })
 
@@ -117,9 +166,11 @@ describe('parsePorcelainZ（复用 T10 的解析器，这里只验远端输入�
 
 describe('gitStatusOf（IPC 分流）', () => {
   it('远端来源只走会话 exec，不读本机文件系统', async () => {
-    const { sessions, commands } = fakeSessions((command) =>
-      command.includes('rev-parse') ? { code: 0, stdout: 'main\n' } : { code: 0, stdout: ' M src/a.ts\0' },
-    )
+    const { sessions, commands } = fakeSessions((command) => {
+      if (command.includes('--abbrev-ref')) return { code: 0, stdout: 'main\n' }
+      if (command.includes('--show-toplevel')) return { code: 0, stdout: '/srv/app\n' }
+      return { code: 0, stdout: ' M src/a.ts\0' }
+    })
 
     await expect(gitStatusOf(sessions, { source: 'remote', path: '/srv/app', sessionId: 's1' })).resolves.toEqual({
       branch: 'main',
@@ -134,9 +185,10 @@ describe('gitStatusOf（IPC 分流）', () => {
     })
 
     // 临时目录不是仓库：结果为空，但关键在于没有走 exec。
-    await expect(gitStatusOf(sessions, { source: 'local', path: await mkdtemp(join(tmpdir(), 'cmdpower-gitof-')) })).resolves.toEqual(
-      { branch: null, changes: null },
-    )
+    await expect(
+      gitStatusOf(sessions, { source: 'local', path: await mkdtemp(join(tmpdir(), 'cmdpower-gitof-')) }),
+    ).resolves.toEqual({ branch: null, changes: null })
     expect(commands).toHaveLength(0)
   })
 })
+

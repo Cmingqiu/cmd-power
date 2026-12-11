@@ -293,9 +293,9 @@ describe('SessionManager.exec', () => {
     const { server, harness, manager } = await setupExec({
       exec: (command) => {
         commands.push(command)
-        return command.includes('rev-parse')
-          ? { stdout: 'feature/x\n', code: 0 }
-          : { stdout: ' M src/a.ts\0?? src/b.ts\0', code: 0 }
+        if (command.includes('--abbrev-ref')) return { stdout: 'feature/x\n', code: 0 }
+        if (command.includes('--show-toplevel')) return { stdout: "/srv/it's here\n", code: 0 }
+        return { stdout: ' M src/a.ts\0?? src/b.ts\0', code: 0 }
       },
     })
     const sessionId = await manager.open({ connect: passwordRequest(server, harness), cols: 80, rows: 24, sink: createFakeSink() })
@@ -307,6 +307,7 @@ describe('SessionManager.exec', () => {
     expect(commands).toEqual([
       "git -C '/srv/it'\\''s here' rev-parse --abbrev-ref HEAD",
       "git -C '/srv/it'\\''s here' status --porcelain=v1 -z",
+      "git -C '/srv/it'\\''s here' rev-parse --show-toplevel",
     ])
   })
 
@@ -314,6 +315,10 @@ describe('SessionManager.exec', () => {
     const { manager } = await setupExec()
     const { sessionId } = await manager.openLocal({ cols: 80, rows: 24, sink: createFakeSink() })
 
-    await expect(remoteGitStatus(manager, sessionId, '/srv/app')).resolves.toEqual({ branch: null, changes: null })
+    await expect(remoteGitStatus(manager, sessionId, '/srv/app')).resolves.toEqual({
+      branch: null,
+      changes: null,
+      })
   })
 })
+

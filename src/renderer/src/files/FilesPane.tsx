@@ -59,9 +59,11 @@ type Props = {
   sessionId?: string
   connectionState: TabStatus
   followEnabled?: boolean
-  /** Task 14 注入 git 标记；缺省不显示任何标记。 */
+  /** Task 14 注入 git 标记；缺省不显示任何标记。键已由主进程换算成相对面板根。 */
   gitChanges?: Record<string, GitMark> | null
   onPathsVisited?: (visits: PathVisit[]) => void
+  /** 「刷新」同时重查 git 状态；由 App 传入 useGitStatus 的 refresh。 */
+  onRefreshGit?: () => void
 }
 
 /**
@@ -281,6 +283,9 @@ export default function FilesPane(props: Props) {
     return result
   }, [dirs, expanded, showHidden, root])
 
+  /**
+   * 标记注入：主进程已把 `changes` 的键换算成相对面板根，这里只需按相对路径查表。
+   */
   const markedRows = useMemo<TreeRow[]>(() => {
     const changes = props.gitChanges
     if (!changes) return rows
@@ -305,6 +310,8 @@ export default function FilesPane(props: Props) {
   const rootState = dirs[root]
 
   const refreshTree = async (): Promise<void> => {
+    // 刷新是用户的显式动作：目录树与 git 标记一起重查，否则标记会停在上一次的状态。
+    props.onRefreshGit?.()
     const targets = [root, ...expanded].filter((path, index, all) => all.indexOf(path) === index)
     const result = await reloadTree(targets)
     if (!result) return

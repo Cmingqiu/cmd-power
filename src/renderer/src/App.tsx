@@ -19,6 +19,7 @@ import FilesPane from './files/FilesPane'
 import FilesStrip from './files/FilesStrip'
 import { paneInputFor } from './files/pane-input'
 import { resolveLocalRoot } from './files/source-local'
+import { useGitStatus } from './files/use-git-status'
 import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
 import KnownHostsDialog from './KnownHostsDialog'
@@ -391,13 +392,24 @@ export default function App() {
     void api.answerHostKey({ requestId: prompt.requestId, accepted }).catch(() => {})
   }
 
+  /**
+   * git 查询路径：远端用 OSC 7 上报的 cwd，本地用面板根（本地 shell 不上报 OSC 7）。
+   * 拿不到路径就不查，上下文栏因此不会出现分支节点。
+   */
+  const gitPath = active?.kind === 'local' ? localRoot : active?.cwd?.trim() || undefined
+  const git = useGitStatus({
+    source: active?.kind === 'local' ? 'local' : 'remote',
+    root: gitPath,
+    sessionId: active?.kind === 'ssh' ? active.sessionId : undefined,
+    enabled: Boolean(active && gitPath),
+  })
+
   const hostIds = hostIdsOf(tabs)
   /** 有活动会话就有面板：SSH 主机按主机常挂载，本地标签一个实例（设计 D3）。 */
   const hasFilePanel = hostIds.length > 0 || active?.kind === 'local'
   /** 面板跟随活动会话显示：SSH 看当前主机，本地看本机目录；没有活动会话时整块不渲染。 */
   const showFilePanel = active !== undefined
-  /** 折叠时列宽收成 40px 窄条；面板实例不卸载，展开后浏览状态不丢。 */
-  const filePanelColumns = !showFilePanel
+  /** 折叠时列宽收成 40px 窄条；面板实例不卸载，展开后浏览状态不丢。 */  const filePanelColumns = !showFilePanel
     ? 'minmax(0, 1fr)'
     : filesCollapsed
       ? 'minmax(0, 1fr) 40px'
@@ -408,7 +420,7 @@ export default function App() {
   return (
     <>
       <AppShell
-        contextbar={<ContextBar tab={active} />}
+        contextbar={<ContextBar tab={active} branch={git.branch} />}
         rail={
           <Rail
             tabs={tabs.tabs}
@@ -543,6 +555,8 @@ export default function App() {
                           sessionId={sessionId}
                           connectionState={activeForHost?.status ?? 'connecting'}
                           followEnabled={settings.followEnabled}
+                          gitChanges={activeForHost ? git.changes : null}
+                          onRefreshGit={activeForHost ? git.refresh : undefined}
                           onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
                         />
                       </div>
@@ -561,6 +575,8 @@ export default function App() {
                         sessionId={active.sessionId}
                         connectionState={active.status}
                         followEnabled={settings.followEnabled}
+                        gitChanges={git.changes}
+                        onRefreshGit={git.refresh}
                         onPathsVisited={(visits) => pathHistoryRef.current.record(LOCAL_HOST_ID, visits)}
                       />
                     </div>
@@ -646,3 +662,4 @@ export default function App() {
     </>
   )
 }
+

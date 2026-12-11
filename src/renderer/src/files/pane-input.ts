@@ -55,7 +55,7 @@ export function paneInputFor(tab: Tab | undefined, sourceId: string | undefined,
   }
 }
 
-/** 按 git 变更表查单条目的标记：键是相对根的 POSIX 路径，根之外的条目不参与。 */
+/** 按 git 变更表查单条目的标记：键是相对面板根的 POSIX 路径（主进程已换算），根之外的条目不参与。 */
 export function gitMarkOf(
   entry: TreeEntry,
   changes: Readonly<Record<string, GitMark>>,

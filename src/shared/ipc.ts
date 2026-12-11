@@ -176,7 +176,8 @@ export type GitMark = 'M' | 'A' | 'D' | 'U' | 'R'
 
 /**
  * git 状态：`branch` 为 null 表示不是仓库或查询失败，渲染层据此整块隐藏。
- * `changes` 的键是相对仓库根的正斜杠路径，不是绝对路径。
+ * `changes` 的键是**相对查询路径（面板根）**的正斜杠路径 —— 主进程已按面板根换算好，
+ * 渲染层直接按相对路径查表，不再比较绝对路径（Windows 的短/长路径会让前缀比较失效）。
  */
 export type GitStatusDto = {
   branch: string | null
