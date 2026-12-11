@@ -474,51 +474,6 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.file-panel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  font-size: 13px;
-}
-
-.file-panel__bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-dim);
-  font-size: 12px;
-}
-
-.file-panel__title {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.file-panel__toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.file-panel__toggle input {
-  width: auto;
-}
-
-.file-panel__empty {
-  padding: 10px 12px;
-  color: var(--text-dim);
-}
-
-.file-panel__error {
-  padding: 8px 12px;
-  color: #ffb4b4;
-  font-size: 12px;
-}
-
 .file-tree {
   list-style: none;
   margin: 0;
@@ -581,36 +536,6 @@ textarea {
 
 .file-row--selected {
   background: #223148;
-}
-
-.file-panel__actions {
-  /* 面板拖窄时整行换行，但不允许按钮收缩把词拆开。 */
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.file-panel__actions button {
-  flex: none;
-  padding: 2px 5px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.file-panel__follow {
-  gap: 8px;
-}
-
-.file-panel__follow-text {
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-panel__follow button {
-  padding: 2px 8px;
-  font-size: 12px;
-  margin-left: auto;
 }
 
 .file-row--cwd {

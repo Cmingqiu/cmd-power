@@ -138,8 +138,10 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await expect(filePanel.getByTestId('tree-row-/etc/e2e-renamed')).toHaveCount(0, { timeout: 10_000 })
 
   // —— 上传 → 同名冲突（跳过）→ 下载：底部状态条入口 ——
-  await filePanel.getByTestId('tree-row-/etc').click()
-  await page.getByTestId('files-status-upload').click()
+  // 用 /etc 的右键「上传」而不是左键先点一下：左键会触发 onActivate 把已展开的 /etc 折叠，
+  // 上传虽成功但新文件行不会渲染。右键只改选中，展开态保持。
+  await filePanel.getByTestId('tree-row-/etc').click({ button: 'right' })
+  await page.getByTestId('menu-upload').click()
   const uploadedRow = filePanel.getByTestId('tree-row-/etc/incoming.txt')
   await expect(uploadedRow).toBeVisible({ timeout: 10_000 })
 
