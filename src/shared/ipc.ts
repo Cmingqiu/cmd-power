@@ -289,8 +289,8 @@ export type AppSettings = {
 
 /** 文件面板宽度：上下限与默认值。主进程校验与渲染层夹取共用同一组常量。 */
 export const FILE_PANEL_MIN_WIDTH = 220
-export const FILE_PANEL_MAX_WIDTH = 1200
-export const FILE_PANEL_DEFAULT_WIDTH = 300
+export const FILE_PANEL_MAX_WIDTH = 480
+export const FILE_PANEL_DEFAULT_WIDTH = 292
 
 /** 会话栏宽度：上下限与默认值。主进程校验与渲染层夹取共用同一组常量。 */
 export const RAIL_MIN_WIDTH = 220

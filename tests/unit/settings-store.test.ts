@@ -69,7 +69,7 @@ describe('SettingsStore', () => {
       expect(settings.snippets).toEqual([])
       expect(settings.initCommands).toEqual({})
       // 越界宽度夹到边界（连续量），而不是整整回落默认值。
-      expect(settings.filePanelWidth).toBe(1200)
+      expect(settings.filePanelWidth).toBe(480)
       expect(settings.sidebarCollapsed).toBe(false)
       expect(settings.localShell).toBe('')
       expect(settings.localShellArgs).toBe('')
@@ -101,7 +101,7 @@ describe('SettingsStore', () => {
       await store.update({ filePanelWidth: 100 })
       expect((await store.read()).filePanelWidth).toBe(220)
       await store.update({ filePanelWidth: 50_000 })
-      expect((await store.read()).filePanelWidth).toBe(1200)
+      expect((await store.read()).filePanelWidth).toBe(480)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -173,3 +173,4 @@ describe('SettingsStore', () => {
     }
   })
 })
+

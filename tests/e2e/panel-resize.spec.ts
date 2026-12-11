@@ -36,11 +36,11 @@ function workspaceWidth(page: Page): Promise<number> {
 }
 
 /**
- * 面板上限的镜像：可用宽度的 60%、不超过 1200、且给终端留 360。
+ * 面板上限的镜像：固定上限 480 与「工作区一半」取小。
  * 与 src/renderer/src/file-panel-width.ts 同一规则；改那里时同步这里。
  */
 function maxPanelWidth(availableWidth: number): number {
-  return Math.max(220, Math.min(1200, Math.floor(availableWidth * 0.6), Math.floor(availableWidth) - 360))
+  return Math.max(220, Math.min(480, Math.floor(availableWidth / 2)))
 }
 
 /** 设置经 IPC 异步写盘：读文件时可能还没落盘，用轮询等它出现。 */
@@ -162,7 +162,7 @@ async function dragSplitter(page: Page, deltaX: number): Promise<void> {
   await page.mouse.up()
 }
 
-test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字不折行；窗口缩小后重新夹取', async () => {
+test('宽度夹在 220 ~ min(480, 工作区一半)；最窄时按钮整体换行且文字不折行；窗口缩小后重新夹取', async () => {
   test.setTimeout(240_000)
   const app = await launch()
   try {
@@ -171,7 +171,7 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     await expect(activePanel(page)).toBeVisible({ timeout: 15_000 })
     const maxWidth = maxPanelWidth(await workspaceWidth(page))
 
-    // 往左拖到底：最宽只能到 60% 视口宽（不超过 1200）。拖拽距离留在窗口内，避免指针跑出视口。
+    // 往左拖到底：最宽只能到工作区一半（且不超过 480）。拖拽距离留在窗口内，避免指针跑出视口。
     await dragSplitter(page, -600)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(maxWidth + 1)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(maxWidth - 6)
@@ -195,7 +195,7 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     if (!panelBox) throw new Error('文件面板没有布局盒')
     for (const button of buttons) expect(button.right).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1)
 
-    // 窗口缩小时按 60vw 重新夹取，面板不会把终端挤到不可用。
+    // 窗口缩小时按工作区一半重新夹取，面板不会把终端挤到不可用。
     // 无边框窗口最小宽度 960（设计 D7），setSize(900) 会被夹到 960，工作区 = 960 − 252 侧栏 = 708。
     await dragSplitter(page, -600)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThan(300)
@@ -207,11 +207,11 @@ test('宽度夹在 220 ~ min(60vw,1200)；最窄时按钮整体换行且文字�
     expect(await panelWidth(page)).toBeGreaterThan(narrowMax - 6)
 
     // 复位成默认宽度：本文件的用例共用同一个 userData，别把「最宽」留给下一个用例。
-    // 窗口先恢复默认尺寸，否则 300px 在窄窗口会先被上限夹住。
+    // 窗口先恢复默认尺寸，否则 292px 在窄窗口会先被上限夹住。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 800))
     await expect.poll(() => windowWidth(page), { timeout: 10_000 }).toBeGreaterThan(1200)
     await splitter(page).dblclick()
-    await expect.poll(savedPanelWidth, { timeout: 10_000 }).toBe(300)
+    await expect.poll(savedPanelWidth, { timeout: 10_000 }).toBe(292)
   } finally {
     await app.close()
   }
@@ -263,11 +263,12 @@ test('拖动分隔条改面板宽度并持久化，键盘与双击复位；无 S
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThan(afterLeft - 8)
 
-    // —— 双击复位 300 ——
+    // —— 双击复位 292 ——
     await separator.dblclick()
-    await expect.poll(async () => Math.round(await panelWidth(page)), { timeout: 10_000 }).toBe(300)
-    await expect(separator).toHaveAttribute('aria-valuenow', '300')
+    await expect.poll(async () => Math.round(await panelWidth(page)), { timeout: 10_000 }).toBe(292)
+    await expect(separator).toHaveAttribute('aria-valuenow', '292')
   } finally {
     await app.close()
   }
 })
+

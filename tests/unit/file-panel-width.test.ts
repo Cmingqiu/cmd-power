@@ -7,25 +7,26 @@ describe('clampFilePanelWidth', () => {
     expect(clampFilePanelWidth(120, 1600)).toBe(FILE_PANEL_MIN_WIDTH)
   })
 
-  it('大于固定上限时取 1200', () => {
+  it('大于固定上限时取 480', () => {
     expect(clampFilePanelWidth(2000, 2400)).toBe(FILE_PANEL_MAX_WIDTH)
   })
 
-  it('视口 60% 比固定上限更小时取视口 60%', () => {
-    expect(clampFilePanelWidth(800, 1000)).toBe(600)
+  it('工作区一半比固定上限更小时取一半', () => {
+    expect(clampFilePanelWidth(400, 700)).toBe(350)
   })
 
   it('正常值原样返回', () => {
     expect(clampFilePanelWidth(420, 1600)).toBe(420)
   })
 
-  it('视口窄到 60% 小于下限时退回下限，不产生上下限倒置', () => {
+  it('工作区窄到一半小于下限时退回下限，不产生上下限倒置', () => {
     expect(filePanelMaxWidth(300)).toBe(FILE_PANEL_MIN_WIDTH)
     expect(clampFilePanelWidth(400, 300)).toBe(FILE_PANEL_MIN_WIDTH)
   })
 
-  it('可用宽度不大时给终端留 360px，而不是按 60% 把终端压没', () => {
-    expect(filePanelMaxWidth(800)).toBe(440)
-    expect(clampFilePanelWidth(600, 800)).toBe(440)
+  it('始终给终端留下至少与面板等宽的宽度', () => {
+    expect(filePanelMaxWidth(800)).toBe(400)
+    expect(clampFilePanelWidth(600, 800)).toBe(400)
+    expect(filePanelMaxWidth(1200)).toBe(FILE_PANEL_MAX_WIDTH)
   })
 })

@@ -22,11 +22,11 @@
 - [x] 2.4 `SessionManager.exec(sessionId, command, timeoutMs)`：仅内部可用，超时 `E_EXEC_TIMEOUT`、本地会话 `E_NO_EXEC`，含集成测试
 - [x] 2.5 远端 git：经 `SessionManager.exec` 执行 `rev-parse` / `status --porcelain`，`git:status` 通道按 `source` 分流
 - [x] 2.6 `FileSource` 抽象 + `FilesPane` / `TreeView` 重构（先做远端等价重构），迁移 `panel-binding` / `panel-refresh` / `panel-resize` 选择器
-- [ ] 2.7 本地 `FileSource` 接入：本地会话显示本机目录，切换会话带 `sourceEpoch` 竞态守卫
-- [ ] 2.8 头部五操作：搜索文件（根内递归、深度/条数上限 500、可取消、超时保留已得结果）、新建文件、新建目录、刷新、全部折叠
-- [ ] 2.9 右键菜单与底部状态条承接重命名 / 删除 / 上传 / 下载 / 隐藏文件 / 跟随；本地源不提供上传与下载
-- [ ] 2.10 文件面板折叠为 40px 窄条（保留展开入口）与宽度拖拽持久化（220–480，≤ 窗口宽一半）
-- [ ] 2.11 git 标记注入树行（`git-mark-<path>`）与上下文栏分支 pill（`ctxbar-branch`，防抖 500ms、非仓库整块隐藏）
+- [x] 2.7 本地 `FileSource` 接入：本地会话显示本机目录，切换会话带 `sourceEpoch` 竞态守卫
+- [x] 2.8 头部五操作：搜索文件（根内递归、深度/条数上限 500、可取消、超时保留已得结果）、新建文件、新建目录、刷新、全部折叠
+- [x] 2.9 右键菜单与底部状态条承接重命名 / 删除 / 上传 / 下载 / 隐藏文件 / 跟随；本地源不提供上传与下载
+- [x] 2.10 文件面板折叠为 40px 窄条（保留展开入口）与宽度拖拽持久化（220–480，≤ 窗口宽一半）
+- [x] 2.11 git 标记注入树行（`git-mark-<path>`）与上下文栏分支 pill（`ctxbar-branch`，防抖 500ms、非仓库整块隐藏）
 - [ ] 2.12 P2 门禁：本地/远端两种会话各自可用，`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿
 
 ## 3. P3 指标、浮层与收尾（T15–T18）
@@ -41,3 +41,4 @@
 - [ ] 3.8 品牌水印：`BrandMark` 固定终端右下、200px、8% 透明度、`pointer-events:none`，受 `watermarkEnabled` 控制
 - [ ] 3.9 无障碍与动效收尾：Tab 顺序、`aria-label`、focus-visible、`prefers-reduced-motion` 关闭呼吸动画
 - [ ] 3.10 P3 门禁：`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿；应用截图与设计稿并排比对，差异仅允许「底部无输入卡」
+
