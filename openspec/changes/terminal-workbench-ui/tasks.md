@@ -27,7 +27,7 @@
 - [x] 2.9 右键菜单与底部状态条承接重命名 / 删除 / 上传 / 下载 / 隐藏文件 / 跟随；本地源不提供上传与下载
 - [x] 2.10 文件面板折叠为 40px 窄条（保留展开入口）与宽度拖拽持久化（220–480，≤ 窗口宽一半）
 - [x] 2.11 git 标记注入树行（`git-mark-<path>`）与上下文栏分支 pill（`ctxbar-branch`，防抖 500ms、非仓库整块隐藏）
-- [ ] 2.12 P2 门禁：本地/远端两种会话各自可用，`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿
+- [x] 2.12 P2 门禁：本地/远端两种会话各自可用，`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿
 
 ## 3. P3 指标、浮层与收尾（T15–T18）
 
@@ -41,4 +41,5 @@
 - [ ] 3.8 品牌水印：`BrandMark` 固定终端右下、200px、8% 透明度、`pointer-events:none`，受 `watermarkEnabled` 控制
 - [ ] 3.9 无障碍与动效收尾：Tab 顺序、`aria-label`、focus-visible、`prefers-reduced-motion` 关闭呼吸动画
 - [ ] 3.10 P3 门禁：`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿；应用截图与设计稿并排比对，差异仅允许「底部无输入卡」
+
 
