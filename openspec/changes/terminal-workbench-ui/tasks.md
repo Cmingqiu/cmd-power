@@ -18,10 +18,10 @@
 
 - [x] 2.1 主进程 `localfs`：`listDir/mkdir/rename/remove/homeDir`，绝对路径 / 存在性 / 类型校验，错误码 `E_LOCALFS_*`，含 `tests/unit/localfs.test.ts`
 - [x] 2.2 `localfs:*` IPC 通道 + preload `api.localFs.*` 白名单
-- [ ] 2.3 本地 git：`parsePorcelainZ` 解析（M/A/D/U/R、`-z`、含空格路径）与 `localGitStatus`（`execFile` 3s 超时、5s 缓存、非仓库返回空），含单测
-- [ ] 2.4 `SessionManager.exec(sessionId, command, timeoutMs)`：仅内部可用，超时 `E_EXEC_TIMEOUT`、本地会话 `E_NO_EXEC`，含集成测试
-- [ ] 2.5 远端 git：经 `SessionManager.exec` 执行 `rev-parse` / `status --porcelain`，`git:status` 通道按 `source` 分流
-- [ ] 2.6 `FileSource` 抽象 + `FilesPane` / `TreeView` 重构（先做远端等价重构），迁移 `panel-binding` / `panel-refresh` / `panel-resize` 选择器
+- [x] 2.3 本地 git：`parsePorcelainZ` 解析（M/A/D/U/R、`-z`、含空格路径）与 `localGitStatus`（`execFile` 3s 超时、5s 缓存、非仓库返回空），含单测
+- [x] 2.4 `SessionManager.exec(sessionId, command, timeoutMs)`：仅内部可用，超时 `E_EXEC_TIMEOUT`、本地会话 `E_NO_EXEC`，含集成测试
+- [x] 2.5 远端 git：经 `SessionManager.exec` 执行 `rev-parse` / `status --porcelain`，`git:status` 通道按 `source` 分流
+- [x] 2.6 `FileSource` 抽象 + `FilesPane` / `TreeView` 重构（先做远端等价重构），迁移 `panel-binding` / `panel-refresh` / `panel-resize` 选择器
 - [ ] 2.7 本地 `FileSource` 接入：本地会话显示本机目录，切换会话带 `sourceEpoch` 竞态守卫
 - [ ] 2.8 头部五操作：搜索文件（根内递归、深度/条数上限 500、可取消、超时保留已得结果）、新建文件、新建目录、刷新、全部折叠
 - [ ] 2.9 右键菜单与底部状态条承接重命名 / 删除 / 上传 / 下载 / 隐藏文件 / 跟随；本地源不提供上传与下载
