@@ -16,6 +16,7 @@ import { api } from './api'
 import { ConfirmDialog, HostKeyDialog, HostsDialog, PasswordDialog } from './dialogs'
 import { describeFailure } from './error-text'
 import FilesPane from './files/FilesPane'
+import FilesStrip from './files/FilesStrip'
 import { paneInputFor } from './files/pane-input'
 import { clampFilePanelWidth, filePanelMaxWidth } from './file-panel-width'
 import { decideRecord } from './hints/history-rules'
@@ -92,6 +93,8 @@ export default function App() {
   /** 工作区宽度（已扣掉会话栏）：文件面板的上限按它算，侧栏收起、窗口缩放都自动跟随。 */
   const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  /** 文件面板是否折叠成 40px 窄条；与 `filesCollapsed` 设置同步。 */
+  const [filesCollapsed, setFilesCollapsed] = useState(false)
   /** 会话栏宽度：拖动中随预览更新，松手/键盘/双击才写盘。 */
   const [railWidth, setRailWidth] = useState(DEFAULT_APP_SETTINGS.railWidth)
 
@@ -136,6 +139,7 @@ export default function App() {
           setSettings(loaded)
           // 收起状态只在启动读回时应用：之后的切换以本地状态为准，避免 IPC 回显把快速连点拽回去。
           setSidebarCollapsed(loaded.sidebarCollapsed)
+          setFilesCollapsed(loaded.filesCollapsed)
           // 宽度与设置一起读回；拖动/双击改宽都先写本地状态，不再需要同步 effect 回灌。
           setPanelWidth(loaded.filePanelWidth)
           setRailWidth(loaded.railWidth)
@@ -211,6 +215,13 @@ export default function App() {
   const toggleSidebar = useCallback((): void => {
     updateSidebarCollapsed(!sidebarCollapsed)
   }, [sidebarCollapsed, updateSidebarCollapsed])
+
+  /** 文件面板折叠与 rail 同款：先落本地状态再写盘，IPC 往返期间不等界面。 */
+  const toggleFilesCollapsed = useCallback((): void => {
+    const collapsed = !filesCollapsed
+    setFilesCollapsed(collapsed)
+    updateSettings({ filesCollapsed: collapsed })
+  }, [filesCollapsed, updateSettings])
 
   // Ctrl+Shift+B 收起/展开会话栏；不用 Ctrl+B，那是 tmux 的前缀键。
   useEffect(() => {
@@ -361,12 +372,14 @@ export default function App() {
   const hasFilePanel = hostIds.length > 0
   /** 只有活动标签是 SSH 时才显示；本地标签下隐藏面板与分隔条，终端占满。 */
   const showFilePanel = active?.kind === 'ssh'
+  /** 折叠时列宽收成 40px 窄条；面板实例不卸载，展开后浏览状态不丢。 */
+  const filePanelColumns = !showFilePanel
+    ? 'minmax(0, 1fr)'
+    : filesCollapsed
+      ? 'minmax(0, 1fr) 40px'
+      : `minmax(0, 1fr) auto ${effectivePanelWidth}px`
   /** 文件面板列宽：外壳只负责挂样式，宽度计算仍留在 App。 */
-  const workspaceStyle = hasFilePanel
-    ? {
-        gridTemplateColumns: showFilePanel ? `minmax(0, 1fr) auto ${effectivePanelWidth}px` : 'minmax(0, 1fr)',
-      }
-    : undefined
+  const workspaceStyle = hasFilePanel ? { gridTemplateColumns: filePanelColumns } : undefined
 
   return (
     <>
@@ -461,7 +474,7 @@ export default function App() {
             </section>
             {hasFilePanel && (
               <>
-                {showFilePanel && (
+                {showFilePanel && !filesCollapsed && (
                   <div
                     className="workspace__splitter"
                     role="separator"
@@ -476,8 +489,14 @@ export default function App() {
                     onKeyDown={onSplitterKeyDown}
                   />
                 )}
+                {/* 折叠只换形态：面板实例仍挂载（display:none），展开后展开链与暂停跟随都在。 */}
+                {showFilePanel && filesCollapsed && <FilesStrip onExpand={toggleFilesCollapsed} />}
                 {/* 常挂载只隐藏：切回 SSH 标签时展开链与暂停跟随不丢；display:none 同时移出可访问性树。 */}
-                <aside className="file-pane" aria-label="远程文件" style={showFilePanel ? undefined : { display: 'none' }}>
+                <aside
+                  className="file-pane"
+                  aria-label="远程文件"
+                  style={showFilePanel && !filesCollapsed ? undefined : { display: 'none' }}
+                >
                   {hostIds.map((hostId) => {
                     const hostTabs = tabs.tabs.filter((tab) => tab.host.id === hostId)
                     const activeForHost = active?.host.id === hostId ? active : undefined
