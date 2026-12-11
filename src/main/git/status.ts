@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { GitStatusDto } from '../../shared/ipc'
+import type { GitStatusDto, GitStatusInput } from '../../shared/ipc'
 import { parsePorcelainZ } from './parse'
 
 const run = promisify(execFile)
@@ -88,4 +88,13 @@ export async function remoteGitStatus(
   } catch {
     return emptyStatus()
   }
+}
+
+/**
+ * IPC 的分流点：本地路径绝不能走 SSH，远端路径绝不能读本机文件系统。
+ * 单独成函数是为了让这条规则可被单测锁定，而 IPC handler 只做校验与转发。
+ */
+export async function gitStatusOf(sessions: { exec: GitExec }, input: GitStatusInput): Promise<GitStatusDto> {
+  if (input.source === 'local') return await localGitStatus(input.path)
+  return await remoteGitStatus(sessions, input.sessionId ?? '', input.path)
 }

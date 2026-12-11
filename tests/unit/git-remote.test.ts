@@ -1,6 +1,9 @@
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parsePorcelainZ } from '../../src/main/git/parse'
-import { remoteGitStatus, shellQuote, type ExecResult } from '../../src/main/git/status'
+import { gitStatusOf, remoteGitStatus, shellQuote, type ExecResult } from '../../src/main/git/status'
 
 function fakeSessions(handler: (command: string) => ExecResult | Promise<ExecResult>) {
   const commands: string[] = []
@@ -109,5 +112,31 @@ describe('parsePorcelainZ（复用 T10 的解析器，这里只验远端输入�
       'src/d.ts': 'U',
       'src/new.ts': 'R',
     })
+  })
+})
+
+describe('gitStatusOf（IPC 分流）', () => {
+  it('远端来源只走会话 exec，不读本机文件系统', async () => {
+    const { sessions, commands } = fakeSessions((command) =>
+      command.includes('rev-parse') ? { code: 0, stdout: 'main\n' } : { code: 0, stdout: ' M src/a.ts\0' },
+    )
+
+    await expect(gitStatusOf(sessions, { source: 'remote', path: '/srv/app', sessionId: 's1' })).resolves.toEqual({
+      branch: 'main',
+      changes: { 'src/a.ts': 'M' },
+    })
+    expect(commands.every((command) => command.includes('git -C'))).toBe(true)
+  })
+
+  it('本地来源不触碰会话 exec', async () => {
+    const { sessions, commands } = fakeSessions(() => {
+      throw new Error('本地来源不应调用远端 exec')
+    })
+
+    // 临时目录不是仓库：结果为空，但关键在于没有走 exec。
+    await expect(gitStatusOf(sessions, { source: 'local', path: await mkdtemp(join(tmpdir(), 'cmdpower-gitof-')) })).resolves.toEqual(
+      { branch: null, changes: null },
+    )
+    expect(commands).toHaveLength(0)
   })
 })

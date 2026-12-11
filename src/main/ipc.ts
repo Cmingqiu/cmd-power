@@ -21,6 +21,7 @@ import {
   type FsUploadInput,
   type HistoryEntryDto,
   type RemoteEntryDto,
+  type GitStatusDto,
   type HostKeyAnswerPayload,
   type HostKeyPromptPayload,
   type HostSummary,
@@ -41,6 +42,7 @@ import {
   type TransferProgress,
 } from '../shared/ipc'
 import { uniqueName } from './fs/unique-name'
+import { gitStatusOf } from './git/status'
 import { HostCatalog, type ResolvedHost } from './hosts/catalog'
 import {
   homeDir as localHomeDir,
@@ -151,6 +153,17 @@ const fsUploadBytesSchema = z.object({
 const localFsPathSchema = z.object({ path: z.string().min(1) })
 const localFsRenameSchema = z.object({ from: z.string().min(1), to: z.string().min(1) })
 const localFsRemoveSchema = z.object({ path: z.string().min(1), kind: z.enum(['dir', 'file']) })
+
+/** 远端查询必须带会话：没有会话就不是「降级」，而是调用方拼错了参数。 */
+const gitStatusSchema = z
+  .object({
+    source: z.enum(['local', 'remote']),
+    path: z.string().min(1),
+    sessionId: z.string().min(1).optional(),
+  })
+  .refine((input) => input.source === 'local' || input.sessionId !== undefined, {
+    message: '远端 git 查询缺少会话',
+  })
 
 function ok<T>(value: T): IpcResult<T> {
   return { ok: true, value }
@@ -730,6 +743,15 @@ export function registerIpc(deps: IpcDependencies): {
   })
 
   ipcMain.handle(IPC.localFsHomeDir, (): IpcResult<LocalFsHomeDirResult> => ok({ path: localHomeDir() }))
+
+  // git 状态按来源分流：本地走 execFile，远端走该会话的 SSH exec 通道（设计 D5）。
+  // 两条分支都已在各自模块里把失败吞成空结果，所以这里不会出现 git 相关错误码。
+  ipcMain.handle(IPC.gitStatus, async (_event, raw: unknown): Promise<IpcResult<GitStatusDto>> => {
+    const parsed = gitStatusSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
+    const input = parsed.data
+    return ok(await gitStatusOf(sessions, input))
+  })
 
   return {
     sessions,

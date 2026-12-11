@@ -2,6 +2,7 @@ import type {
   AddHostInput,
   AppSettings,
   FsUploadBytesInput,
+  GitStatusInput,
   HistoryEntryDto,
   HistoryRecordInput,
   HostKeyAnswerPayload,
@@ -62,6 +63,17 @@ export const api = {
   },
   homeDir: (sessionId: string): Promise<string | undefined> =>
     unwrap(window.cmdpower.homeDir(sessionId)).then((result) => result.path),
+  localFs: {
+    listDir: (path: string) => unwrap(window.cmdpower.localFs.listDir(path)),
+    mkdir: (path: string): Promise<null> => unwrap(window.cmdpower.localFs.mkdir(path)),
+    rename: (from: string, to: string): Promise<null> => unwrap(window.cmdpower.localFs.rename(from, to)),
+    remove: (path: string, kind: 'dir' | 'file'): Promise<null> =>
+      unwrap(window.cmdpower.localFs.remove(path, kind)),
+    homeDir: (): Promise<string> => unwrap(window.cmdpower.localFs.homeDir()).then((result) => result.path),
+  },
+  git: {
+    status: (input: GitStatusInput) => unwrap(window.cmdpower.git.status(input)),
+  },
   hasActiveTransfers: (sessionId: string): Promise<number> =>
     unwrap(window.cmdpower.hasActiveTransfers(sessionId)).then((result) => result.active),
   cancelSessionTransfers: (sessionId: string) => unwrap(window.cmdpower.cancelSessionTransfers(sessionId)),

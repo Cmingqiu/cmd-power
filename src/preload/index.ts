@@ -10,6 +10,8 @@ import {
   type FsPickDownloadDirResult,
   type FsPickUploadResult,
   type FsUploadBytesInput,
+  type GitStatusDto,
+  type GitStatusInput,
   type HistoryEntryDto,
   type HistoryRecordInput,
   type HostKeyAnswerPayload,
@@ -140,6 +142,9 @@ const api = {
     remove: (path: string, kind: 'dir' | 'file'): Promise<IpcResult<null>> =>
       ipcRenderer.invoke(IPC.localFsRemove, { path, kind }),
     homeDir: (): Promise<IpcResult<LocalFsHomeDirResult>> => ipcRenderer.invoke(IPC.localFsHomeDir),
+  },
+  git: {
+    status: (input: GitStatusInput): Promise<IpcResult<GitStatusDto>> => ipcRenderer.invoke(IPC.gitStatus, input),
   },
   window: {
     minimize: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.windowMinimize),
