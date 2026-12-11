@@ -1,5 +1,6 @@
 import type { RemoteEntryDto } from '../../../shared/ipc'
 import { api } from '../api'
+import { searchTree } from './search'
 
 /** git 变更标记：与 `GitStatusDto.changes` 的取值一致，注入后由树行右端渲染。 */
 export type GitMark = 'M' | 'A' | 'D' | 'U' | 'R'
@@ -63,10 +64,11 @@ export type RemotePaneInput = {
  */
 export function createRemoteSource(input: RemotePaneInput): FileSource {
   const sessionId = input.sessionId ?? ''
+  const list = async (path: string): Promise<TreeEntry[]> => (await api.listDir(sessionId, path)).map(toTreeEntry)
   return {
     kind: 'remote',
     root: '/',
-    list: async (path) => (await api.listDir(sessionId, path)).map(toTreeEntry),
+    list,
     mkdir: async (path) => {
       await api.mkdir(sessionId, path)
     },
@@ -77,5 +79,7 @@ export function createRemoteSource(input: RemotePaneInput): FileSource {
       await api.remove(sessionId, path, kind)
     },
     supportsTransfer: true,
+    // 递归遍历与取消/上限口径都在 search.ts 里；这里只把 list 接到 SFTP 上。
+    search: async (prefix, query, signal) => (await searchTree(list, prefix, query, signal)).entries,
   }
 }
