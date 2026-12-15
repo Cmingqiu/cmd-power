@@ -95,6 +95,9 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await expect(filePanel.getByTestId('tree-row-/etc')).toBeVisible({ timeout: 15_000 })
   await expect(filePanel.getByTestId('tree-row-/var')).toBeVisible()
 
+  // —— 远端尚未上报 OSC 7：跟随状态必须明确提示不可用，而不是留空或误报 ——
+  await expect(filePanel.locator('.files__follow-text')).toHaveText('跟随不可用（远端未上报目录）')
+
   // —— 跟随远端 cwd（OSC 7）：先跟随，再手动浏览触发暂停，最后恢复 ——
   await page.evaluate(() => {
     const port = (window as unknown as { __termPort?: MessagePort }).__termPort

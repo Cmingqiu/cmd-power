@@ -7,21 +7,23 @@ import { startTestSshServer, type TestServer } from '../fixtures/ssh-server'
 import { VirtualFs } from '../fixtures/virtual-fs'
 
 /**
- * 每个 e2e spec 自带内联启动器（R11）。CMDPOWER_TEST_METRICS=1 让主进程跳过自动采样，
- * 用例用 metrics:update 注入假指标，避免真实采样把断言值覆盖掉。
+ * 每个 e2e spec 自带内联启动器（R11）。默认带 CMDPOWER_TEST_METRICS=1 让主进程跳过自动采样，
+ * 用例用 metrics:update 注入假指标，避免真实采样把断言值覆盖掉；
+ * 真实 RTT 用例显式关掉它，走真实采样器 + SSH exec。
  */
-async function launch(userData: string): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      CMDPOWER_TEST_METRICS: '1',
-      USERPROFILE: userData,
-      HOME: userData,
-    },
-  })
+async function launch(userData: string, options: { testMetrics?: boolean } = {}): Promise<ElectronApplication> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value
+  }
+  env.CMDPOWER_USER_DATA = userData
+  env.CMDPOWER_NO_WEBGL = '1'
+  env.USERPROFILE = userData
+  env.HOME = userData
+  // 默认真实采样关闭（注入假事件）；显式 false 时连继承来的变量也清掉，走真实采样器。
+  if (options.testMetrics === false) delete env.CMDPOWER_TEST_METRICS
+  else env.CMDPOWER_TEST_METRICS = '1'
+  return await electron.launch({ args: ['.'], env })
 }
 
 async function createUserData(prefix: string): Promise<string> {
@@ -425,6 +427,74 @@ test('切换会话：setTarget 跟随活动会话（SSH 传 id、本地传 null�
       await pushMetrics(app, { cpu: 37, memoryUsed: 4.8, memoryTotal: 16, rtt: null })
       await expectMetric(page, 'network', { text: '—', level: 'ok', empty: true })
       await expectMetric(page, 'cpu', { text: '37%', level: 'ok', empty: false })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await server.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('真实采样：SSH 会话显示真实 RTT（ok），切回本地立即清为中性 —', async () => {
+  test.setTimeout(180_000)
+  const server: TestServer = await startTestSshServer({ sftp: new VirtualFs({ '/etc': 'dir' }) })
+  const userData = await createUserData('cmdpower-metrics-real-')
+  try {
+    await mkdir(join(userData, '.ssh'), { recursive: true })
+    await writeFile(
+      join(userData, '.ssh', 'config'),
+      ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
+      'utf8',
+    )
+    // 不设 CMDPOWER_TEST_METRICS：真实采样器启动，RTT 走 sessions.exec 的 echo 往返。
+    const app = await launch(userData, { testMetrics: false })
+    try {
+      const page = await app.firstWindow()
+      const network = page.getByTestId('metric-network')
+      await expect(page.getByTestId('statusbar')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
+      await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+      // 本地会话：主进程不探测网络，网络项是中性 —，不会出现伪造的毫秒数。
+      await expect(network).toHaveText('—', { timeout: 10_000 })
+      await expect(network).toHaveAttribute('data-level', 'ok')
+      await expect(network).toHaveAttribute('data-empty', 'true')
+
+      // 连上 SSH 会话：渲染层 setTarget 到该会话，采样器下一轮用 exec 探测 RTT。
+      await page.getByRole('button', { name: '主机' }).click()
+      const hostsDialog = page.getByRole('dialog', { name: '主机管理' })
+      await hostsDialog.getByRole('button', { name: /imported-box/ }).click()
+      const passwordDialog = page.getByRole('dialog', { name: '输入密码' })
+      await expect(passwordDialog).toBeVisible({ timeout: 10_000 })
+      await passwordDialog.getByLabel('密码').fill('test-password')
+      await passwordDialog.getByRole('button', { name: '连接' }).click()
+      const hostKeyDialog = page.getByRole('dialog', { name: '确认服务器指纹' })
+      const promptVisible = await hostKeyDialog
+        .waitFor({ state: 'visible', timeout: 8_000 })
+        .then(() => true)
+        .catch(() => false)
+      if (promptVisible) await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
+      await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('imported-box', { timeout: 20_000 })
+
+      // 真实 RTT：环回几毫秒（<50ms → ok），不是注入的假值。
+      await expect(network).toHaveText(/^\d+ ms$/, { timeout: 20_000 })
+      await expect(network).toHaveAttribute('data-level', 'ok')
+      await expect(network).toHaveAttribute('data-empty', 'false')
+
+      // 切回本地：setTarget(null) 立即清掉旧会话 RTT，不用等下一轮 2s 采样/5s 探测。
+      await page.getByRole('tab', { name: '本地终端', exact: true }).click()
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
+      await expect(network).toHaveText('—', { timeout: 3_000 })
+      await expect(network).toHaveAttribute('data-level', 'ok')
+      await expect(network).toHaveAttribute('data-empty', 'true')
+
+      // 切回 SSH：目标切回后下一轮探测重新给出真实 RTT，证明上一步是清旧值而非采样停摆。
+      await page.getByRole('tab', { name: /imported-box$/ }).click()
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('imported-box', { timeout: 20_000 })
+      await expect(network).toHaveText(/^\d+ ms$/, { timeout: 20_000 })
+      await expect(network).toHaveAttribute('data-level', 'ok')
     } finally {
       await app.close()
     }

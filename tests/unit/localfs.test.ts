@@ -2,7 +2,16 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { homeDir, listDir, mkdir as localMkdir, remove, rename, writeFile as localWriteFile } from '../../src/main/localfs'
+import {
+  homeDir,
+  listDir,
+  LocalFsError,
+  mkdir as localMkdir,
+  remove,
+  rename,
+  toLocalFsError,
+  writeFile as localWriteFile,
+} from '../../src/main/localfs'
 
 const dirs: string[] = []
 
@@ -140,6 +149,46 @@ describe('remove', () => {
 describe('homeDir', () => {
   it('返回本机主目录', () => {
     expect(homeDir()).toBe(homedir())
+  })
+})
+
+describe('toLocalFsError', () => {
+  /** 不依赖真实 ACL/chmod：直接构造 Node 同形状的 errno 错误。 */
+  const errnoError = (code: string, message: string): Error => Object.assign(new Error(message), { code })
+
+  it('EACCES / EPERM 映射为 E_LOCALFS_DENIED 并保留原始 message', () => {
+    for (const code of ['EACCES', 'EPERM']) {
+      const message = `${code}: permission denied, scandir '/root/secret'`
+      const mapped = toLocalFsError(errnoError(code, message))
+
+      expect(mapped).toBeInstanceOf(LocalFsError)
+      expect(mapped.code).toBe('E_LOCALFS_DENIED')
+      expect(mapped.message).toBe(message)
+    }
+  })
+
+  it('ENOENT / EEXIST 仍分别映射为 E_LOCALFS_MISSING / E_LOCALFS_EXISTS', () => {
+    expect(toLocalFsError(errnoError('ENOENT', 'no such file')).code).toBe('E_LOCALFS_MISSING')
+    expect(toLocalFsError(errnoError('EEXIST', 'file exists')).code).toBe('E_LOCALFS_EXISTS')
+  })
+
+  it('未知 errno 与非 Error 异常落为 E_LOCALFS_PATH', () => {
+    const unknown = toLocalFsError(errnoError('EINVAL', 'invalid argument'))
+    expect(unknown).toBeInstanceOf(LocalFsError)
+    expect(unknown.code).toBe('E_LOCALFS_PATH')
+    expect(unknown.message).toBe('invalid argument')
+
+    const plain = toLocalFsError('boom')
+    expect(plain.code).toBe('E_LOCALFS_PATH')
+    expect(plain.message).toBe('boom')
+  })
+
+  it('已包装的 LocalFsError 原样透传（同一实例，不重新映射）', () => {
+    const wrapped = new LocalFsError('E_LOCALFS_TYPE', '不是目录：/tmp/a')
+    expect(toLocalFsError(wrapped)).toBe(wrapped)
+
+    const denied = new LocalFsError('E_LOCALFS_DENIED', 'permission denied')
+    expect(toLocalFsError(denied)).toBe(denied)
   })
 })
 

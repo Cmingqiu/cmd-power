@@ -43,27 +43,52 @@ function maxPanelWidth(availableWidth: number): number {
   return Math.max(220, Math.min(480, Math.floor(availableWidth / 2)))
 }
 
+type SavedSettings = { filesCollapsed?: boolean; sidebarCollapsed?: boolean; filePanelWidth?: number }
+
 /** 设置经 IPC 异步写盘：读文件时可能还没落盘，用轮询等它出现。 */
-async function savedPanelWidth(): Promise<number> {
+async function savedSettings(dataDir: string = userData): Promise<SavedSettings> {
   try {
-    const raw = JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8')) as { filePanelWidth?: number }
-    return raw.filePanelWidth ?? 0
+    return JSON.parse(await readFile(join(dataDir, 'settings.json'), 'utf8')) as SavedSettings
   } catch {
-    return 0
+    return {}
   }
 }
 
-async function launch(): Promise<ElectronApplication> {
+async function savedPanelWidth(): Promise<number> {
+  return (await savedSettings()).filePanelWidth ?? 0
+}
+
+async function launch(dataDir: string = userData): Promise<ElectronApplication> {
   return await electron.launch({
     args: ['.'],
     env: {
       ...process.env,
-      CMDPOWER_USER_DATA: userData,
+      CMDPOWER_USER_DATA: dataDir,
       CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: userData,
-      HOME: userData,
+      USERPROFILE: dataDir,
+      HOME: dataDir,
     },
   })
+}
+
+/** 工作区网格当前的列宽（像素）：折叠文件面板时是两列，展开后是三列。 */
+function workspaceColumns(page: Page): Promise<string[]> {
+  return page
+    .locator('main.workspace')
+    .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' '))
+}
+
+/** 折叠 40px 窄条的列宽断言：只认两列且第二列 = 40。 */
+async function expectCollapsedStripWidth(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const columns = await workspaceColumns(page)
+        return columns.length === 2 ? Math.round(Number.parseFloat(columns[1] ?? '0')) : -1
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(40)
 }
 
 async function connect(page: Page): Promise<void> {
@@ -269,6 +294,88 @@ test('拖动分隔条改面板宽度并持久化，键盘与双击复位；无 S
     await expect(separator).toHaveAttribute('aria-valuenow', '292')
   } finally {
     await app.close()
+  }
+})
+
+test('会话栏与文件面板折叠为窄条后重启仍保持，点击展开恢复', async () => {
+  test.setTimeout(180_000)
+  // 独立 userData：不依赖其它用例留下的宽度/折叠状态，也不把折叠态留给后续用例。
+  const collapseUserData = await mkdtemp(join(tmpdir(), 'cmdpower-panel-collapse-'))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(collapseUserData)
+    {
+      const page = await app.firstWindow()
+      await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+      // 本地会话自带本机文件面板，无需连接 SSH。
+      await expect(page.getByRole('complementary', { name: '本地文件' })).toBeVisible({ timeout: 15_000 })
+
+      // 会话栏先收成 56px 窄条。
+      await page.getByTestId('rail-collapse').click()
+      await expect(page.getByTestId('rail')).toBeHidden()
+      await expect(page.getByTestId('rail-collapse')).toHaveAttribute('aria-expanded', 'false')
+
+      // 文件面板再收成 40px 窄条：分隔条消失，展开入口可见。
+      await page.getByTestId('files-status-collapse').click()
+      await expect(page.getByTestId('files-strip')).toBeVisible()
+      await expect(splitter(page)).toHaveCount(0)
+      await expectCollapsedStripWidth(page)
+
+      // 两侧折叠状态都落盘后才关应用，否则 close 可能带走未写完的 IPC。
+      await expect
+        .poll(
+          async () => {
+            const saved = await savedSettings(collapseUserData)
+            return `${saved.filesCollapsed}:${saved.sidebarCollapsed}`
+          },
+          { timeout: 10_000 },
+        )
+        .toBe('true:true')
+    }
+    await app.close()
+
+    // —— 以同一 userData 重启：两侧都保持折叠，窄条仍可点开 ——
+    app = await launch(collapseUserData)
+    {
+      const page = await app.firstWindow()
+      await expect(page.getByTestId('files-strip')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('rail')).toBeHidden()
+      await expect(page.getByTestId('rail-collapse')).toHaveAttribute('aria-expanded', 'false')
+      await expectCollapsedStripWidth(page)
+
+      // 点文件窄条上的展开入口：完整面板回来（默认宽度 292），分隔条重新出现。
+      await page.getByTestId('files-expand').click()
+      await expect(page.getByTestId('files-strip')).toHaveCount(0)
+      await expect(splitter(page)).toHaveCount(1)
+      await expect(page.getByRole('complementary', { name: '本地文件' })).toBeVisible()
+      await expect
+        .poll(
+          async () => {
+            const columns = await workspaceColumns(page)
+            return columns.length === 3 ? Math.round(Number.parseFloat(columns[2] ?? '0')) : -1
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(292)
+
+      // 会话栏也点开：完整会话列表恢复。
+      await page.getByTestId('rail-collapse').click()
+      await expect(page.getByTestId('rail')).toBeVisible()
+      await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible()
+      await expect
+        .poll(
+          async () => {
+            const saved = await savedSettings(collapseUserData)
+            return `${saved.filesCollapsed}:${saved.sidebarCollapsed}`
+          },
+          { timeout: 10_000 },
+        )
+        .toBe('false:false')
+    }
+  } finally {
+    await app?.close()
+    await rm(collapseUserData, { recursive: true, force: true })
   }
 })
 

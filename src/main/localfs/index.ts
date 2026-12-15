@@ -37,8 +37,11 @@ function isHiddenName(name: string): boolean {
   return name.startsWith('.')
 }
 
-/** 把 Node 的 errno 收敛成四种可被 UI 分支处理的错误码。 */
-function toLocalFsError(error: unknown): LocalFsError {
+/**
+ * 把 Node 的 errno 收敛成可被 UI 分支处理的稳定错误码；已包装的 LocalFsError 原样透传。
+ * 导出供单测直接覆盖 EACCES/EPERM 等无法在 Windows 上稳定复现的权限错误映射。
+ */
+export function toLocalFsError(error: unknown): LocalFsError {
   if (error instanceof LocalFsError) return error
   const message = error instanceof Error ? error.message : String(error)
   const code = (error as { code?: string }).code

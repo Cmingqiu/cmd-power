@@ -44,10 +44,64 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
     expect(globals.ipcRenderer).toBe('undefined')
     expect(globals.bridge).toBe('object')
     // preload 只暴露白名单方法，没有 ipcRenderer / send / on 之类的通用通道。
-    expect(globals.bridgeKeys).toEqual(
-      expect.arrayContaining(['getAppInfo', 'listHosts', 'openSession', 'listDir', 'upload']),
-    )
+    // 顶层键与 preload 的 api 精确对齐：新增能力必须在这里登记，避免无意暴露通用 IPC。
+    expect(globals.bridgeKeys).toEqual([
+      'addHost',
+      'answerHostKey',
+      'cancelSessionTransfers',
+      'cancelTransfer',
+      'checkConflicts',
+      'clearHistory',
+      'clearHistoryForHost',
+      'closeSession',
+      'download',
+      'getAppInfo',
+      'getSettings',
+      'git',
+      'hasActiveTransfers',
+      'homeDir',
+      'listDir',
+      'listHistory',
+      'listHosts',
+      'listKnownHosts',
+      'localFs',
+      'metrics',
+      'mkdir',
+      'onHostKeyPrompt',
+      'onSessionCwd',
+      'onTransferProgress',
+      'openLocalSession',
+      'openSession',
+      'pickDownloadDir',
+      'pickUploadFiles',
+      'readClipboard',
+      'recordHistory',
+      'remove',
+      'removeHost',
+      'removeKnownHost',
+      'rename',
+      'setHostAlias',
+      'updateSettings',
+      'upload',
+      'uploadBytes',
+      'window',
+      'writeClipboard',
+    ])
     expect(globals.bridgeKeys).not.toEqual(expect.arrayContaining(['ipcRenderer', 'send', 'invoke']))
+
+    // 新增命名空间同样只暴露白名单方法（localFs / git / metrics / window）。
+    const namespaces = await page.evaluate(() => ({
+      localFs: Object.keys(window.cmdpower.localFs).sort(),
+      git: Object.keys(window.cmdpower.git).sort(),
+      metrics: Object.keys(window.cmdpower.metrics).sort(),
+      window: Object.keys(window.cmdpower.window).sort(),
+    }))
+    expect(namespaces).toEqual({
+      localFs: ['homeDir', 'listDir', 'mkdir', 'remove', 'rename', 'writeFile'],
+      git: ['status'],
+      metrics: ['onUpdate', 'setTarget'],
+      window: ['close', 'isMaximized', 'minimize', 'onMaximized', 'toggleMaximize'],
+    })
 
     // 生产环境由主进程注入 CSP：任意外部地址的请求必须被 connect-src 拦下。
     const violation = await page.evaluate(
