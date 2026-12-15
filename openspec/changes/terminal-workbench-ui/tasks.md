@@ -31,15 +31,15 @@
 
 ## 3. P3 指标、浮层与收尾（T15–T18）
 
-- [ ] 3.1 `shared/metrics.ts` 阈值纯函数 `levelOf` / `formatMetric`，边界 49/50/150、69/70/90、74/75/90 写进单测
-- [ ] 3.2 `main/metrics` 采样器：2s 整机 CPU/内存、5s SSH-only exec RTT（本地与无会话为 `null`）、变化阈值推送、依赖注入可测
-- [ ] 3.3 指标 IPC：`metrics:setTarget` 与 `metrics:update` 事件 + preload 订阅
-- [ ] 3.4 `StatusBar` 渲染三项指标：右对齐、等宽数字、`data-level` 着色、本地会话 Network 显示 `—`、失败降级不弹错
-- [ ] 3.5 `hints` 导出候选视图 `candidates(): CandidateView[]`（文本 + 来源 + 命中区间 + 上限），虚影行为不变
-- [ ] 3.6 `CompletionPopover`：浮层锚定输入行上方、↑↓ 移高亮、Tab 接受高亮项、Esc 关闭、点击接受、Enter 不拦截（回归锁 `hints-decide-key.test.ts`）
-- [ ] 3.7 当前输入行高亮：xterm `registerDecoration` 跟随光标行，不拦截输入、失焦移除
-- [ ] 3.8 品牌水印：`BrandMark` 固定终端右下、200px、8% 透明度、`pointer-events:none`，受 `watermarkEnabled` 控制
-- [ ] 3.9 无障碍与动效收尾：Tab 顺序、`aria-label`、focus-visible、`prefers-reduced-motion` 关闭呼吸动画
-- [ ] 3.10 P3 门禁：`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿；应用截图与设计稿并排比对，差异仅允许「底部无输入卡」
+- [x] 3.1 `shared/metrics.ts` 阈值纯函数 `levelOf` / `formatMetric`，边界 49/50/150、69/70/90、74/75/90 写进单测
+- [x] 3.2 `main/metrics` 采样器：2s 整机 CPU/内存、5s SSH-only exec RTT（本地与无会话为 `null`）、变化阈值推送、依赖注入可测
+- [x] 3.3 指标 IPC：`metrics:setTarget` 与 `metrics:update` 事件 + preload 订阅
+- [x] 3.4 `StatusBar` 渲染三项指标：右对齐、等宽数字、`data-level` 着色、本地会话 Network 显示 `—`、失败降级不弹错
+- [x] 3.5 `hints` 导出候选视图 `candidates(): CandidateView[]`（文本 + 来源 + 命中区间 + 上限），虚影行为不变
+- [x] 3.6 `CompletionPopover`：浮层锚定输入行上方、↑↓ 移高亮、Tab 接受高亮项、Esc 关闭、点击接受、Enter 不拦截（回归锁 `hints-decide-key.test.ts`）
+- [x] 3.7 当前输入行高亮：xterm `registerDecoration` 跟随光标行，不拦截输入、失焦移除
+- [x] 3.8 品牌水印：`BrandMark` 固定终端右下、200px、8% 透明度、`pointer-events:none`，受 `watermarkEnabled` 控制
+- [x] 3.9 无障碍与动效收尾：Tab 顺序、`aria-label`、focus-visible、`prefers-reduced-motion` 关闭呼吸动画
+- [x] 3.10 P3 门禁：`pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e` 全绿；应用截图与设计稿并排比对，差异仅允许「底部无输入卡」
 
 
