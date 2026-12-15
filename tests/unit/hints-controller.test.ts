@@ -96,6 +96,60 @@ describe('HintsController 回显对齐与显示', () => {
   })
 })
 
+describe('HintsController focus 报告', () => {
+  it('focus in/out 报告不破坏回显对齐，之后仍显示虚影', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'dock')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+
+    // 本地 shell 的 focus reporting 经 onData 送来的 ESC[I / ESC[O 不是键入。
+    harness.controller.input('\x1b[I')
+    harness.controller.input('\x1b[O')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+    expect(harness.controller.display.candidateCount).toBe(1)
+    expect(harness.sent).toEqual([])
+
+    harness.controller.input('e')
+    harness.controller.output('e')
+    expect(harness.controller.display.line).toBe('docke')
+    expect(harness.controller.display.ghostText).toBe('r ps')
+  })
+
+  it('回显未到齐时收到 focus 报告也不算失配', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('docker ps')] })
+    harness.controller.input('dock')
+    harness.controller.input('\x1b[I')
+    harness.controller.output('dock')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+  })
+
+  it('多候选时 focus 报告不拦住浮层候选', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('git commit'), seed('git checkout')] })
+    harness.controller.input('\x1b[I')
+    typeAligned(harness.controller, 'git c')
+    expect(harness.controller.display.candidateCount).toBe(2)
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['git commit', 'git checkout'])
+  })
+
+  it('方向键等其他 ESC 序列仍按 control 进入未知态', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'dock')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+
+    harness.controller.input('\x1b[A')
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.display.candidateCount).toBe(0)
+
+    harness.controller.input('e')
+    harness.controller.output('e')
+    expect(harness.controller.display.ghostText).toBeNull()
+  })
+})
+
 describe('HintsController 按键决策', () => {
   it('唯一候选时 Tab 接受并只发送补全文本（没有 \\t）', () => {
     const harness = make()

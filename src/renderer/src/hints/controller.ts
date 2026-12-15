@@ -149,6 +149,10 @@ export class HintsController {
   /** xterm onData：用户键入（含粘贴）的原始文本。 */
   input(data: string): void {
     if (data.length === 0) return
+    // 本地 shell 开启 focus reporting 时，xterm 会在聚焦/失焦经 onData 送来 ESC[I / ESC[O。
+    // 这不是键入：不参与回显对齐，否则会立刻把模型打成 unknown、首行提示全灭；
+    // 字节仍由调用方原样发给远端（不在这里吞数据）。
+    if (data === '\x1b[I' || data === '\x1b[O') return
     if (data === '\r' || data === '\n') {
       this.commitEnter()
       return

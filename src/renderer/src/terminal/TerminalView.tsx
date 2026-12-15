@@ -259,16 +259,17 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
           controllerRef.current?.output(decoder.decode(bytes, { stream: true }))
           return
         }
+        // 应用提示用主题里的语义色（31=--err 珊瑚红、33=--warn 琥珀）并带小型状态符号。
         if (message.t === 'error') {
-          term?.writeln(`\r\n\x1b[31m连接失败：${message.code} ${message.message}\x1b[0m`)
+          term?.writeln(`\r\n\x1b[31m✗ 连接失败：${message.code} ${message.message}\x1b[0m`)
           return
         }
         if (message.t === 'exit') {
-          term?.writeln(`\r\n\x1b[33m进程已退出（code=${message.code ?? 'null'}）\x1b[0m`)
+          term?.writeln(`\r\n\x1b[33m⚠ 进程已退出（code=${message.code ?? 'null'}）\x1b[0m`)
           closeHandlers.current('exit')
           return
         }
-        term?.writeln(`\r\n\x1b[33m会话已关闭：${message.reason}\x1b[0m`)
+        term?.writeln(`\r\n\x1b[33m⚠ 会话已关闭：${message.reason}\x1b[0m`)
         closeHandlers.current(message.reason)
       }
       port.start()

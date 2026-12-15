@@ -2,49 +2,10 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { Terminal, type IDecoration, type IMarker, type ITheme } from '@xterm/xterm'
+import { Terminal, type IDecoration, type IMarker } from '@xterm/xterm'
 import type { AppSettings } from '../../../shared/ipc'
+import { ACTIVE_LINE_BG, TERMINAL_THEMES, themeFor } from './theme'
 import '@xterm/xterm/css/xterm.css'
-
-const THEMES: Record<AppSettings['theme'], ITheme> = {
-  dark: {
-    // 终端表面用设计令牌 --bg-window（与上下文栏、宿主留白同一底色，不出现分带）。
-    background: '#0b0f14',
-    foreground: '#d8dce3',
-    cursor: '#5ea1ff',
-    selectionBackground: '#2a3a52',
-  },
-  light: {
-    background: '#f7f8fa',
-    foreground: '#1f2328',
-    cursor: '#2563eb',
-    selectionBackground: '#cfe0ff',
-  },
-}
-
-/**
- * 搜索期的选区样式。当前命中只能通过选区色上色（addon 装饰会被选区盖住），
- * 黄底必须同时压深文字，否则浅灰文字对比度不足。selectionInactiveBackground
- * 默认跟随 selectionBackground，焦点在搜索框、终端失焦时同样是黄色。
- */
-const SEARCH_SELECTION: ITheme = {
-  selectionBackground: '#ffd400',
-  selectionForeground: '#111318',
-}
-
-const themeFor = (theme: AppSettings['theme'], searching: boolean): ITheme =>
-  searching ? { ...THEMES[theme], ...SEARCH_SELECTION } : THEMES[theme]
-
-/**
- * 当前输入行的整行底色。xterm 6 的 decoration 只接受 #RRGGBB，不能写 rgba，
- * 所以把设计稿的半透明叠层预乘成终端底色上的实色：
- * 深色 rgba(255,255,255,.028) 叠在 #0b0f14 上 ≈ #12161b；
- * 浅色 rgba(0,0,0,.028) 叠在 #f7f8fa 上 ≈ #f0f1f3。
- */
-const ACTIVE_LINE_BG: Record<AppSettings['theme'], string> = {
-  dark: '#12161b',
-  light: '#f0f1f3',
-}
 
 export type TerminalBundle = {
   term: Terminal
@@ -73,7 +34,7 @@ export function createTerminal(host: HTMLElement, settings: AppSettings): Termin
     cursorBlink: true,
     scrollback: settings.scrollback,
     allowProposedApi: true,
-    theme: THEMES[settings.theme],
+    theme: TERMINAL_THEMES[settings.theme],
   })
 
   const fitAddon = new FitAddon()

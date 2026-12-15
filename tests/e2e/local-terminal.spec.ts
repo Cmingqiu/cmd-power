@@ -88,7 +88,7 @@ async function connectImportedHost(page: Page): Promise<void> {
   await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
 }
 
-test('启动即有本地终端：能执行命令、不显示文件面板，可再开一个并切换 shell', async () => {
+test('启动即有本地终端：能执行命令、显示本机文件面板，可再开一个并切换 shell', async () => {
   test.setTimeout(180_000)
   const { app, userData } = await launchApp()
   try {
@@ -210,6 +210,8 @@ test('本地 shell 退出后标签与内容保留，顶部提示条「重开」�
     // —— 退出 shell：状态变为已断开，标签还在缓冲还在，动作文案是「重开」 ——
     await sendToLatestPort(page, 'exit\r')
     await expect(page.locator('[data-status="closed"]')).toBeVisible({ timeout: 15_000 })
+    // 应用提示带小型状态符号 ⚠（语义色由终端主题的 yellow 提供），保留「进程已退出」文案。
+    await expect(activeRows(page)).toContainText('⚠ 进程已退出', { timeout: 15_000 })
     await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible()
     await expect(activeRows(page)).toContainText('before-exit-marker')
     await expect(page.getByRole('button', { name: '重开' })).toBeVisible()
@@ -220,6 +222,51 @@ test('本地 shell 退出后标签与内容保留，顶部提示条「重开」�
     await waitForPortCount(page, 2)
     await sendToLatestPort(page, 'echo after-reopen-marker\r')
     await expect(activeRows(page)).toContainText('after-reopen-marker', { timeout: 15_000 })
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('本地 cmd 终端聚焦后首行输入即出补全浮层（focus 报告不破坏回显对齐）', async () => {
+  test.setTimeout(180_000)
+  // 预置：用 cmd.exe 避开 PowerShell PSReadLine 的行内预测文本（它属于既有降级），
+  // 两个同前缀片段用来触发多候选浮层。
+  const userData = await mkdtemp(join(tmpdir(), 'cmdpower-local-hints-'))
+  await writeFile(
+    join(userData, 'settings.json'),
+    JSON.stringify({ localShell: 'cmd.exe', snippets: ['git commit', 'git checkout'] }),
+    'utf8',
+  )
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      CMDPOWER_USER_DATA: userData,
+      CMDPOWER_NO_WEBGL: '1',
+      USERPROFILE: userData,
+      HOME: userData,
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    await waitForPortCount(page, 1)
+    // 等 cmd 横幅与提示符稳定再输入，避免把启动输出当键入回显。
+    await expect(activeRows(page)).toContainText('>', { timeout: 15_000 })
+
+    await page.locator('.terminal-layer--active .xterm-helper-textarea').focus()
+    // 关键：不先按 Enter，聚焦后首行直接输入就应出提示。
+    // 本地 shell 的 focus reporting 会经 xterm onData 送来 ESC[I；修前它把回显模型打成 unknown。
+    await page.keyboard.type('git c')
+
+    const layer = page.locator('.terminal-layer--active')
+    const popover = layer.getByTestId('completion-popover')
+    await expect(popover).toBeVisible({ timeout: 10_000 })
+    await expect(layer.getByTestId('completion-item-0')).toContainText('git commit')
+    await expect(layer.getByTestId('completion-item-1')).toContainText('git checkout')
+    await page.keyboard.press('Escape')
+    await expect(popover).toBeHidden()
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true })

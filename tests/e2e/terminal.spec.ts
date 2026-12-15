@@ -188,3 +188,86 @@ test('Ctrl+C 双义与 Ctrl+V 粘贴', async () => {
     await app.close()
   }
 })
+
+test('终端主题：语义 ANSI 色、青绿光标与搜索期选区覆盖', async () => {
+  test.setTimeout(120_000)
+  const app = await launch()
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+    const readTheme = (): Promise<Record<string, string | undefined>> =>
+      page.evaluate(() => {
+        const term = (window as unknown as { __term?: { options: { theme: Record<string, string | undefined> } } })
+          .__term
+        return term?.options.theme ?? {}
+      })
+
+    const ANSI_KEYS = [
+      'black',
+      'red',
+      'green',
+      'yellow',
+      'blue',
+      'magenta',
+      'cyan',
+      'white',
+      'brightBlack',
+      'brightRed',
+      'brightGreen',
+      'brightYellow',
+      'brightBlue',
+      'brightMagenta',
+      'brightCyan',
+      'brightWhite',
+    ] as const
+
+    // —— 深色默认主题：red/green/yellow 与界面语义令牌同值，光标为青绿 ——
+    await expect.poll(async () => (await readTheme()).background, { timeout: 10_000 }).toBe('#0b0f14')
+    const dark = await readTheme()
+    expect(dark.red).toBe('#e2837a')
+    expect(dark.green).toBe('#6fcf9f')
+    expect(dark.yellow).toBe('#ddb16e')
+    expect(dark.cursor).toBe('#3fbf9a')
+    for (const key of ANSI_KEYS) expect(dark[key], key).toMatch(/^#[0-9a-f]{6}$/i)
+
+    // —— 搜索期：只覆盖选区色，色板/光标/背景保持不变 ——
+    await page.locator('.terminal-layer--active .xterm-helper-textarea').focus()
+    await page.keyboard.press('Control+f')
+    const searchInput = page.getByRole('textbox', { name: '搜索缓冲区' })
+    await expect(searchInput).toBeVisible()
+    await searchInput.fill('needle')
+    await expect.poll(async () => (await readTheme()).selectionBackground, { timeout: 10_000 }).toBe('#ffd400')
+    const searching = await readTheme()
+    expect(searching.selectionForeground).toBe('#111318')
+    expect(searching.red).toBe('#e2837a')
+    expect(searching.green).toBe('#6fcf9f')
+    expect(searching.yellow).toBe('#ddb16e')
+    expect(searching.cursor).toBe('#3fbf9a')
+    expect(searching.background).toBe('#0b0f14')
+    await searchInput.fill('')
+    await expect
+      .poll(async () => (await readTheme()).selectionBackground, { timeout: 10_000 })
+      .toBe(dark.selectionBackground)
+    expect((await readTheme()).red).toBe('#e2837a')
+
+    // —— 浅色主题热生效：语义三色换同色相更深变体（浅底可读），光标深青绿，背景变浅 ——
+    await page.getByRole('button', { name: '设置' }).click()
+    const dialog = page.getByRole('dialog', { name: '设置' })
+    await dialog.getByLabel('配色主题').selectOption('light')
+    await expect.poll(async () => (await readTheme()).background, { timeout: 10_000 }).toBe('#f7f8fa')
+    const light = await readTheme()
+    expect(light.red).toBe('#c0524a')
+    expect(light.green).toBe('#1f8a63')
+    expect(light.yellow).toBe('#946616')
+    expect(light.cursor).toBe('#23866f')
+    for (const key of ANSI_KEYS) expect(light[key], key).toMatch(/^#[0-9a-f]{6}$/i)
+    // 恢复深色，避免共享 userData 影响后续运行。
+    await dialog.getByLabel('配色主题').selectOption('dark')
+    await expect.poll(async () => (await readTheme()).background, { timeout: 10_000 }).toBe('#0b0f14')
+    await dialog.getByRole('button', { name: '关闭' }).click()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
