@@ -53,6 +53,7 @@ import {
   rename as localRename,
   writeFile as localWriteFile,
 } from './localfs'
+import { createMetrics } from './metrics'
 import { ConnectError, type ConnectRequest } from './ssh/connect'
 import { fingerprintSha256, hostPattern, type KnownHostsFile } from './ssh/known-hosts'
 import type { SshPool } from './ssh/pool'
@@ -166,6 +167,8 @@ const gitStatusSchema = z
     message: '远端 git 查询缺少会话',
   })
 
+const metricsTargetSchema = z.object({ sessionId: z.string().nullable() })
+
 function ok<T>(value: T): IpcResult<T> {
   return { ok: true, value }
 }
@@ -207,6 +210,15 @@ export function registerIpc(deps: IpcDependencies): {
       deps.getWindow()?.webContents.send(IPC.sessionCwd, { sessionId, path })
     },
   })
+  // 活动会话由渲染层推送；本地会话与无会话为 null，此时不探测网络（设计 D6）。
+  let metricsTarget: string | null = null
+  const metrics = createMetrics({
+    send: (update) => deps.getWindow()?.webContents.send(IPC.metricsUpdate, update),
+    getTarget: () => metricsTarget,
+    exec: (sessionId, command, timeoutMs) => sessions.exec(sessionId, command, timeoutMs),
+  })
+  // 指标 e2e 用假事件注入并自行观测 setTarget，此时不能启动采样器覆盖注入值；setTarget handler 仍注册。
+  if (process.env['CMDPOWER_TEST_METRICS'] !== '1') metrics.start()
   const pendingHostKeys = new Map<string, (accepted: boolean) => void>()
   /** 进行中的传输：transferId → 所属会话 + AbortController，用于取消与关标签前确认。 */
   const transfers = new Map<string, { sessionId: string; controller: AbortController }>()
@@ -765,9 +777,19 @@ export function registerIpc(deps: IpcDependencies): {
     return ok(await gitStatusOf(sessions, input))
   })
 
+  ipcMain.handle(IPC.metricsSetTarget, (_event, raw: unknown): IpcResult<null> => {
+    const parsed = metricsTargetSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
+    metricsTarget = parsed.data.sessionId
+    // 目标变化时立即清掉旧会话的 RTT 并按当前快照推送（切到本地必须马上显示 —）；不采样、不探测。
+    metrics.setTarget(metricsTarget)
+    return ok(null)
+  })
+
   return {
     sessions,
     dispose: () => {
+      metrics.stop()
       for (const resolve of pendingHostKeys.values()) resolve(false)
       pendingHostKeys.clear()
       for (const entry of transfers.values()) entry.controller.abort()

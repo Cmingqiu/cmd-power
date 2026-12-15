@@ -21,6 +21,8 @@ import {
   type KnownHostDto,
   type LocalEntryDto,
   type LocalFsHomeDirResult,
+  type MetricsTarget,
+  type MetricsUpdateEvent,
   type RemoteEntryDto,
   type RemoveHostResult,
   type SessionCwdEvent,
@@ -146,6 +148,17 @@ const api = {
   },
   git: {
     status: (input: GitStatusInput): Promise<IpcResult<GitStatusDto>> => ipcRenderer.invoke(IPC.gitStatus, input),
+  },
+  metrics: {
+    /** 告诉主进程当前活动会话；本地会话与无会话传 null。 */
+    setTarget: (target: MetricsTarget): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.metricsSetTarget, target),
+    onUpdate: (handler: (metrics: MetricsUpdateEvent) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, metrics: MetricsUpdateEvent): void => handler(metrics)
+      ipcRenderer.on(IPC.metricsUpdate, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.metricsUpdate, listener)
+      }
+    },
   },
   window: {
     minimize: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.windowMinimize),

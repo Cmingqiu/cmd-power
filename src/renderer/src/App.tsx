@@ -172,6 +172,18 @@ export default function App() {
   useEffect(() => api.onHostKeyPrompt(setHostKey), [])
 
   /**
+   * 状态栏指标目标跟随活动会话：已连接的 SSH 会话传它自己的 sessionId 测 RTT，
+   * 本地/无会话传 null。写入失败静默——指标取不到只显示 —，不打断会话操作。
+   */
+  const activeKind = active?.kind
+  const activeStatus = active?.status
+  const activeSessionId = active?.sessionId
+  useEffect(() => {
+    const sessionId = activeKind === 'ssh' && activeStatus === 'connected' && activeSessionId ? activeSessionId : null
+    void api.metrics.setTarget({ sessionId }).catch(() => {})
+  }, [activeKind, activeStatus, activeSessionId])
+
+  /**
    * 本地会话的面板根：优先用会话启动目录（OSC 7 缺位时的降级来源），拿不到再问家目录。
    * 只在本地标签活动时解析，切走就丢弃结果——避免上一个会话的根盖住新会话的面板。
    */

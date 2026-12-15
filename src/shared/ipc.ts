@@ -1,5 +1,9 @@
 /** 主进程与渲染进程共享的 IPC 契约。类型只描述可序列化的数据，不含任何密钥原文。 */
 
+import type { SystemMetrics } from './metrics'
+
+export type { SystemMetrics } from './metrics'
+
 export const IPC = {
   appInfo: 'app:info',
   windowMinimize: 'window:minimize',
@@ -50,10 +54,18 @@ export const IPC = {
   historyClear: 'history:clear',
   historyClearHost: 'history:clear-host',
   gitStatus: 'git:status',
+  metricsSetTarget: 'metrics:setTarget',
+  metricsUpdate: 'metrics:update',
 } as const
 
 /** 终端数据面的端口通道名（main → preload → 渲染进程主世界）。 */
 export const TERMINAL_PORT_CHANNEL = 'cmdpower:terminal-port'
+
+/** 状态栏指标的采样目标：当前活动会话；本地会话与无会话时为 null（不探测网络）。 */
+export type MetricsTarget = { sessionId: string | null }
+
+/** `metrics:update` 事件的载荷。 */
+export type MetricsUpdateEvent = SystemMetrics
 
 /** 窗口最大化状态：`window:maximized` 事件的载荷，也是 `window:isMaximized` 的返回值。 */
 export type WindowMaximizedEvent = {

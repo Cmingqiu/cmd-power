@@ -1,6 +1,6 @@
 /* ============ statusbar（状态栏） ============
-   横贯整窗、高 28px；右侧留给 Network/CPU/Memory（T16 填充），左侧不渲染内容。
-   视觉取自设计稿 `.statusbar`。 */
+   横贯整窗、高 28px；只显示 Network / CPU / Memory 三项指标，右对齐，
+   左侧不渲染内容。视觉取自设计稿 `.statusbar`。 */
 
 .statusbar {
   height: 28px;
@@ -18,4 +18,78 @@
   margin-left: auto;
   display: flex;
   align-items: center;
+}
+
+.metric {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.006em;
+  color: var(--ink-4);
+  white-space: nowrap;
+}
+
+.metric__icon {
+  width: 12.5px;
+  height: 12.5px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: #55616e;
+}
+
+.metric__label {
+  color: var(--ink-4);
+}
+
+.metric__value {
+  display: inline-block;
+  min-width: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.002em;
+  color: var(--ink-3);
+}
+
+/* 预留到三位数的宽度：刷新时值变长只占用自己的预留位，后续项与分隔线不移动。 */
+.metric--network .metric__value {
+  min-width: 7ch;
+}
+
+.metric--cpu .metric__value {
+  min-width: 5ch;
+}
+
+.metric--memory .metric__value {
+  min-width: 13ch;
+}
+
+.metric__value[data-level='ok'] {
+  color: var(--ok);
+}
+
+.metric__value[data-level='warn'] {
+  color: var(--warn);
+}
+
+.metric__value[data-level='danger'] {
+  color: var(--err);
+}
+
+/* 缺值用中性色，不参与阈值着色。 */
+.metric__value[data-empty='true'] {
+  color: var(--ink-3);
+}
+
+.metric-sep {
+  width: 1px;
+  height: 11px;
+  flex: none;
+  margin: 0 13px;
+  background: var(--line-strong);
 }

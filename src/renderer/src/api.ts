@@ -9,6 +9,8 @@ import type {
   HostSummary,
   IpcResult,
   KnownHostDto,
+  MetricsTarget,
+  MetricsUpdateEvent,
   SessionOpenInput,
   SessionOpenLocalInput,
   SettingsPatch,
@@ -74,6 +76,11 @@ export const api = {
   },
   git: {
     status: (input: GitStatusInput) => unwrap(window.cmdpower.git.status(input)),
+  },
+  metrics: {
+    setTarget: (target: MetricsTarget): Promise<null> => unwrap(window.cmdpower.metrics.setTarget(target)),
+    onUpdate: (handler: (metrics: MetricsUpdateEvent) => void): (() => void) =>
+      window.cmdpower.metrics.onUpdate(handler),
   },
   hasActiveTransfers: (sessionId: string): Promise<number> =>
     unwrap(window.cmdpower.hasActiveTransfers(sessionId)).then((result) => result.active),
