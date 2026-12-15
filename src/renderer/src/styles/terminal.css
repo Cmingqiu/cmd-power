@@ -1,3 +1,163 @@
 /* ============ terminal（终端区） ============
-   终端容器、水印与输入行高亮。样式随 Task 18 迁入；
-   本任务只建分区，避免改动仍在 styles.css 里的现有外壳。 */
+   终端容器、输入行高亮与品牌水印、虚影覆盖层与终端工具条。
+   T18 把原先留在 styles.css 的终端规则整体迁入这里；旧变量（--text-dim / --border /
+   --bg-dialog / --danger）仍定义在 styles.css 的 :root，值未改，迁移只换落点、不改外观。 */
+
+.terminal-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 每个标签一个 xterm 实例，全部保持挂载：切换时只切换可见性，滚动位置与光标自然保留。 */
+.terminal-stack {
+  position: absolute;
+  inset: 0;
+}
+
+.terminal-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.terminal-layer:not(.terminal-layer--active) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 行内虚影：独立 DOM 覆盖层，不参与 xterm 的缓冲与光标。 */
+.hint-ghost {
+  position: absolute;
+  display: none;
+  z-index: 2;
+  pointer-events: none;
+  white-space: pre;
+  color: var(--text-dim);
+  opacity: 0.85;
+}
+
+.hint-ghost__measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.terminal-host {
+  height: 100%;
+  padding: 6px 8px;
+  /* 留白与 xterm 画布用同一令牌，否则 padding 带会露出与终端不同的底色。 */
+  background: var(--bg-window);
+}
+
+.terminal-shell {
+  position: relative;
+  height: 100%;
+}
+
+.terminal-tools {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.terminal-tools > button {
+  padding: 1px 8px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.terminal-tools > button:hover {
+  opacity: 1;
+}
+
+/* 工具条贴着终端上缘：全局外扩焦点框会被 .terminal-pane 的 overflow: hidden 裁掉，
+   这里改成内缩焦点框，键盘聚焦时四边都可见。 */
+.terminal-tools button:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.terminal-search {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 6px;
+  background: var(--bg-dialog);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.terminal-search input {
+  width: 170px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.terminal-search button {
+  padding: 1px 6px;
+  font-size: 12px;
+}
+
+.terminal-search__empty {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.terminal-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* ---- 当前输入行高亮 ----
+   底纹由 xterm 的 decoration 按单元格绘制（实色由 xterm.ts 按主题换算），没有独立的 DOM 样式；
+   这里只保证 xterm 为 decoration 生成的透明锚点层不拦截鼠标与选区。 */
+.xterm-screen .xterm-decoration-container .xterm-decoration {
+  pointer-events: none;
+}
+
+/* ---- 品牌水印 ----
+   原色 BrandMark、宽 200px、8% 透明度，锚在终端右下角。
+   层级 1：压住终端画布，但低于行内虚影（.hint-ghost，z-index 2）、
+   工具条（.terminal-tools，z-index 3）与补全浮层，不参与命中测试与可访问性树。 */
+.term-watermark {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  z-index: 1;
+  width: 200px;
+  height: 200px;
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.term-watermark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- reduced motion ----
+   设计稿用全局 * 规则关闭呼吸与过渡；rail / ctxbar / files 各自已有局部规则，
+   这里兜底它们的漏项（如 rail 宽度手柄的过渡、ctxbar 图标按钮的过渡）以及之后新增的动效。
+   伪元素（.rail__resize::after 等）不被 * 命中，需要显式列出。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

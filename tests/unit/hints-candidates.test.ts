@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CANDIDATE_LIMIT,
   buildCandidateSet,
+  matchRanges,
   nextQuery,
   settleQuery,
   uniqueCandidate,
@@ -70,6 +71,46 @@ describe('buildCandidateSet（来源合并与排序）', () => {
     expect(set.total).toBe(3)
 
     expect(buildCandidateSet('aaa', seeds).candidates).toHaveLength(Math.min(seeds.length, DEFAULT_CANDIDATE_LIMIT))
+  })
+})
+
+describe('matchRanges（候选视图的命中区间）', () => {
+  /** 区间必须非空、有序且落在候选文本内；返回原区间方便断言位置。 */
+  function validRanges(input: string, text: string): [number, number][] {
+    const ranges = matchRanges(input, text)
+    expect(ranges.length).toBeGreaterThan(0)
+    let previousEnd = 0
+    for (const [start, end] of ranges) {
+      expect(start).toBeGreaterThanOrEqual(previousEnd)
+      expect(end).toBeGreaterThan(start)
+      expect(end).toBeLessThanOrEqual(text.length)
+      previousEnd = end
+    }
+    return ranges
+  }
+
+  it('高亮输入最后一个 token 在候选文本里的位置', () => {
+    expect(validRanges('git co', 'git commit')).toEqual([[4, 6]])
+    expect(validRanges('git co', 'git config')).toEqual([[4, 6]])
+    expect('git commit'.slice(4, 6)).toBe('co')
+  })
+
+  it('优先对齐输入 token 的位置，不点亮候选前缀里碰巧同名的字符', () => {
+    // 输入 token 是下标 5 的 "o"；echo 里下标 3 的 o 不是命中片段。
+    expect(validRanges('echo o', 'echo one')).toEqual([[5, 6]])
+  })
+
+  it('重写型候选按输入 token 在重写后的文本里定位', () => {
+    expect(validRanges('cd /var/my', 'cd "/var/my app/"')).toEqual([[4, 11]])
+  })
+
+  it('输入以空白结尾（没有 token）时高亮补全出来的后缀', () => {
+    expect(validRanges('git ', 'git status')).toEqual([[4, 10]])
+    expect(validRanges('cand ', 'cand one')).toEqual([[5, 8]])
+  })
+
+  it('找不到 token 时整条高亮兜底，区间仍非空且不越界', () => {
+    expect(validRanges('zzz', 'alpha')).toEqual([[0, 5]])
   })
 })
 

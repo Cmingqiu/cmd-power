@@ -195,6 +195,13 @@
   background: rgba(255, 255, 255, 0.035);
 }
 
+/* 树行撑满 .file-tree 宽度，全局外扩焦点框会在 overflow: auto 的左右缘被裁掉；
+   改成内缩焦点框，键盘聚焦时四边都可见（与设计稿 .node:focus-visible 同规格）。 */
+.files .file-row:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
 /* 展开/折叠图标与状态一致：折叠朝右、展开朝下。 */
 .file-row__caret {
   width: 12px;

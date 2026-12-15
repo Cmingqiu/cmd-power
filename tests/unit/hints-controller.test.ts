@@ -6,8 +6,8 @@ import {
   type HintDisplay,
 } from '../../src/renderer/src/hints/controller'
 
-function seed(text: string): CandidateSeed {
-  return { text, source: 'history', lastUsed: 1, useCount: 1 }
+function seed(text: string, lastUsed = 1): CandidateSeed {
+  return { text, source: 'history', lastUsed, useCount: 1 }
 }
 
 function press(key: string, extra: Partial<Parameters<HintsController['keydown']>[0]> = {}) {
@@ -110,12 +110,14 @@ describe('HintsController 按键决策', () => {
     expect(harness.controller.display.line).toBe('docker ps')
   })
 
-  it('多候选时 Tab 原样交给终端', () => {
+  it('多候选时 Tab 接受当前高亮项（候选列表已展开），不发送 Tab 字节', () => {
     const harness = make()
     harness.setSources({ seeds: [seed('docker ps'), seed('docker pull')] })
     typeAligned(harness.controller, 'dock')
-    expect(harness.controller.keydown(press('Tab'))).toBe(false)
-    expect(harness.sent).toEqual([])
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['docker ps', 'docker pull'])
+    expect(harness.controller.keydown(press('Tab'))).toBe(true)
+    expect(harness.sent).toEqual(['er ps'])
+    expect(harness.sent.join('')).not.toContain('\t')
   })
 
   it('Esc 关闭提示且不发送任何字节，后续输入重新计算', () => {
@@ -181,6 +183,271 @@ describe('HintsController 按键决策', () => {
   })
 })
 
+describe('HintsController 候选视图与浮层', () => {
+  it('多候选时暴露带命中区间的候选视图，顺序与虚影候选一致，且不画虚影', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('git config', 10), seed('git commit', 20)] })
+    typeAligned(harness.controller, 'git co')
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.display.candidateCount).toBe(2)
+    const views = harness.controller.candidates()
+    expect(views).toEqual([
+      { text: 'git commit', source: 'history', ranges: [[4, 6]] },
+      { text: 'git config', source: 'history', ranges: [[4, 6]] },
+    ])
+    for (const view of views) {
+      expect(view.ranges.length).toBeGreaterThan(0)
+      for (const [start, end] of view.ranges) {
+        expect(view.text.slice(start, end)).toBe('co')
+      }
+    }
+    expect(harness.controller.selectedIndex).toBe(0)
+  })
+
+  it('唯一候选仍只按原行为显示虚影', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'dock')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+    expect(harness.controller.display.candidateCount).toBe(1)
+    // 候选视图保留这一项，但浮层是否展开由显示的候选数（>1）决定，见 TerminalView。
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['docker ps'])
+  })
+
+  it('关闭提示时没有候选视图', () => {
+    const harness = make({ enabled: false })
+    harness.setSources({ seeds: [seed('docker ps'), seed('docker pull')] })
+    typeAligned(harness.controller, 'dock')
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+  })
+
+  it('全屏程序挂起与回显未对齐时没有候选视图，恢复后重新出现', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 2), seed('alpha two', 1)] })
+
+    // 输入尚未被远端回显：仍在等回显，不能展示过期候选。
+    harness.controller.input('alpha ')
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display.candidateCount).toBe(0)
+    harness.controller.output('alpha ')
+    expect(harness.controller.candidates()).toHaveLength(2)
+
+    harness.controller.setAlternate(true)
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display.candidateCount).toBe(0)
+
+    harness.controller.setAlternate(false)
+    typeAligned(harness.controller, 'alpha ')
+    expect(harness.controller.candidates()).toHaveLength(2)
+  })
+
+  it('浮层展开时 ↑↓ 循环移动高亮，消费按键且不漏方向键字节', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2), seed('alpha three', 1)] })
+    typeAligned(harness.controller, 'alpha ')
+    expect(harness.controller.selectedIndex).toBe(0)
+
+    for (const expected of [1, 2, 0]) {
+      expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+      expect(harness.controller.selectedIndex).toBe(expected)
+    }
+    expect(harness.controller.keydown(press('ArrowUp'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(2)
+    expect(harness.sent).toEqual([])
+    expect(harness.sent.join('')).not.toContain('\x1b')
+  })
+
+  it('↓ 选中第二项后 Tab 接受该项，发送内容只有补全文本、没有 Tab', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(1)
+    expect(harness.controller.keydown(press('Tab'))).toBe(true)
+    expect(harness.sent).toEqual(['two'])
+    expect(harness.sent.join('')).not.toContain('\t')
+    expect(harness.controller.candidates()).toEqual([])
+
+    harness.controller.output('two')
+    expect(harness.controller.display.line).toBe('alpha two')
+    expect(harness.controller.display.candidateCount).toBe(0)
+  })
+
+  it('浮层展开时 Enter 原样发送回车并关闭，不接受任何候选', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('Enter'))).toBe(true)
+    expect(harness.sent).toEqual(['\r'])
+    expect(harness.sent.join('')).not.toContain('\t')
+    expect(harness.commits).toEqual(['alpha '])
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display.candidateCount).toBe(0)
+  })
+
+  it('浮层展开时 Esc 关闭且不发送字节，输入保持不变；继续输入后按原规则提示', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 2), seed('alpha two', 1)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('Escape'))).toBe(true)
+    expect(harness.sent).toEqual([])
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display).toMatchObject({ line: 'alpha ', ghostText: null, candidateCount: 0 })
+
+    // Esc 只抑制当前行；新输入的字符让模型重新计算，唯一候选重新显示为虚影。
+    harness.controller.input('o')
+    harness.controller.output('o')
+    expect(harness.controller.display.line).toBe('alpha o')
+    expect(harness.controller.display.ghostText).toBe('ne')
+    expect(harness.controller.display.candidateCount).toBe(1)
+  })
+
+  it('点击候选走同一接受路径并关闭浮层；越界或没有候选时无副作用', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.acceptCandidate(5)).toBe(false)
+    expect(harness.sent).toEqual([])
+    expect(harness.controller.acceptCandidate(1)).toBe(true)
+    expect(harness.sent).toEqual(['two'])
+    expect(harness.sent.join('')).not.toContain('\t')
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display.candidateCount).toBe(0)
+    expect(harness.controller.acceptCandidate(0)).toBe(false)
+  })
+
+  it('带引号的重写型路径候选与普通候选同列排序、可点击接受', () => {
+    const harness = make()
+    harness.setSources({
+      seeds: [seed('cd /var/mysql', 5)],
+      paths: [{ text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 10, useCount: 1 }],
+    })
+    typeAligned(harness.controller, 'cd /var/my')
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.display.candidateCount).toBe(2)
+
+    const views = harness.controller.candidates()
+    expect(views.map((view) => [view.text, view.source])).toEqual([
+      ['cd "/var/my app/"', 'path'],
+      ['cd /var/mysql', 'history'],
+    ])
+    expect(views[0]?.ranges).toEqual([[4, 11]])
+
+    expect(harness.controller.acceptCandidate(0)).toBe(true)
+    expect(harness.sent).toEqual(['\x7f'.repeat(4), '"/var/my app/"'])
+    expect(harness.sent.join('')).not.toContain('\t')
+    expect(harness.controller.candidates()).toEqual([])
+  })
+
+  it('多候选含重写型时 Tab 接受当前高亮的普通候选，不漏 Tab', () => {
+    const harness = make()
+    harness.setSources({
+      seeds: [seed('cd /var/mysql', 5)],
+      paths: [{ text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 10, useCount: 1 }],
+    })
+    typeAligned(harness.controller, 'cd /var/my')
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(1)
+    expect(harness.controller.keydown(press('Tab'))).toBe(true)
+    expect(harness.sent).toEqual(['sql'])
+    expect(harness.sent.join('')).not.toContain('\t')
+  })
+
+  it('候选上限作用于合并后的全部候选（含重写型），排序在截断前完成', () => {
+    const harness = make({ candidateLimit: 2 })
+    harness.setSources({
+      seeds: [seed('cd /var/mysql', 30), seed('cd /var/myz', 20)],
+      paths: [{ text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 25, useCount: 1 }],
+    })
+    typeAligned(harness.controller, 'cd /var/my')
+    expect(harness.controller.display.candidateCount).toBe(3)
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual([
+      'cd /var/mysql',
+      'cd "/var/my app/"',
+    ])
+  })
+
+  it('上限截到 1 条时仍按多候选处理（不画虚影），Tab 接受唯一可见项', () => {
+    const harness = make({ candidateLimit: 1 })
+    harness.setSources({ seeds: [seed('alpha one', 2), seed('alpha two', 1)] })
+    typeAligned(harness.controller, 'alpha ')
+    expect(harness.controller.display.candidateCount).toBe(2)
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.candidates()).toHaveLength(1)
+    expect(harness.controller.keydown(press('Tab'))).toBe(true)
+    expect(harness.sent).toEqual(['one'])
+    expect(harness.sent.join('')).not.toContain('\t')
+  })
+
+  it('输入变化后候选重算，高亮回到第一项', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2), seed('alpha three', 1)] })
+    typeAligned(harness.controller, 'alpha ')
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(1)
+
+    harness.controller.input('t')
+    harness.controller.output('t')
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['alpha two', 'alpha three'])
+    expect(harness.controller.selectedIndex).toBe(0)
+  })
+
+  it('接受键改为右方向键时，浮层里右方向键接受高亮项且不漏方向键字节', () => {
+    const harness = make({ acceptKey: 'right-arrow' })
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.keydown(press('ArrowRight'))).toBe(true)
+    expect(harness.sent).toEqual(['two'])
+    expect(harness.sent.join('')).not.toContain('\x1b')
+  })
+
+  it('接受键配成右方向键或 Ctrl+Space 时，浮层里 Tab 仍接受高亮项', () => {
+    for (const acceptKey of ['right-arrow', 'ctrl-space'] as const) {
+      const harness = make({ acceptKey })
+      harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+      typeAligned(harness.controller, 'alpha ')
+      expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+      expect(harness.controller.keydown(press('Tab'))).toBe(true)
+      expect(harness.sent).toEqual(['two'])
+      expect(harness.sent.join('')).not.toContain('\t')
+      expect(harness.sent.join('')).not.toContain('\x1b')
+    }
+  })
+
+  it('接受键关闭时 Tab 不自动接受，浮层仍可浏览，点击仍可显式接受', () => {
+    const harness = make({ acceptKey: 'off' })
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('Tab'))).toBe(false)
+    expect(harness.sent).toEqual([])
+    expect(harness.controller.candidates()).toHaveLength(2)
+
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(1)
+    expect(harness.controller.acceptCandidate(0)).toBe(true)
+    expect(harness.sent).toEqual(['one'])
+  })
+
+  it('Shift+Tab / Ctrl+Tab 不触发接受', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('Tab', { shiftKey: true }))).toBe(false)
+    expect(harness.controller.keydown(press('Tab', { ctrlKey: true }))).toBe(false)
+    expect(harness.sent).toEqual([])
+    expect(harness.controller.candidates()).toHaveLength(2)
+  })
+})
+
 describe('HintsController 回车与历史提交', () => {
   it('回车后最后几个字符的回显到齐才提交整行', () => {
     const harness = make()
@@ -230,6 +497,26 @@ describe('HintsController 异步候选', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(controller.display.ghostText).toBe('ker ps')
+  })
+
+  it('关闭提示清空候选后，清空前发出的异步结果不会回填', async () => {
+    const resolvers: ((value: CandidateSources) => void)[] = []
+    const controller = new HintsController({
+      send: () => {},
+      sources: () => new Promise<CandidateSources>((resolve) => resolvers.push(resolve)),
+      echoTimeoutMs: 300,
+    })
+    controller.input('do')
+    controller.output('do')
+    expect(controller.candidates()).toEqual([])
+
+    controller.setEnabled(false)
+    controller.setEnabled(true)
+    resolvers[0]?.({ seeds: [seed('docker ps'), seed('docker pull')] })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(controller.candidates()).toEqual([])
+    expect(controller.display.candidateCount).toBe(0)
   })
 })
 

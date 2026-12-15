@@ -208,6 +208,14 @@ export default function SettingsDialog(props: Props) {
               />
               文件面板跟随终端目录
             </label>
+            <label className="settings-check">
+              <input
+                type="checkbox"
+                checked={settings.watermarkEnabled}
+                onChange={(event) => props.onChange({ watermarkEnabled: event.target.checked })}
+              />
+              显示终端水印
+            </label>
           </div>
         </section>
 

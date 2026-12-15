@@ -2,11 +2,13 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import type { AppSettings, TerminalPortMessage } from '../../../shared/ipc'
 import { api } from '../api'
 import type { AcceptKey } from '../hints/decide-key'
-import { HintsController, type CandidateSources } from '../hints/controller'
+import { HintsController, type CandidateSources, type CandidateView } from '../hints/controller'
 import type { HistoryEntry } from '../hints/history-rules'
 import { historySeeds } from '../hints/history-rules'
 import { pathCandidates, type PathEntry } from '../hints/path-candidates'
+import CompletionPopover from '../shell/CompletionPopover'
 import { createGhostOverlay, type GhostOverlay } from './ghost-overlay'
+import TerminalWatermark from './TerminalWatermark'
 import { createTerminal, type TerminalBundle } from './xterm'
 
 export type TerminalHandle = {
@@ -33,6 +35,21 @@ const NO_HINTS: CandidateSources = { seeds: [] }
 
 type SearchState = { open: boolean; query: string; found: boolean }
 
+/** 浮层状态：只有多候选（candidateCount > 1）时才展开，候选与高亮直接取控制器快照。 */
+type CompletionUi = { open: boolean; candidates: CandidateView[]; selectedIndex: number }
+
+function sameCandidateViews(a: readonly CandidateView[], b: readonly CandidateView[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((view, index) => {
+    const other = b[index]
+    if (!other || view.text !== other.text || view.source !== other.source) return false
+    if (view.ranges.length !== other.ranges.length) return false
+    return view.ranges.every(
+      (range, rangeIndex) => range[0] === other.ranges[rangeIndex]?.[0] && range[1] === other.ranges[rangeIndex]?.[1],
+    )
+  })
+}
+
 /** 粘贴策略：strip 只去掉末尾一个换行，避免复制来的文本自动执行。 */
 function applyPastePolicy(text: string, policy: AppSettings['pasteNewline']): string {
   return policy === 'strip' ? text.replace(/\r?\n$/, '') : text
@@ -40,6 +57,7 @@ function applyPastePolicy(text: string, policy: AppSettings['pasteNewline']): st
 
 const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(props, ref) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const shellRef = useRef<HTMLDivElement>(null)
   const bundleRef = useRef<TerminalBundle | undefined>(undefined)
   const portRef = useRef<MessagePort | undefined>(undefined)
   const controllerRef = useRef<HintsController | undefined>(undefined)
@@ -52,6 +70,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
   const latest = useRef(props)
   latest.current = props
   const [search, setSearch] = useState<SearchState>({ open: false, query: '', found: true })
+  const [completion, setCompletion] = useState<CompletionUi>({ open: false, candidates: [], selectedIndex: 0 })
 
   useEffect(() => {
     const host = hostRef.current
@@ -93,7 +112,23 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     controllerRef.current = controller
     const overlay = createGhostOverlay(host, term)
     overlayRef.current = overlay
-    const detachDisplay = controller.onDisplay((display) => overlay.setText(display.ghostText))
+    const detachDisplay = controller.onDisplay((display) => {
+      // 多候选展开浮层时虚影必须隐藏；关闭后按原规则（唯一候选/重写型）恢复。
+      const open = display.candidateCount > 1
+      overlay.setText(open ? null : display.ghostText)
+      const views = open ? controller.candidates() : []
+      const selectedIndex = open ? controller.selectedIndex : 0
+      setCompletion((previous) => {
+        if (
+          previous.open === open &&
+          previous.selectedIndex === selectedIndex &&
+          sameCandidateViews(previous.candidates, views)
+        ) {
+          return previous
+        }
+        return { open, candidates: views, selectedIndex }
+      })
+    })
     const detachCommit = controller.onCommit((line) => latest.current.onCommandCommitted(line))
 
     const sendUserInput = (data: string): void => {
@@ -264,6 +299,14 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     },
   }))
 
+  // 点击候选：走与 Tab 相同的接受路径，随后把焦点还给终端（mousedown 已阻止焦点被抢走）。
+  const pickCompletion = (index: number): void => {
+    const controller = controllerRef.current
+    if (!controller) return
+    controller.acceptCandidate(index)
+    bundleRef.current?.term.focus()
+  }
+
   const closeSearch = (): void => {
     bundleRef.current?.clearSearch()
     setSearch({ open: false, query: '', found: true })
@@ -279,7 +322,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
   }
 
   return (
-    <div className="terminal-shell">
+    <div className="terminal-shell" ref={shellRef}>
       <div className="terminal-tools">
         {search.open ? (
           <div className="terminal-search">
@@ -338,6 +381,19 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
         </button>
       </div>
       <div className="terminal-host" ref={hostRef} />
+      {/* 水印压在终端画布上、低于虚影/工具条/补全浮层（z-index 1）；每个 tab 一个，非活动层隐藏。 */}
+      {props.settings.watermarkEnabled && <TerminalWatermark />}
+      <CompletionPopover
+        open={completion.open}
+        candidates={completion.candidates}
+        selectedIndex={completion.selectedIndex}
+        term={bundleRef.current?.term ?? null}
+        host={hostRef.current}
+        shell={shellRef.current}
+        layoutKey={`${props.settings.fontFamily}|${props.settings.fontSize}|${props.settings.lineHeight}`}
+        acceptKey={props.settings.acceptKey}
+        onPick={pickCompletion}
+      />
     </div>
   )
 })

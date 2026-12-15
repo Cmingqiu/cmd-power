@@ -10,6 +10,7 @@ import './styles/ctxbar.css'
 import './styles/files.css'
 import './styles/statusbar.css'
 import './styles/terminal.css'
+import './styles/completion.css'
 import './styles/dialogs.css'
 
 const container = document.getElementById('root')

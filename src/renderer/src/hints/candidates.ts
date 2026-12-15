@@ -36,7 +36,7 @@ export type CandidateQueryResult = CandidateQuery & {
   seeds: readonly CandidateSeed[]
 }
 
-function compareCandidates(a: HintCandidate, b: HintCandidate): number {
+export function compareCandidates(a: HintCandidate, b: HintCandidate): number {
   const byRecency = b.lastUsed - a.lastUsed
   if (byRecency !== 0) return byRecency
   const byFrequency = b.useCount - a.useCount
@@ -67,6 +67,25 @@ export function buildCandidateSet(
   const sorted = [...byText.values()].sort(compareCandidates)
   const capped = Math.max(1, Math.trunc(limit))
   return { candidates: sorted.slice(0, capped), total: sorted.length }
+}
+
+/**
+ * 候选视图的命中区间：高亮输入最后一个 token 在候选文本里的那一次出现。
+ * 优先从输入 token 的起点开始找，避免把候选前缀里碰巧同名的字符也点亮（`echo o` 只亮 one 里的 o）。
+ * 输入以空白结尾（没有 token）或候选被整体重写（如加引号的路径）时，退回到补充后缀或整条候选，
+ * 保证任何候选都至少有一段合法区间可供浮层高亮。
+ */
+export function matchRanges(input: string, text: string): [number, number][] {
+  if (text.length === 0) return []
+  const token = /\S+$/.exec(input)
+  if (token) {
+    const from = token.index
+    let start = text.indexOf(token[0], from)
+    if (start < 0) start = text.indexOf(token[0])
+    if (start >= 0) return [[start, start + token[0].length]]
+  }
+  if (text.startsWith(input) && text.length > input.length) return [[input.length, text.length]]
+  return [[0, text.length]]
 }
 
 /** 只有唯一候选才允许本地接受并渲染行内虚影文本。 */

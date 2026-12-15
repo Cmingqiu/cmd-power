@@ -1,7 +1,8 @@
 /**
  * 按键决策纯函数：把「这一下按键要不要拦、拦下后发不发字节」从终端接线里拆出来，便于逐条覆盖 spec 的按键矩阵。
  * 约定：consume=false 表示交回终端正常处理（由终端编码发出）；consume=true 表示终端不得产生字节，
- * 此时只有显式 send 才会到达远端。Tab 抢占是这套规则里最容易造成破坏的一处，默认只接受唯一候选。
+ * 此时只有显式 send 才会到达远端。Tab 抢占是这套规则里最容易造成破坏的一处：只接受唯一候选，
+ * 或候选浮层展开时由用户用 ↑↓ 显式高亮的那一项；Enter 永不接受候选。
  */
 
 export type AcceptKey = 'tab' | 'right-arrow' | 'ctrl-space' | 'off'
@@ -55,6 +56,14 @@ function isAcceptKeyEvent(acceptKey: AcceptKey, event: KeyEvent): boolean {
   }
 }
 
+/**
+ * 浮层展开时 Tab 是固定的「接受」键（spec 与底部图例都这么写），不论 acceptKey 配成哪种接受键；
+ * 只有 acceptKey='off' 的「只提示不补全」除外——此时 Tab 透传给 shell，鼠标点击仍可显式接受。
+ */
+function isListTabAccept(state: HintKeyState, event: KeyEvent): boolean {
+  return state.listVisible && state.acceptKey !== 'off' && event.key === 'Tab' && !hasModifier(event)
+}
+
 export function decideKeyAction(state: HintKeyState, event: KeyEvent): KeyAction {
   if (!state.hintsEnabled) return PASS_THROUGH
 
@@ -75,9 +84,10 @@ export function decideKeyAction(state: HintKeyState, event: KeyEvent): KeyAction
     return state.listVisible ? { consume: true } : PASS_THROUGH
   }
 
-  if (isAcceptKeyEvent(state.acceptKey, event)) {
-    const canAccept = state.candidateCount === 1 && state.cursorAtEnd && state.lineNonEmpty
-    // 多候选、光标不在行尾、空行都交给远端：真实补全大多发生在多候选场景，Tab 本来就该给 shell。
+  if (isAcceptKeyEvent(state.acceptKey, event) || isListTabAccept(state, event)) {
+    // 接受范围从「唯一候选」严格扩展到「列表展开时的显式高亮项」；多候选但列表未展开仍交给 shell。
+    const hasTarget = state.candidateCount === 1 || (state.listVisible && state.candidateCount > 0)
+    const canAccept = hasTarget && state.cursorAtEnd && state.lineNonEmpty
     return canAccept ? { consume: true, acceptHint: true } : PASS_THROUGH
   }
 

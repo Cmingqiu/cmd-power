@@ -75,10 +75,10 @@ describe('decideKeyAction（Tab 接受与透传）', () => {
     expect(wire).toBe('\t')
   })
 
-  it('多候选时 Tab 透传，不在本地补全', () => {
+  it('多候选且列表已展开时 Tab 接受当前高亮项，不向远端发送字节', () => {
     const { action, wire } = press(state({ candidateCount: 3, listVisible: true }), key('Tab'))
-    expect(action).toEqual({ consume: false })
-    expect(wire).toBe('\t')
+    expect(action).toEqual({ consume: true, acceptHint: true })
+    expect(wire).toBe('')
   })
 
   it('多候选但列表尚未展开时 Tab 也透传', () => {
@@ -111,6 +111,24 @@ describe('decideKeyAction（Tab 接受与透传）', () => {
     expect(action.consume).toBe(false)
     expect(wire).toBe('\t')
   })
+
+  it('列表展开但接受键关闭时 Tab 仍透传，不自动接受', () => {
+    const { action, wire } = press(state({ candidateCount: 3, listVisible: true, acceptKey: 'off' }), key('Tab'))
+    expect(action.acceptHint).toBeFalsy()
+    expect(action.consume).toBe(false)
+    expect(wire).toBe('\t')
+  })
+
+  it('列表展开时 Shift+Tab / Ctrl+Tab 也不触发接受', () => {
+    const shift = press(state({ candidateCount: 3, listVisible: true }), key('Tab', { shiftKey: true }))
+    expect(shift.action.acceptHint).toBeFalsy()
+    expect(shift.action.consume).toBe(false)
+    expect(shift.wire).toBe('\x1b[Z')
+
+    const ctrl = press(state({ candidateCount: 3, listVisible: true }), key('Tab', { ctrlKey: true }))
+    expect(ctrl.action.acceptHint).toBeFalsy()
+    expect(ctrl.action.consume).toBe(false)
+  })
 })
 
 describe('decideKeyAction（接受键可配）', () => {
@@ -132,6 +150,28 @@ describe('decideKeyAction（接受键可配）', () => {
     const tab = press(state({ acceptKey: 'ctrl-space' }), key('Tab'))
     expect(tab.action.acceptHint).toBeFalsy()
     expect(tab.wire).toBe('\t')
+  })
+
+  it('列表展开时配置的接受键同样接受当前高亮项', () => {
+    const right = press(state({ candidateCount: 3, listVisible: true, acceptKey: 'right-arrow' }), key('ArrowRight'))
+    expect(right.action).toEqual({ consume: true, acceptHint: true })
+    expect(right.wire).toBe('')
+
+    const ctrlSpace = press(state({ candidateCount: 3, listVisible: true, acceptKey: 'ctrl-space' }), key(' ', { ctrlKey: true }))
+    expect(ctrlSpace.action).toEqual({ consume: true, acceptHint: true })
+    expect(ctrlSpace.wire).toBe('')
+  })
+
+  it('浮层展开时 Tab 固定接受高亮项，即使接受键配成了右方向键或 Ctrl+Space', () => {
+    for (const acceptKey of ['right-arrow', 'ctrl-space'] as const) {
+      const { action, wire } = press(state({ candidateCount: 3, listVisible: true, acceptKey }), key('Tab'))
+      expect(action).toEqual({ consume: true, acceptHint: true })
+      expect(wire).toBe('')
+    }
+    // 非浮层（唯一候选）仍按配置的接受键，Tab 照旧透传。
+    const uniqueRight = press(state({ acceptKey: 'right-arrow' }), key('Tab'))
+    expect(uniqueRight.action).toEqual({ consume: false })
+    expect(uniqueRight.wire).toBe('\t')
   })
 
   it('带修饰键的接受键不误触发（Ctrl+右方向键是词移动）', () => {
@@ -163,6 +203,13 @@ describe('decideKeyAction（Esc / Enter / 方向键）', () => {
     expect(action.acceptHint).toBeFalsy()
     expect(wire).toBe('\r')
     expect(wire).not.toContain('\t')
+  })
+
+  it('候选列表展开时 Enter 仍原样回车、不接受高亮项', () => {
+    const { action, wire } = press(state({ candidateCount: 3, listVisible: true }), key('Enter'))
+    expect(action.acceptHint).toBeFalsy()
+    expect(action).toEqual({ consume: true, send: '\r' })
+    expect(wire).toBe('\r')
   })
 
   it('没有候选时 Enter 正常回车', () => {
@@ -209,6 +256,7 @@ describe('decideKeyAction（提示关闭与字节泄漏）', () => {
       [state({ candidateCount: 3, listVisible: true }), key('ArrowUp')],
       [state({ candidateCount: 3, listVisible: true }), key('ArrowDown')],
       [state({ candidateCount: 3, listVisible: true }), key('Escape')],
+      [state({ candidateCount: 3, listVisible: true }), key('Tab')],
     ]
     for (const [hintState, event] of cases) {
       const { wire } = press(hintState, event)

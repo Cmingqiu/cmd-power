@@ -1,14 +1,17 @@
 /**
  * 提示控制器：把回显对齐、候选生成、按键决策、提交入库四件事串起来，但自己不碰 DOM 与 xterm。
- * 终端接线只负责把「收到的按键文本」「解码后的输出」「键盘事件」喂进来，并把 display 画成虚影。
+ * 终端接线只负责把「收到的按键文本」「解码后的输出」「键盘事件」喂进来，并把 display 画成虚影、
+ * 把 candidates() 画成候选浮层。
  */
 import {
   DEFAULT_CANDIDATE_LIMIT,
+  buildCandidateSet,
+  compareCandidates,
+  matchRanges,
   nextQuery,
-  settleQuery,
   type CandidateQuery,
   type CandidateSeed,
-  type CandidateSet,
+  type CandidateSource,
 } from './candidates'
 import { decideKeyAction, type AcceptKey, type KeyEvent } from './decide-key'
 import {
@@ -25,7 +28,7 @@ export type CandidateSources = {
   seeds: readonly CandidateSeed[]
   /**
    * 路径候选：可能带引号（整行不再是输入的前缀延伸），需要整段重写 token。
-   * 这类候选只参与唯一性判定与接受，不画虚影。
+   * 后缀型走普通候选与虚影；重写型进同一份候选列表，只接受、不参与前缀匹配与虚影。
    */
   paths?: readonly PathCandidate[]
 }
@@ -37,6 +40,13 @@ export type HintDisplay = {
   ghostText: string | null
   /** 可见候选数；多候选时只计数、不画虚影。 */
   candidateCount: number
+}
+
+/** 浮层展示用的候选视图；ranges 是输入命中片段在 text 里的下标区间（左闭右开）。 */
+export type CandidateView = {
+  text: string
+  source: CandidateSource
+  ranges: [number, number][]
 }
 
 export type HintsControllerOptions = {
@@ -51,14 +61,25 @@ export type HintsControllerOptions = {
 
 const EMPTY_DISPLAY: HintDisplay = { line: '', ghostText: null, candidateCount: 0 }
 
+type CandidateEntry = CandidateSeed & {
+  /** 非空表示这是「重写型」路径候选（如加引号），接受时整段替换 token。 */
+  rewrite?: PathCandidate
+  /** 候选文本与命中区间在 settle 时一次算好，列表顺序不变就不必重算。 */
+  view: CandidateView
+}
+
 function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
   return typeof (value as Promise<T>)?.then === 'function'
 }
 
+function toView(input: string, candidate: CandidateSeed): CandidateView {
+  return { text: candidate.text, source: candidate.source, ranges: matchRanges(input, candidate.text) }
+}
+
 export class HintsController {
   private echo: EchoState = createEchoState()
-  private candidates: CandidateSet | null = null
-  private rewrites: readonly PathCandidate[] = []
+  /** 当前可见的全部候选（合并、排序、去重后，未按上限截断）；空数组表示没有可展示的候选。 */
+  private entries: CandidateEntry[] = []
   private query: CandidateQuery | null = null
   private suppressedLine: string | null = null
   private alternate = false
@@ -66,6 +87,7 @@ export class HintsController {
   private enabled: boolean
   private readonly echoTimeoutMs: number
   private candidateLimit: number
+  private selected = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly displayListeners = new Set<(display: HintDisplay) => void>()
   private readonly commitListeners = new Set<(line: string) => void>()
@@ -77,11 +99,24 @@ export class HintsController {
     this.acceptKey = options.acceptKey ?? 'tab'
     this.enabled = options.enabled ?? true
     this.echoTimeoutMs = options.echoTimeoutMs ?? 300
-    this.candidateLimit = options.candidateLimit ?? DEFAULT_CANDIDATE_LIMIT
+    this.candidateLimit = Math.max(1, Math.trunc(options.candidateLimit ?? DEFAULT_CANDIDATE_LIMIT))
   }
 
   get display(): HintDisplay {
     return this.current
+  }
+
+  /** 当前浮层应列出的候选视图；受提示开关、回显对齐、alternate 与 Esc 抑制约束。 */
+  candidates(): CandidateView[] {
+    if (!this.isVisible()) return []
+    return this.cappedEntries().map((entry) => entry.view)
+  }
+
+  /** 当前高亮项在候选视图里的下标；列表未展开时为 0。 */
+  get selectedIndex(): number {
+    const count = this.cappedEntries().length
+    if (count === 0) return 0
+    return Math.min(Math.max(this.selected, 0), count - 1)
   }
 
   onDisplay(listener: (display: HintDisplay) => void): () => void {
@@ -106,6 +141,9 @@ export class HintsController {
 
   setCandidateLimit(limit: number): void {
     this.candidateLimit = Math.max(1, Math.trunc(limit))
+    // 上限变化会改变浮层可见行数：夹住高亮并同步给浮层。
+    this.selected = this.selectedIndex
+    this.emit()
   }
 
   /** xterm onData：用户键入（含粘贴）的原始文本。 */
@@ -158,8 +196,8 @@ export class HintsController {
     const action = decideKeyAction(
       {
         hintsEnabled: this.enabled,
-        candidateCount: this.current.candidateCount,
-        listVisible: false,
+        candidateCount: this.isVisible() ? this.entries.length : 0,
+        listVisible: this.listOpen,
         // 回显对齐态下光标必然在行尾；任何光标移动都会先让模型进入未知态。
         cursorAtEnd: true,
         lineNonEmpty: this.echo.line.length > 0,
@@ -170,7 +208,7 @@ export class HintsController {
     if (!action.consume) return false
 
     if (action.acceptHint) {
-      this.accept()
+      this.acceptHighlighted()
       return true
     }
     if (action.send !== undefined) {
@@ -183,8 +221,19 @@ export class HintsController {
       }
       return true
     }
-    // 消费但不发送：Esc 关闭提示；方向键只在候选列表展开时出现，MVP 不展开列表。
+    // 消费但不发送：Esc 关闭浮层（抑制当前行）；方向键只在候选列表展开时被 decide-key 放行到这里。
     if (event.key === 'Escape') this.suppress()
+    else if (event.key === 'ArrowUp') this.moveSelection(-1)
+    else if (event.key === 'ArrowDown') this.moveSelection(1)
+    return true
+  }
+
+  /** 鼠标点击浮层里的第 index 项：走与 Tab 相同的整行重写路径。 */
+  acceptCandidate(index: number): boolean {
+    if (!this.isVisible()) return false
+    const entry = this.cappedEntries()[index]
+    if (!entry) return false
+    this.acceptEntry(entry)
     return true
   }
 
@@ -210,19 +259,38 @@ export class HintsController {
     this.commitListeners.clear()
   }
 
+  private get listOpen(): boolean {
+    return this.isVisible() && this.entries.length > 1
+  }
+
+  private isVisible(): boolean {
+    return (
+      this.enabled &&
+      canShowHints(this.echo) &&
+      this.echo.line.length > 0 &&
+      this.echo.line !== this.suppressedLine &&
+      this.entries.length > 0
+    )
+  }
+
+  private cappedEntries(): CandidateEntry[] {
+    return this.entries.slice(0, this.candidateLimit)
+  }
+
   private commitEnter(): void {
     this.dispatch({ t: 'enter' })
     this.clearCandidates()
     this.afterEvent()
   }
 
-  private accept(): void {
-    const set = this.candidates
-    const total = (set?.total ?? 0) + this.rewrites.length
-    if (total !== 1) return
-    const candidate = set?.total === 1 ? set.candidates[0] : undefined
-    const rewrite = this.rewrites.length === 1 ? this.rewrites[0] : undefined
+  private acceptHighlighted(): void {
+    if (!this.isVisible()) return
+    const entry = this.cappedEntries()[this.selectedIndex]
+    if (entry) this.acceptEntry(entry)
+  }
 
+  private acceptEntry(entry: CandidateEntry): void {
+    const rewrite = entry.rewrite
     if (rewrite) {
       // 加引号等场景要重写整个 token：退格逐字删掉，模型无法对齐，直接进未知态。
       this.sendInternal('\x7f'.repeat(rewrite.eraseCount))
@@ -233,13 +301,24 @@ export class HintsController {
       return
     }
 
-    if (!candidate) return
-    const insert = candidate.text.startsWith(this.echo.line) ? candidate.text.slice(this.echo.line.length) : ''
-    if (!insert) return
+    const insert = entry.text.startsWith(this.echo.line) ? entry.text.slice(this.echo.line.length) : ''
+    if (!insert) {
+      this.clearCandidates()
+      this.afterEvent()
+      return
+    }
     this.sendInternal(insert)
     this.dispatch({ t: 'send', text: insert })
     this.clearCandidates()
     this.afterEvent()
+  }
+
+  private moveSelection(delta: number): void {
+    const count = this.cappedEntries().length
+    if (!this.listOpen || count === 0) return
+    const current = Math.min(Math.max(this.selected, 0), count - 1)
+    this.selected = (((current + delta) % count) + count) % count
+    this.emit()
   }
 
   private sendInternal(text: string): void {
@@ -278,9 +357,10 @@ export class HintsController {
   }
 
   private clearCandidates(): void {
-    this.candidates = null
-    this.rewrites = []
-    this.query = null
+    // 只清候选与高亮；版本号继续递增（不复用）：清空前发出的异步候选回来时对不上当前查询，不会回填。
+    this.entries = []
+    this.selected = 0
+    if (this.query) this.query = { token: this.query.token + 1, input: this.query.input }
   }
 
   private afterEvent(): void {
@@ -294,8 +374,8 @@ export class HintsController {
       this.echo.line.length > 0 &&
       this.echo.line !== this.suppressedLine
     if (!showable) {
-      this.candidates = null
-      this.rewrites = []
+      this.entries = []
+      this.selected = 0
       this.emit()
       return
     }
@@ -307,8 +387,8 @@ export class HintsController {
     try {
       result = this.options.sources(input)
     } catch {
-      this.candidates = null
-      this.rewrites = []
+      this.entries = []
+      this.selected = 0
       this.emit()
       return
     }
@@ -317,8 +397,8 @@ export class HintsController {
         .then((sources) => this.settle(query, sources))
         .catch(() => {
           if (this.query?.token !== query.token) return
-          this.candidates = null
-          this.rewrites = []
+          this.entries = []
+          this.selected = 0
           this.emit()
         })
       return
@@ -328,9 +408,11 @@ export class HintsController {
 
   private settle(query: CandidateQuery, sources: CandidateSources): void {
     const current = this.query
-    if (!current) return
+    // 过期结果直接丢，绝不用旧输入算出的候选覆盖当前提示（token 与输入快照都要对上）。
+    if (!current || current.token !== query.token || current.input !== query.input) return
     // 能直接画虚影的路径候选是普通后缀；带引号的是「重写 token」候选，不参与前缀匹配。
-    const suffixPaths = (sources.paths ?? []).filter((path) => path.text.startsWith(query.input))
+    const paths = sources.paths ?? []
+    const suffixPaths = paths.filter((path) => path.text.startsWith(query.input))
     const seeds = [
       ...sources.seeds,
       ...suffixPaths.map((path) => ({
@@ -340,11 +422,28 @@ export class HintsController {
         useCount: path.useCount,
       })),
     ]
-    const settled = settleQuery(current, { token: query.token, input: query.input, seeds }, this.candidateLimit)
-    // 过期结果直接丢，绝不用旧输入算出的候选覆盖当前提示。
-    if (!settled) return
-    this.candidates = settled
-    this.rewrites = (sources.paths ?? []).filter((path) => !path.text.startsWith(query.input))
+    // 重写型路径候选与普通候选进同一份列表：先合并，再按同一套规则去重、排序，上限作用在合并后的全集上。
+    const normal = buildCandidateSet(query.input, seeds, Number.MAX_SAFE_INTEGER)
+    const entries: CandidateEntry[] = normal.candidates.map((candidate) => ({
+      ...candidate,
+      view: toView(query.input, candidate),
+    }))
+    const seen = new Set(entries.map((entry) => entry.text))
+    for (const path of paths) {
+      if (path.text.startsWith(query.input)) continue
+      if (seen.has(path.text)) continue
+      seen.add(path.text)
+      const seed: CandidateSeed = {
+        text: path.text,
+        source: 'path',
+        lastUsed: path.lastUsed,
+        useCount: path.useCount,
+      }
+      entries.push({ ...seed, rewrite: path, view: toView(query.input, seed) })
+    }
+    entries.sort(compareCandidates)
+    this.entries = entries
+    this.selected = 0
     this.emit()
   }
 
@@ -355,23 +454,14 @@ export class HintsController {
   }
 
   private computeDisplay(): HintDisplay {
-    const set = this.candidates
-    const rewrites = this.rewrites
-    const total = (set?.total ?? 0) + rewrites.length
-    const visible =
-      this.enabled &&
-      canShowHints(this.echo) &&
-      this.echo.line.length > 0 &&
-      this.echo.line !== this.suppressedLine &&
-      total > 0
-    if (!visible || !set) return { ...EMPTY_DISPLAY, line: this.echo.line }
+    if (!this.isVisible()) return { ...EMPTY_DISPLAY, line: this.echo.line }
 
-    if (total !== 1) {
-      return { line: this.echo.line, ghostText: null, candidateCount: total }
+    if (this.entries.length !== 1) {
+      return { line: this.echo.line, ghostText: null, candidateCount: this.entries.length }
     }
-    const candidate = set.total === 1 ? set.candidates[0] : undefined
-    if (!candidate) return { line: this.echo.line, ghostText: null, candidateCount: 1 }
-    const ghost = candidate.text.startsWith(this.echo.line) ? candidate.text.slice(this.echo.line.length) : null
+    const entry = this.entries[0]
+    if (!entry || entry.rewrite) return { line: this.echo.line, ghostText: null, candidateCount: 1 }
+    const ghost = entry.text.startsWith(this.echo.line) ? entry.text.slice(this.echo.line.length) : null
     return { line: this.echo.line, ghostText: ghost || null, candidateCount: 1 }
   }
 }

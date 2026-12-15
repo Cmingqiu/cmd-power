@@ -49,6 +49,13 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* 主机列表整体 overflow: hidden，外扩焦点框会被裁掉；改成内缩焦点框让键盘焦点可见。 */
+.host-list__connect:focus-visible,
+.host-list__remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -70,6 +77,14 @@ select {
 input:focus,
 select:focus {
   outline: 1px solid var(--accent);
+}
+
+/* 键盘焦点统一用更醒目的 focus-visible 轮廓（上面 1px 只留给鼠标聚焦）。 */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .banner {
@@ -110,107 +125,6 @@ select:focus {
   background: var(--accent);
   opacity: 0.5;
   outline: none;
-}
-
-.terminal-pane {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* 每个标签一个 xterm 实例，全部保持挂载：切换时只切换可见性，滚动位置与光标自然保留。 */
-.terminal-stack {
-  position: absolute;
-  inset: 0;
-}
-
-.terminal-layer {
-  position: absolute;
-  inset: 0;
-}
-
-.terminal-layer:not(.terminal-layer--active) {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-/* 行内虚影：独立 DOM 覆盖层，不参与 xterm 的缓冲与光标。 */
-.hint-ghost {
-  position: absolute;
-  display: none;
-  z-index: 2;
-  pointer-events: none;
-  white-space: pre;
-  color: var(--text-dim);
-  opacity: 0.85;
-}
-
-.hint-ghost__measure {
-  position: absolute;
-  left: 0;
-  top: 0;
-  visibility: hidden;
-  white-space: pre;
-  pointer-events: none;
-}
-
-.terminal-host {
-  height: 100%;
-  padding: 6px 8px;
-  /* 留白与 xterm 画布用同一令牌，否则 padding 带会露出与终端不同的底色。 */
-  background: var(--bg-window);
-}
-
-.terminal-shell {
-  position: relative;
-  height: 100%;
-}
-
-.terminal-tools {
-  position: absolute;
-  top: 2px;
-  right: 8px;
-  z-index: 3;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.terminal-tools > button {
-  padding: 1px 8px;
-  font-size: 12px;
-  opacity: 0.75;
-}
-
-.terminal-tools > button:hover {
-  opacity: 1;
-}
-
-.terminal-search {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  padding: 2px 6px;
-  background: var(--bg-dialog);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.terminal-search input {
-  width: 170px;
-  padding: 2px 6px;
-  font-size: 12px;
-}
-
-.terminal-search button {
-  padding: 1px 6px;
-  font-size: 12px;
-}
-
-.terminal-search__empty {
-  color: var(--danger);
-  font-size: 11px;
 }
 
 .settings-section {
@@ -274,16 +188,6 @@ textarea {
   padding: 6px 8px;
   width: 100%;
   resize: vertical;
-}
-
-.terminal-hint {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  color: var(--text-dim);
-  font-size: 13px;
 }
 
 .file-pane {

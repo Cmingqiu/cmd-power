@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -40,6 +40,64 @@ async function waitForPortCount(page: Page, count: number): Promise<void> {
       timeout: 20_000,
     })
     .toBeGreaterThanOrEqual(count)
+}
+
+type HighlightGeometry = {
+  bufferType: string
+  cursorRow: number
+  offsetY: number
+  expectedY: number
+  width: number
+  expectedWidth: number
+}
+
+/** 读当前行高亮 decoration 的几何与光标行，验证「整行、锚在光标行」。DOM renderer 下 decoration 是透明 DOM 锚点。 */
+async function highlightGeometry(page: Page): Promise<HighlightGeometry | null> {
+  return page.evaluate(() => {
+    type Cell = { width?: number; height?: number }
+    type Term = {
+      cols: number
+      buffer: { active: { type: string; cursorY: number; baseY: number; viewportY: number } }
+      _core?: { _renderService?: { dimensions?: { css?: { cell?: Cell } } } }
+    }
+    const term = (window as unknown as { __term?: Term }).__term
+    const screen = document.querySelector('.terminal-layer--active .xterm-screen')
+    const decoration = document.querySelector('.terminal-layer--active .xterm-decoration')
+    if (!term || !(screen instanceof HTMLElement) || !(decoration instanceof HTMLElement)) return null
+    const active = term.buffer.active
+    const cell = term._core?._renderService?.dimensions?.css?.cell
+    const screenRect = screen.getBoundingClientRect()
+    const decoRect = decoration.getBoundingClientRect()
+    const row = active.cursorY + active.baseY - active.viewportY
+    return {
+      bufferType: active.type,
+      cursorRow: row,
+      offsetY: decoRect.top - screenRect.top,
+      expectedY: row * (cell?.height ?? 0),
+      width: decoRect.width,
+      expectedWidth: term.cols * (cell?.width ?? 0),
+    }
+  })
+}
+
+async function highlightAligned(page: Page): Promise<boolean> {
+  const geometry = await highlightGeometry(page)
+  if (!geometry || geometry.bufferType !== 'normal') return false
+  return Math.abs(geometry.offsetY - geometry.expectedY) <= 1.5 && Math.abs(geometry.width - geometry.expectedWidth) <= 2
+}
+
+/** 光标行里铺上深色主题实色 #12161b 的单元格数（DOM renderer 会裁剪行尾无内容单元格，所以只断言 >0）。 */
+async function coloredCursorCells(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    type Term = { buffer: { active: { cursorY: number; baseY: number; viewportY: number } } }
+    const term = (window as unknown as { __term?: Term }).__term
+    if (!term) throw new Error('__term 未暴露')
+    const active = term.buffer.active
+    const row = active.cursorY + active.baseY - active.viewportY
+    const rows = document.querySelectorAll('.terminal-layer--active .xterm-rows > div')
+    const cells = [...(rows[row]?.querySelectorAll('span') ?? [])]
+    return cells.filter((cell) => getComputedStyle(cell).backgroundColor === 'rgb(18, 22, 27)').length
+  })
 }
 
 test('上下文栏展示名称/路径/状态，窗口无标题栏且只有一条上下文栏', async () => {
@@ -354,6 +412,209 @@ test('点击上下文栏的关闭键结束应用', async () => {
     await click
   } finally {
     if (!closed) await app.close().catch(() => {})
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('终端水印默认在右下角，200px / 8% 透明，层级低于虚影与工具条', async () => {
+  test.setTimeout(180_000)
+  const userData = await createUserData('cmdpower-shell-watermark-')
+  const app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    await expect(page.getByTestId('ctxbar')).toBeVisible({ timeout: 20_000 })
+    await waitForPortCount(page, 1)
+
+    const layer = page.locator('.terminal-layer--active')
+    const watermark = layer.getByTestId('term-watermark')
+    await expect(watermark).toBeVisible()
+    await expect(watermark).toHaveAttribute('aria-hidden', 'true')
+
+    const style = await watermark.evaluate((element) => {
+      const computed = getComputedStyle(element)
+      return {
+        position: computed.position,
+        width: computed.width,
+        height: computed.height,
+        opacity: computed.opacity,
+        pointerEvents: computed.pointerEvents,
+        zIndex: Number(computed.zIndex),
+      }
+    })
+    expect(style.position).toBe('absolute')
+    expect(parseFloat(style.width)).toBeCloseTo(200, 0)
+    expect(parseFloat(style.height)).toBeCloseTo(200, 0)
+    expect(parseFloat(style.opacity)).toBeCloseTo(0.08, 2)
+    expect(style.pointerEvents).toBe('none')
+    // 低于 .hint-ghost 的 2；补全浮层为 4、工具条为 3。
+    expect(style.zIndex).toBeLessThan(2)
+
+    // 右下角：与终端区右/下缘只留内边距，且完整落在终端区内。
+    const hostBox = await layer.locator('.terminal-host').boundingBox()
+    const markBox = await watermark.boundingBox()
+    if (!hostBox || !markBox) throw new Error('缺少终端或水印布局盒')
+    const rightGap = hostBox.x + hostBox.width - (markBox.x + markBox.width)
+    const bottomGap = hostBox.y + hostBox.height - (markBox.y + markBox.height)
+    expect(rightGap).toBeGreaterThanOrEqual(16)
+    expect(rightGap).toBeLessThanOrEqual(32)
+    expect(bottomGap).toBeGreaterThanOrEqual(8)
+    expect(bottomGap).toBeLessThanOrEqual(24)
+
+    const z = await page.evaluate(() => {
+      const read = (selector: string): number => {
+        const node = document.querySelector(selector)
+        if (!node) throw new Error(`缺少 ${selector}`)
+        return Number(getComputedStyle(node).zIndex)
+      }
+      return {
+        watermark: read('.terminal-layer--active .term-watermark'),
+        ghost: read('.terminal-layer--active .hint-ghost'),
+        tools: read('.terminal-layer--active .terminal-tools'),
+      }
+    })
+    expect(z.watermark).toBeLessThan(z.ghost)
+    expect(z.watermark).toBeLessThan(z.tools)
+
+    // 多 tab：每个标签各挂一个水印，但只有活动层的水印可见（非活动层整层 visibility: hidden）。
+    await page.getByTestId('rail-new').click()
+    await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: '本地终端' }).click()
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(page.getByTestId('term-watermark')).toHaveCount(2)
+    await expect(page.locator('.terminal-layer--active').getByTestId('term-watermark')).toBeVisible()
+    await expect(page.locator('.terminal-layer:not(.terminal-layer--active)').getByTestId('term-watermark')).toBeHidden()
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('关闭「显示终端水印」后水印消失，重启后保持关闭', async () => {
+  test.setTimeout(180_000)
+  const userData = await createUserData('cmdpower-shell-watermark-off-')
+  const first = await launch(userData)
+  try {
+    const page = await first.firstWindow()
+    await expect(page.getByTestId('ctxbar')).toBeVisible({ timeout: 20_000 })
+    const layer = page.locator('.terminal-layer--active')
+    await expect(layer.getByTestId('term-watermark')).toBeVisible()
+
+    await page.getByRole('button', { name: '设置' }).click()
+    const settings = page.getByRole('dialog', { name: '设置' })
+    await expect(settings).toBeVisible()
+    const toggle = settings.getByLabel('显示终端水印')
+    await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await settings.getByRole('button', { name: '关闭' }).click()
+    await expect(layer.getByTestId('term-watermark')).toHaveCount(0)
+
+    // 设置落盘是 IPC 异步：等 settings.json 真的写入后再关应用，避免关窗竞态。
+    await expect
+      .poll(
+        async () => {
+          try {
+            const raw = JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8')) as {
+              watermarkEnabled?: boolean
+            }
+            return raw.watermarkEnabled
+          } catch {
+            return undefined
+          }
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false)
+  } finally {
+    await first.close().catch(() => {})
+  }
+
+  const saved = JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8')) as { watermarkEnabled?: boolean }
+  expect(saved.watermarkEnabled).toBe(false)
+
+  const second = await launch(userData)
+  try {
+    const page = await second.firstWindow()
+    await expect(page.getByTestId('ctxbar')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.terminal-layer--active').getByTestId('term-watermark')).toHaveCount(0)
+    await page.getByRole('button', { name: '设置' }).click()
+    await expect(page.getByRole('dialog', { name: '设置' }).getByLabel('显示终端水印')).not.toBeChecked()
+  } finally {
+    await second.close().catch(() => {})
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('输入行高亮跟随光标行，失焦移除，alternate buffer 不显示', async () => {
+  test.setTimeout(180_000)
+  const userData = await createUserData('cmdpower-shell-highlight-')
+  const app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    await waitForPortCount(page, 1)
+
+    const layer = page.locator('.terminal-layer--active')
+    const textarea = layer.locator('.xterm-helper-textarea')
+    const decorations = layer.locator('.xterm-decoration')
+
+    // 把焦点移出终端（启动时终端可能已自动聚焦）：高亮必须移除。
+    await page.getByTestId('rail-settings').focus()
+    await expect(decorations).toHaveCount(0)
+    await expect.poll(() => coloredCursorCells(page), { timeout: 10_000 }).toBe(0)
+
+    // 聚焦终端：出现 1 个整行 decoration，锚在光标行。
+    await textarea.focus()
+    await expect(decorations).toHaveCount(1)
+    await expect.poll(() => highlightAligned(page), { timeout: 10_000 }).toBe(true)
+    // 深色主题整行底纹：光标行单元格铺上 #12161b。
+    await expect.poll(() => coloredCursorCells(page), { timeout: 10_000 }).toBeGreaterThan(0)
+
+    // 打开/关闭设置弹层：弹层期间焦点离开终端，高亮消失；焦点回到终端后恢复。
+    await page.getByRole('button', { name: '设置' }).click()
+    const settings = page.getByRole('dialog', { name: '设置' })
+    await expect(settings).toBeVisible()
+    await expect(decorations).toHaveCount(0)
+    await settings.getByRole('button', { name: '关闭' }).click()
+    await expect(settings).toHaveCount(0)
+    await expect(decorations).toHaveCount(0)
+    await textarea.focus()
+    await expect(decorations).toHaveCount(1)
+
+    // 输入并回车：shell 回显 + 执行产生新行（非空行数增加），高亮仍锚在当前光标行。
+    const nonEmptyRows = (): Promise<number> =>
+      page.evaluate(() => {
+        const rows = document.querySelectorAll('.terminal-layer--active .xterm-rows > div')
+        return [...rows].filter((row) => (row.textContent ?? '').trim().length > 0).length
+      })
+    const beforeRows = await nonEmptyRows()
+    await page.keyboard.type('echo t18-highlight')
+    await page.keyboard.press('Enter')
+    await expect.poll(nonEmptyRows, { timeout: 15_000 }).toBeGreaterThan(beforeRows)
+    await expect(activeRows(page)).toContainText('t18-highlight', { timeout: 15_000 })
+    await expect.poll(() => highlightAligned(page), { timeout: 10_000 }).toBe(true)
+    await expect(decorations).toHaveCount(1)
+
+    // 失焦即移除 decoration 与底纹。
+    await page.getByTestId('rail-settings').focus()
+    await expect(decorations).toHaveCount(0)
+    await expect.poll(() => coloredCursorCells(page), { timeout: 10_000 }).toBe(0)
+
+    // 重新聚焦后切到 alternate buffer（vim/less 一类全屏程序）：不显示；切回 normal buffer 恢复。
+    await textarea.focus()
+    await expect(decorations).toHaveCount(1)
+    const writeTerm = (data: string): Promise<void> =>
+      page.evaluate((value) => {
+        const term = (window as unknown as { __term?: { write: (data: string) => void } }).__term
+        if (!term) throw new Error('__term 未暴露')
+        term.write(value)
+      }, data)
+    await writeTerm('\x1b[?1049h')
+    await expect(decorations).toHaveCount(0)
+    await writeTerm('\x1b[?1049l')
+    await expect(decorations).toHaveCount(1)
+    await expect.poll(() => highlightAligned(page), { timeout: 10_000 }).toBe(true)
+  } finally {
+    await app.close()
     await rm(userData, { recursive: true, force: true })
   }
 })
