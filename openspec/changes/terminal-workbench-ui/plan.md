@@ -1,6 +1,8 @@
 # cmdpower 终端工作台 UI 重构 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+>
+> **完成状态口径（2026-12-15）：** 本文件的步骤勾选框是实施期清单，历史过程中未逐项维护，**不代表未完成**；完成状态以同目录 `tasks.md`（35/35）与 `openspec status` 为准——P1–P3 已全部完成并归档前验证（`docs/changes/2026-12-15-p3-metrics-popover-terminal.md`）。
 
 **Goal:** 把 cmdpower 的渲染层换成设计稿里的无标题栏三栏工作台，并补齐会话分组、上下文栏（路径/分支）、双源文件面板与系统指标四项能力，SSH/PTY/补全逻辑行为不变。
 
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Electron 45 + React 19 + xterm 6 + electron-vite，vitest（node 环境）+ Playwright e2e，纯 CSS 设计令牌，无 UI 框架。
 
-**Spec:** `openspec/changes/terminal-workbench-ui/specs/`（6 个能力，35 条 Requirement）；技术决策 `design.md`；视觉基准 `docs/design/terminal-workbench-16x10@2x.png`。
+**Spec:** `openspec/changes/terminal-workbench-ui/specs/`（6 个能力，36 条 Requirement）；技术决策 `design.md`；视觉基准 `docs/design/terminal-workbench-16x10@2x.png`。
 
 ## Global Constraints
 

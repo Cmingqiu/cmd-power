@@ -4,8 +4,8 @@
 |---|---|
 | 日期 | 2026-12-15 |
 | 规模 | N |
-| 改动文件 | 新增 `src/shared/metrics.ts`、`src/main/metrics/index.ts`、`src/renderer/src/shell/CompletionPopover.tsx`、`src/renderer/src/styles/completion.css`、`src/renderer/src/terminal/TerminalWatermark.tsx`、`tests/unit/metrics.test.ts`、`tests/e2e/metrics.spec.ts`；修改 `src/shared/ipc.ts`、`src/preload/index.ts`、`src/main/ipc.ts`、`src/renderer/src/api.ts`、`src/renderer/src/App.tsx`、`src/renderer/src/shell/StatusBar.tsx`、`src/renderer/src/styles/statusbar.css`、`src/renderer/src/hints/{candidates,controller,decide-key}.ts`、`src/renderer/src/terminal/{TerminalView.tsx,xterm.ts}`、`src/renderer/src/styles/{terminal,statusbar,files}.css`、`src/renderer/src/styles.css`、`src/renderer/src/SettingsDialog.tsx`、`src/renderer/src/main.tsx`、`tests/unit/hints-{candidates,controller,decide-key}.test.ts`、`tests/e2e/{hints,shell}.spec.ts`、`README.md`、`openspec/changes/terminal-workbench-ui/tasks.md` |
-| 验证 | 已通过 `pnpm typecheck`、`pnpm lint`、`pnpm test`（42 files / 502 tests）、`pnpm test:e2e`（`electron-vite build` + Playwright：46 passed / 4 skipped，2.7m）；1920×1200 截图与 `docs/design/terminal-workbench-16x10@2x.png` 并排比对。未覆盖：`real-target.spec.ts` 3 例（需真实 Linux 目标）、`packaged.spec.ts` 安装包静默安装 1 例 |
+| 改动文件 | 新增 `src/shared/metrics.ts`、`src/main/metrics/index.ts`、`src/renderer/src/shell/CompletionPopover.tsx`、`src/renderer/src/styles/completion.css`、`src/renderer/src/terminal/TerminalWatermark.tsx`、`src/renderer/src/terminal/theme.ts`、`tests/unit/metrics.test.ts`、`tests/unit/terminal-theme.test.ts`、`tests/e2e/metrics.spec.ts`；修改 `src/shared/ipc.ts`、`src/preload/index.ts`、`src/main/ipc.ts`、`src/main/localfs/index.ts`、`src/renderer/src/api.ts`、`src/renderer/src/App.tsx`、`src/renderer/src/shell/StatusBar.tsx`、`src/renderer/src/styles/statusbar.css`、`src/renderer/src/hints/{candidates,controller,decide-key}.ts`、`src/renderer/src/terminal/{TerminalView.tsx,xterm.ts}`、`src/renderer/src/styles/{terminal,statusbar,files}.css`、`src/renderer/src/styles.css`、`src/renderer/src/SettingsDialog.tsx`、`src/renderer/src/main.tsx`、`tests/unit/{hints-candidates,hints-controller,hints-decide-key,localfs}.test.ts`、`tests/e2e/{connect,errors,hints,local-terminal,metrics,panel-resize,security,shell,terminal}.spec.ts`、`README.md`、`docs/acceptance-checklist.md`、`openspec/changes/terminal-workbench-ui/{tasks,design,plan}.md`、`openspec/changes/terminal-workbench-ui/specs/{completion-popover,terminal-context}/spec.md` |
+| 验证 | 已通过 `pnpm typecheck`、`pnpm lint`、`pnpm test`（43 files / 517 tests）、`pnpm test:e2e`（`electron-vite build` + Playwright：54 例，50 passed / 4 skipped，2.9m）、`openspec validate terminal-workbench-ui --strict`；1920×1200 截图与 `docs/design/terminal-workbench-16x10@2x.png` 并排比对。未覆盖：`real-target.spec.ts` 3 例（需真实 Linux 目标）、`packaged.spec.ts` 安装包静默安装 1 例；人工项见 `docs/acceptance-checklist.md` |
 
 ## 改了什么
 
@@ -107,13 +107,27 @@ sequenceDiagram
   end
 ```
 
+## 验证后修正（/openspec-verify-change，2026-12-15）
+
+首轮 openspec verify 报 6 个 WARNING 与 5 个 SUGGESTION（无 CRITICAL）。随后按 W1–W6 修正并把口径写回 spec/design；S5（a11y 范围外缺口）留待后续。
+
+- **W1 终端配色规范**：新增 `terminal/theme.ts`，xterm ANSI 色板按语义映射——深色 red/green/yellow 等于 `--err/--ok/--warn`（`#e2837a/#6fcf9f/#ddb16e`），其余取低饱和色；浅色用同色相更深变体（`#c0524a/#1f8a63/#946616`，对浅底对比 ≥4:1）；光标改青绿；应用提示改为 `✗ 连接失败` / `⚠ 进程已退出` / `⚠ 会话已关闭`。`terminal-context` spec 与 design D10 补充了「语法着色由远端 shell 输出、应用负责 ANSI 语义色板与自身提示」的边界。测试：`tests/unit/terminal-theme.test.ts`（6 例）+ `tests/e2e/terminal.spec.ts` 主题用例。
+- **W2/W3 浮层口径**：`completion-popover` spec 写实 `acceptKey='off'` 只读例外（Tab/接受键透传、点击仍接受）与首行空间不足时下翻（不遮输入行、不越出终端），并新增对应场景；`acceptKey='off'` 单测与首行下翻 e2e 原本已存在；design D8 重写为实际键位路径、锚定规则与 `acceptKey` 口径。`completion-popover` 的 Requirement 由 4 条拆为 5 条（接受键语义独立）。
+- **W4 本地提示**：根因是本地 shell 的 focus reporting 让 xterm 经 `onData` 发出 `\x1b[I`/`\x1b[O`，`HintsController.input` 把它当 control 事件导致回显模型进入 unknown。修复为在 `HintsController.input` 忽略这两种焦点报告（字节仍发远端）；方向键等其他 ESC 行为不变。新增 `hints-controller` 4 个单测 + `local-terminal.spec.ts` 的 cmd 提示 e2e（不先按 Enter，首行直接出浮层）；PSReadLine 行内预测仍按既有策略静默降级，spec/design/README 已写明。
+- **W5 场景测试**：localfs 导出 `toLocalFsError` 并新增 EACCES/EPERM→`E_LOCALFS_DENIED` 等 4 个单测；e2e 补齐文件面板+会话栏折叠状态重启恢复、远端「跟随不可用」文案、状态点四态（connecting/failed/connected/closed）、真实采样器 SSH RTT（连上显示 `N ms`、切本地即 `—`、切回恢复）；`security.spec.ts` 改为 40 个顶层键完整白名单 + 新命名空间方法断言。
+- **W6 design 对齐**：D6 改 `echo` 探测与级别变化推送、`metrics:setTarget` 即时清旧 RTT、`CMDPOWER_TEST_METRICS`；D9 改 `#RRGGBB`/`height` + 预乘实色 + textarea 焦点事件；D10 改 `styles.css` 仍保留遗留规则的事实；Requirement 计数 35→36。
+- **S1–S4**：plan.md 顶部注明步骤框不维护、以 tasks.md 为准；`local-terminal.spec.ts` 过时标题修正；`docs/acceptance-checklist.md` 旧口径（300px/60%/顶栏 ☰/状态栏 shell 名）同步；README 补本地提示限制。
+- **S5 未处理**：弹窗焦点陷阱/初始聚焦/Esc、TreeView 方向键导航、aria-live、rail tablist 语义、Menu Tab 移出关闭等仍留待后续任务（本轮 task 3.9 只要求 Tab 顺序/aria-label/focus-visible/reduced-motion）。
+
+验证：`pnpm typecheck`、`pnpm lint`、`pnpm test`（43 files / 517 tests）、`pnpm test:e2e`（54 例：50 passed / 4 skipped，2.9m）、`openspec validate --strict` 全部通过；需求计数 36 条 / 80 个场景。
+
 ## 风险与未验证项
 
-- **首行下翻与折行输入**：上方不足 44px 时浮层翻到输入行下方，与 spec「锚定在上方」的字面表述不同（物理上不可满足时的取舍）；输入折成多行时锚点取光标屏幕行，浮层会盖住同一逻辑行上半段（xterm 公共 API 拿不到逻辑行起点，ghost-overlay 同样如此）。
-- **本地终端的提示/浮层**：本轮 e2e 的虚影/浮层只覆盖 SSH 夹具。实测本地 PowerShell（PSReadLine 预测文本写入缓冲）与 `cmd.exe` 下用用户片段未出虚影/浮层，疑与本地 ConPTY 回显对齐有关，P3 未修复也未单独覆盖。`real-target.spec.ts`（真实 Linux）与打包安装为 skipped。
-- **acceptKey 的边角**：`acceptKey='off'` 时列表里 Tab 仍透传、不自动接受（与「关闭接受」设置一致；鼠标点击仍接受）；配置为右方向键/Ctrl+Space 时 Tab 在列表里仍接受，但底部图例始终写 `Tab 接受`（off 时隐藏该项）。
+- **首行下翻与折行输入**：首行上方空间不足时浮层翻到输入行下方（spec/design 已写明并有用例）；输入折成多行时锚点取光标屏幕行，浮层会盖住同一逻辑行上半段（xterm 公共 API 拿不到逻辑行起点，ghost-overlay 同样如此），属已知限制。
+- **本地终端的提示/浮层**：focus report 问题已修（`HintsController.input` 忽略 `\x1b[I`/`\x1b[O`，cmd e2e 覆盖）；本地 PowerShell 7 的 PSReadLine 行内预测会把建议文本写进缓冲，仍按既有策略静默降级（spec/design/README 已说明，未修）。SSH 与 cmd 的提示由 e2e 覆盖；`real-target.spec.ts`（真实 Linux）与打包安装为 skipped。
+- **acceptKey 的边角**：`acceptKey='off'` 时列表里 Tab 仍透传、不自动接受（spec/design 已作为只读例外记录；鼠标点击仍接受）；配置为右方向键/Ctrl+Space 时 Tab 在列表里仍接受，底部图例非 off 时始终写 `Tab 接受`（off 时隐藏该项）。
 - **候选上限为 1**：多候选仍按多候选处理（不画虚影、浮层只显示 1 行），`candidateCount` 保持截断前总数。
-- **指标推送**：CPU/内存首轮无基线时 CPU 为 `null`，`start()` 的首次 tick 可能早于窗口创建而丢失，状态栏最迟约 2s 后出现数值；RTT 探测命令用 `echo`（design D6 写的是 `:`），阈值推送按展示精度 + RTT 5ms/级别变化，与 design 的「RTT ≥5ms」略有出入（多保留级别变化）。`CMDPOWER_TEST_METRICS=1` 是测试专用开关。
+- **指标推送**：CPU/内存首轮无基线时 CPU 为 `null`，`start()` 的首次 tick 可能早于窗口创建而丢失，状态栏最迟约 2s 后出现数值；RTT 探测命令用 `echo`、阈值推送按展示精度 + RTT 5ms/级别变化，design D6 已同步。`CMDPOWER_TEST_METRICS=1` 是测试专用开关。
 - **渲染细节**：浮层定位读取 xterm 渲染服务的私有单元格尺寸（读不到时回退到屏幕尺寸/行列数）；高亮使用 `registerDecoration` 的 `#RRGGBB` 预乘色，深色 `#12161b` 对比很弱（设计意图），WebGL 下的实际观感未做像素断言；多实例 `BrandMark` 会重复 `brand-mark-*` SVG 渐变 id。
 - **未做的 A11y 范围**：弹窗无焦点陷阱/初始聚焦/Esc/焦点归还、TreeView 无方向键树导航且每行都是 Tab 停靠点、FilesPane 无 aria-live、rail 的 tablist 结构不完整、Menu 打开后 Tab 移出不会自动关——均记录待后续任务。
 - **环境**：只在 Windows 11 验证；e2e 过程中既有「最大化三键」用例出现过一次环境性 flake，单跑与全量重跑均通过。
@@ -124,8 +138,9 @@ sequenceDiagram
 |---|---|
 | `pnpm typecheck` | 通过（无输出） |
 | `pnpm lint` | 通过（无输出） |
-| `pnpm test` | 42 files / 502 tests passed |
-| `pnpm test:e2e` | `electron-vite build` 成功；Playwright 50 例：46 passed、4 skipped（3 real-target + 1 packaged 静默安装）、0 failed，2.7m |
-| 目标用例（过程中） | `metrics.spec.ts` 5 passed；`hints.spec.ts` 5 passed；`shell.spec.ts` 8 passed；`settings.spec.ts` 1 passed |
+| `pnpm test` | 43 files / 517 tests passed |
+| `pnpm test:e2e` | `electron-vite build` 成功；Playwright 54 例：50 passed、4 skipped（3 real-target + 1 packaged 静默安装）、0 failed，2.9m |
+| `openspec validate terminal-workbench-ui --strict` | valid（36 条 Requirement / 80 个场景） |
+| 目标用例（过程中） | `metrics.spec.ts` 6 passed（含真实 SSH RTT）；`hints.spec.ts` 5 passed；`shell.spec.ts` 8 passed；`terminal.spec.ts` 3 passed（含主题色板）；`local-terminal.spec.ts` 4 passed（含 cmd 提示）；`panel-resize.spec.ts` 3 passed；`security/connect/errors` 各 1 passed；`settings.spec.ts` 1 passed |
 | 视觉比对 | 1920×1200 截图 `.scratch/p3-shell-popover.png` 与 `docs/design/terminal-workbench-16x10@2x.png` 并排：栏宽、上下文栏、浮层（上方/首行下方）、状态栏三项、水印、文件面板与 rail 的层级和配色一致；差异仅允许的「底部无输入卡」（输入留在 xterm 内，由输入行高亮承接）、终端内容与路径/分支为夹具数据差异 |
 | 截图脚本 | 临时 e2e `tests/e2e/p3-visual.spec.ts`（已删除，未入库）；截图留在 gitignored 的 `.scratch/` |
