@@ -222,6 +222,21 @@ async function sendToPort(page: Page, index: number, text: string): Promise<void
   )
 }
 
+async function waitForPortCount(page: Page, count: number): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __termPorts?: MessagePort[] }).__termPorts?.length ?? 0), {
+      timeout: 20_000,
+    })
+    .toBeGreaterThanOrEqual(count)
+}
+
+/** 本地终端用例（不连 SSH）：等 cmd 提示符稳定再输入。 */
+async function waitForLocalPrompt(page: Page): Promise<void> {
+  await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+  await waitForPortCount(page, 1)
+  await expect(activeRows(page)).toContainText('>', { timeout: 20_000 })
+}
+
 async function connect(page: Page): Promise<void> {
   await page.getByRole('button', { name: '主机' }).click()
   await page.getByRole('dialog', { name: '主机管理' }).getByRole('button', { name: /imported-box/ }).click()
@@ -268,6 +283,8 @@ test.beforeAll(async () => {
     ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
     'utf8',
   )
+  // 本地终端用例用 cmd.exe 避开 PowerShell PSReadLine 的行内预测（它属于既有降级）。
+  await writeFile(join(userData, 'settings.json'), JSON.stringify({ localShell: 'cmd.exe' }), 'utf8')
 })
 
 test.afterAll(async () => {
@@ -275,7 +292,7 @@ test.afterAll(async () => {
   await rm(userData, { recursive: true, force: true })
 })
 
-test('行内虚影、Tab 接受/透传、Esc 取消与历史入库', async () => {
+test('SSH 行内虚影、多候选不弹浮层、Tab 透传、Esc 取消与历史入库', async () => {
   test.setTimeout(180_000)
   const app = await electron.launch({
     args: ['.'],
@@ -311,24 +328,21 @@ test('行内虚影、Tab 接受/透传、Esc 取消与历史入库', async () =>
     await expect(ghost(page)).toBeHidden()
     await enter(page)
 
-    // 多候选：展开浮层、虚影隐藏；候选按最近使用排序（echo only 比 echo one 新）。
+    // 多候选：SSH 不展开浮层，只在行内显示排序最前候选（echo only 比 echo one 新）的剩余文本。
     await type(page, 'echo only')
     await enter(page)
     await expect.poll(historyText, { timeout: 10_000 }).toContain('echo only')
 
     await type(page, 'echo on')
-    await expect(ghost(page)).toBeHidden()
-    const list = popover(page)
-    await expect(list).toBeVisible({ timeout: 10_000 })
-    await expect(completionItem(page, 0)).toContainText('echo only')
-    await expect(completionItem(page, 1)).toContainText('echo one')
-    await expect(completionItem(page, 0)).toHaveAttribute('aria-selected', 'true')
-    await expect(completionItem(page, 0).locator('mark')).toHaveText('on')
-    await expectPopoverAboveInput(page)
-    // Tab 接受高亮项：整行改写为 echo only，浮层关闭，远端没有收到 Tab 字节。
+    await expect(popover(page)).toBeHidden()
+    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toHaveText('ly')
+    await expectGhostAlignedWithInputRow(page)
+    // 多候选时 Tab 不本地接受，而是原样透传给远端；输入行不应被改写成 echo only。
     await page.keyboard.press('Tab')
-    await expect(list).toBeHidden()
-    await expect.poll(() => currentLine(page)).toBe('$ echo only')
+    await expect(popover(page)).toBeHidden()
+    await expect(ghost(page)).toBeHidden()
+    expect((await currentLine(page)).endsWith('echo only')).toBe(false)
     await enter(page)
 
     // Esc 取消：不发送字节，提示消失，输入内容保持原样。
@@ -369,7 +383,7 @@ test('行内虚影、Tab 接受/透传、Esc 取消与历史入库', async () =>
   }
 })
 
-test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter 原样回车', async () => {
+test('SSH 退格与继续输入后提示恢复，无需回车', async () => {
   test.setTimeout(180_000)
   const app = await electron.launch({
     args: ['.'],
@@ -386,6 +400,48 @@ test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter �
     const page = await app.firstWindow()
     await connect(page)
 
+    await type(page, 'docker ps')
+    await enter(page)
+    await expect.poll(historyText, { timeout: 10_000 }).toContain('docker ps')
+
+    await type(page, 'doc')
+    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toHaveText('ker ps')
+    await expectGhostAlignedWithInputRow(page)
+
+    await page.keyboard.press('Backspace')
+    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toHaveText('cker ps')
+    await expect.poll(() => currentLine(page)).toBe('$ do')
+
+    await type(page, 'c')
+    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toHaveText('ker ps')
+    await expect.poll(() => currentLine(page)).toBe('$ doc')
+
+    await enter(page)
+  } finally {
+    await app.close()
+  }
+})
+
+test('本地终端多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter 原样回车', async () => {
+  test.setTimeout(180_000)
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      CMDPOWER_USER_DATA: userData,
+      CMDPOWER_NO_WEBGL: '1',
+      USERPROFILE: userData,
+      HOME: userData,
+    },
+  })
+
+  try {
+    const page = await app.firstWindow()
+    await waitForLocalPrompt(page)
+
     // 建立三条同前缀历史；后写入的排在前面。
     for (const command of ['cand one', 'cand two', 'cand three']) {
       await type(page, command)
@@ -394,7 +450,7 @@ test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter �
 
     const list = popover(page)
 
-    // ↓ 选中第二项（cand two）后 Tab 接受高亮项：输入行被改写、浮层关闭、远端没有收到 Tab 字节。
+    // ↓ 选中第二项（cand two）后 Tab 接受高亮项：输入行被改写、浮层关闭。
     await type(page, 'cand t')
     await expect(list).toBeVisible({ timeout: 10_000 })
     await expect(ghost(page)).toBeHidden()
@@ -411,7 +467,7 @@ test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter �
     await page.keyboard.press('Tab')
     await expect(list).toBeHidden()
     await expect(ghost(page)).toBeHidden()
-    await expect.poll(() => currentLine(page)).toBe('$ cand two')
+    await expect.poll(async () => (await currentLine(page)).endsWith('cand two')).toBe(true)
     await enter(page)
 
     // 点击接受：mousedown 不抢焦点，接受后焦点仍在终端 textarea；此时 cand two 最近使用，排第一。
@@ -421,7 +477,7 @@ test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter �
     await expect(completionItem(page, 1)).toContainText('cand three')
     await completionItem(page, 1).click()
     await expect(list).toBeHidden()
-    await expect.poll(() => currentLine(page)).toBe('$ cand three')
+    await expect.poll(async () => (await currentLine(page)).endsWith('cand three')).toBe(true)
     await expect(page.locator('.terminal-layer--active .xterm-helper-textarea')).toBeFocused()
     await enter(page)
 
@@ -431,7 +487,6 @@ test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter �
     await expect(completionItem(page, 0)).toHaveAttribute('aria-selected', 'true')
     await enter(page)
     await expect(list).toBeHidden()
-    await expect.poll(() => currentLine(page)).toBe('$')
     await expect.poll(historyCommands, { timeout: 10_000 }).toContain('cand t')
 
     // Esc 关闭浮层：不发字节、输入不变；随后 Enter 提交的正是原文 `cand `。
@@ -440,7 +495,7 @@ test('多候选浮层：↑↓ 选择、Tab/点击接受、Esc 关闭、Enter �
     await page.keyboard.press('Escape')
     await expect(list).toBeHidden()
     await expect(ghost(page)).toBeHidden()
-    await expect.poll(() => currentLine(page)).toBe('$ cand')
+    expect((await currentLine(page)).trimEnd().endsWith('cand')).toBe(true)
     await enter(page)
     await expect.poll(historyCommands, { timeout: 10_000 }).toContain('cand ')
 
@@ -587,7 +642,7 @@ test('虚影跟随滚动：光标离开视口时隐藏，滚回底部重新显�
   }
 })
 
-test('候选浮层不遮挡输入行、不溢出终端：首行翻到下方，候选多时内部滚动并跟随滚动显隐', async () => {
+test('本地终端候选浮层不遮挡输入行、不溢出终端：首行翻到下方，候选多时内部滚动并跟随滚动显隐', async () => {
   test.setTimeout(180_000)
   const app = await electron.launch({
     args: ['.'],
@@ -602,7 +657,7 @@ test('候选浮层不遮挡输入行、不溢出终端：首行翻到下方，�
 
   try {
     const page = await app.firstWindow()
-    await connect(page)
+    await waitForLocalPrompt(page)
 
     // 用用户片段造 20 个同前缀候选；把窗口压到最小高度，保证列表必须内部滚动。
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1100, 640))
@@ -610,7 +665,8 @@ test('候选浮层不遮挡输入行、不溢出终端：首行翻到下方，�
     const dialog = page.getByRole('dialog', { name: '设置' })
     await expect(dialog).toBeVisible()
     const snippets = dialog.getByLabel('用户片段（每行一条，可作为补全候选）')
-    const lines = Array.from({ length: 20 }, (_, index) => `overflow-candidate-${String(index + 1).padStart(2, '0')}`)
+    // 短前缀避免命令行在窄终端里折行：折行遇到底部滚动时 shell 会插入光标控制序列，属于既有回显降级边界。
+    const lines = Array.from({ length: 20 }, (_, index) => `oc${String(index + 1).padStart(2, '0')}`)
     await snippets.fill(lines.join('\n'))
     await snippets.blur()
     await dialog.getByRole('button', { name: '关闭' }).click()
@@ -618,11 +674,14 @@ test('候选浮层不遮挡输入行、不溢出终端：首行翻到下方，�
 
     const list = popover(page)
 
-    // 刚连上时提示符在第一行：上方没有空间，浮层翻到输入行下方，仍不遮挡输入行、不越出终端，且内部滚动。
-    await type(page, 'overflow-candidate-')
+    // 清屏让提示符位于首行：上方没有空间，浮层翻到输入行下方，仍不遮挡输入行、不越出终端，且内部滚动。
+    await type(page, 'cls')
+    await enter(page)
+    await expect(activeRows(page)).toContainText('>', { timeout: 10_000 })
+    await type(page, 'oc')
     await expect(list).toBeVisible({ timeout: 10_000 })
     await expect(ghost(page)).toBeHidden()
-    await expect(completionItem(page, 0)).toContainText('overflow-candidate-01')
+    await expect(completionItem(page, 0)).toContainText('oc01')
     await expect(completionItem(page, 19)).toBeAttached()
     const firstRow = await expectPopoverInsideTerminal(page)
     expect(firstRow.popTop).toBeGreaterThanOrEqual(firstRow.rowBottom)
@@ -632,9 +691,11 @@ test('候选浮层不遮挡输入行、不溢出终端：首行翻到下方，�
     await enter(page)
 
     // 造足够回滚并把提示符推到屏幕底部：常规场景锚在输入行上方。
-    await sendToPort(page, 1, Array.from({ length: 60 }, (_, index) => `tick-${index}\n`).join(''))
+    await sendToPort(page, 0, Array.from({ length: 60 }, (_, index) => `echo tick-${index}\r`).join(''))
     await expect(activeRows(page)).toContainText('tick-59', { timeout: 10_000 })
-    await type(page, 'overflow-candidate-')
+    // 等 cmd 把所有命令处理完、提示符回到光标行再输入，避免键入回显与批量输出交错。
+    await expect.poll(async () => (await currentLine(page)).trimEnd().endsWith('>'), { timeout: 15_000 }).toBe(true)
+    await type(page, 'oc')
     await expect(list).toBeVisible({ timeout: 10_000 })
     await expectPopoverAboveInput(page)
     await expectListScrolls(page)

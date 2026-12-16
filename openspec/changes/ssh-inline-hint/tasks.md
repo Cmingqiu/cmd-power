@@ -25,8 +25,8 @@
 
 ## 5. e2e 适配与端到端验证
 
-- [ ] 5.1 调整 `tests/e2e/hints.spec.ts`：依赖候选浮层的用例改在本地终端标签执行；SSH 用例改为断言不出现 `[data-testid="completion-popover"]`、显示行内虚影、方向键与 Tab 透传，并保留唯一候选接受与 Esc/Enter 语义验证。
-- [ ] 5.2 新增 SSH e2e 用例：建立历史 `docker ps`，输入 `doc` 断言虚影 `ker ps`，按退格断言虚影 `cker ps`，继续输入 `c` 断言虚影 `ker ps`，全程不按回车且远端回显行正确。
+- [x] 5.1 调整 `tests/e2e/hints.spec.ts`：依赖候选浮层的用例改在本地终端标签执行；SSH 用例改为断言不出现 `[data-testid="completion-popover"]`、显示行内虚影、方向键与 Tab 透传，并保留唯一候选接受与 Esc/Enter 语义验证。
+- [x] 5.2 新增 SSH e2e 用例：建立历史 `docker ps`，输入 `doc` 断言虚影 `ker ps`，按退格断言虚影 `cker ps`，继续输入 `c` 断言虚影 `ker ps`，全程不按回车且远端回显行正确。
 - [ ] 5.3 运行 `pnpm test`、`pnpm typecheck`、`pnpm lint`、`pnpm test:e2e` 全部通过；在 `NO_WEBGL=1` 与默认 WebGL 下核对虚影对齐。
 
 ## 6. 收尾
