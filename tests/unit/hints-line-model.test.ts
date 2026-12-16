@@ -211,3 +211,72 @@ describe('reduceEcho（回显对齐）', () => {
     expect(state).toEqual(createEchoState())
   })
 })
+
+describe('reduceEcho（退格编辑）', () => {
+  it('已对齐时删掉行尾一个 Unicode 码点并保持可编辑态', () => {
+    const aligned = feed([
+      { t: 'send', text: 'doc' },
+      { t: 'output', text: 'doc' },
+      { t: 'erase' },
+    ]).state
+    expect(aligned.mode).toBe('editing')
+    expect(aligned.line).toBe('do')
+    expect(canShowHints(aligned)).toBe(true)
+
+    const emoji = feed([
+      { t: 'send', text: 'a😀' },
+      { t: 'output', text: 'a😀' },
+      { t: 'erase' },
+    ]).state
+    expect(emoji.line).toBe('a')
+    expect(emoji.mode).toBe('editing')
+  })
+
+  it('空行退格不改变已对齐状态', () => {
+    const { state } = feed([{ t: 'erase' }])
+    expect(state).toEqual(createEchoState())
+    expect(canShowHints(state)).toBe(true)
+  })
+
+  it('存在未回显字符时退格进入未知态', () => {
+    const pending = feed([
+      { t: 'send', text: 'do' },
+      { t: 'output', text: 'do' },
+      { t: 'send', text: 'c' },
+      { t: 'erase' },
+    ]).state
+    expect(pending.mode).toBe('unknown')
+    expect(canShowHints(pending)).toBe(false)
+  })
+
+  it('回车等待回显时退格进入未知态', () => {
+    const { state } = feed([
+      { t: 'send', text: 'ls' },
+      { t: 'enter' },
+      { t: 'erase' },
+    ])
+    expect(state.mode).toBe('unknown')
+    expect(canShowHints(state)).toBe(false)
+  })
+
+  it('未知态下退格保持未知态', () => {
+    const unknown = feed([
+      { t: 'send', text: 'x' },
+      { t: 'output', text: 'y' },
+    ]).state
+    const { state } = feed([{ t: 'erase' }], unknown)
+    expect(state.mode).toBe('unknown')
+    expect(state.line).toBe('')
+  })
+
+  it('回车提交的是退格后的行', () => {
+    const { state, committed } = feed([
+      { t: 'send', text: 'doc' },
+      { t: 'output', text: 'doc' },
+      { t: 'erase' },
+      { t: 'enter' },
+    ])
+    expect(committed).toEqual(['do'])
+    expect(state.mode).toBe('editing')
+  })
+})
