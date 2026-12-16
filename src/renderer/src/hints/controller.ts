@@ -465,11 +465,20 @@ export class HintsController {
     if (!this.isVisible()) return { ...EMPTY_DISPLAY, line: this.echo.line }
 
     if (this.entries.length !== 1) {
-      return { line: this.echo.line, ghostText: null, candidateCount: this.entries.length }
+      const ghost = this.inlineOnly ? this.bestPresentableGhost() : null
+      return { line: this.echo.line, ghostText: ghost, candidateCount: this.entries.length }
     }
     const entry = this.entries[0]
     if (!entry || entry.rewrite) return { line: this.echo.line, ghostText: null, candidateCount: 1 }
     const ghost = entry.text.startsWith(this.echo.line) ? entry.text.slice(this.echo.line.length) : null
     return { line: this.echo.line, ghostText: ghost || null, candidateCount: 1 }
+  }
+
+  /** 只画能按当前输入前缀延伸的候选；重写型路径候选没有虚影，跳过它取下一个。 */
+  private bestPresentableGhost(): string | null {
+    const entry = this.entries.find(
+      (candidate) => !candidate.rewrite && candidate.text.startsWith(this.echo.line) && candidate.text.length > this.echo.line.length,
+    )
+    return entry ? entry.text.slice(this.echo.line.length) : null
   }
 }
