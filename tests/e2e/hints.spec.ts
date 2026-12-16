@@ -46,6 +46,59 @@ async function currentLine(page: Page): Promise<string> {
   })
 }
 
+type GhostGeometry = {
+  rowTop: number
+  rowHeight: number
+  ghostTop: number
+  ghostBottom: number
+  ghostHeight: number
+  lineHeight: number
+  color: string
+  opacity: string
+}
+
+/** 虚影与输入行垂直对齐：行框与单元格同高同顶，颜色/透明度保持现有样式。 */
+async function ghostGeometry(page: Page): Promise<GhostGeometry> {
+  const geometry = await page.evaluate(() => {
+    const term = (window as unknown as { __term?: DebugTerm }).__term
+    const layer = document.querySelector('.terminal-layer--active')
+    const screen = layer?.querySelector('.xterm-screen')
+    const ghost = layer?.querySelector('.hint-ghost')
+    if (!term || !(screen instanceof HTMLElement) || !(ghost instanceof HTMLElement)) return null
+    const buffer = term.buffer.active
+    const row = buffer.cursorY + buffer.baseY - buffer.viewportY
+    const screenRect = screen.getBoundingClientRect()
+    const ghostRect = ghost.getBoundingClientRect()
+    const rowHeight = screenRect.height / term.rows
+    const style = getComputedStyle(ghost)
+    return {
+      rowTop: screenRect.top + row * rowHeight,
+      rowHeight,
+      ghostTop: ghostRect.top,
+      ghostBottom: ghostRect.bottom,
+      ghostHeight: ghostRect.height,
+      lineHeight: Number.parseFloat(style.lineHeight),
+      color: style.color,
+      opacity: style.opacity,
+    }
+  })
+  if (!geometry) throw new Error('拿不到虚影或终端的几何信息')
+  return geometry
+}
+
+async function expectGhostAlignedWithInputRow(page: Page): Promise<void> {
+  const geometry = await ghostGeometry(page)
+  const rowCenter = geometry.rowTop + geometry.rowHeight / 2
+  const ghostCenter = (geometry.ghostTop + geometry.ghostBottom) / 2
+  expect(Math.abs(geometry.ghostTop - geometry.rowTop)).toBeLessThanOrEqual(1)
+  expect(Math.abs(geometry.ghostHeight - geometry.rowHeight)).toBeLessThanOrEqual(1)
+  expect(Math.abs(geometry.lineHeight - geometry.rowHeight)).toBeLessThanOrEqual(1)
+  expect(Math.abs(ghostCenter - rowCenter)).toBeLessThanOrEqual(1)
+  // 颜色与透明度保持改动前的现有样式（.hint-ghost 的 --text-dim / 0.85）。
+  expect(geometry.color).toBe('rgb(125, 133, 143)')
+  expect(geometry.opacity).toBe('0.85')
+}
+
 type PopoverGeometry = {
   rowTop: number
   rowBottom: number
@@ -250,6 +303,7 @@ test('行内虚影、Tab 接受/透传、Esc 取消与历史入库', async () =>
     await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
     await expect(ghost(page)).toHaveText('e')
     await expect(popover(page)).toBeHidden()
+    await expectGhostAlignedWithInputRow(page)
 
     // Tab 接受：补全文本发到远端，远端没有收到 Tab 字节（否则这一行会多出制表符）。
     await page.keyboard.press('Tab')
