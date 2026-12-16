@@ -57,6 +57,8 @@ export type HintsControllerOptions = {
   enabled?: boolean
   echoTimeoutMs?: number
   candidateLimit?: number
+  /** SSH 会话只画行内虚影，不展开候选浮层；按键也不为列表导航而拦截。 */
+  inlineOnly?: boolean
 }
 
 const EMPTY_DISPLAY: HintDisplay = { line: '', ghostText: null, candidateCount: 0 }
@@ -86,6 +88,7 @@ export class HintsController {
   private acceptKey: AcceptKey
   private enabled: boolean
   private readonly echoTimeoutMs: number
+  private readonly inlineOnly: boolean
   private candidateLimit: number
   private selected = 0
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -99,6 +102,7 @@ export class HintsController {
     this.acceptKey = options.acceptKey ?? 'tab'
     this.enabled = options.enabled ?? true
     this.echoTimeoutMs = options.echoTimeoutMs ?? 300
+    this.inlineOnly = options.inlineOnly ?? false
     this.candidateLimit = Math.max(1, Math.trunc(options.candidateLimit ?? DEFAULT_CANDIDATE_LIMIT))
   }
 
@@ -108,7 +112,7 @@ export class HintsController {
 
   /** 当前浮层应列出的候选视图；受提示开关、回显对齐、alternate 与 Esc 抑制约束。 */
   candidates(): CandidateView[] {
-    if (!this.isVisible()) return []
+    if (!this.isVisible() || this.inlineOnly) return []
     return this.cappedEntries().map((entry) => entry.view)
   }
 
@@ -264,7 +268,7 @@ export class HintsController {
   }
 
   private get listOpen(): boolean {
-    return this.isVisible() && this.entries.length > 1
+    return !this.inlineOnly && this.isVisible() && this.entries.length > 1
   }
 
   private isVisible(): boolean {
