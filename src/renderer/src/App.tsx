@@ -497,6 +497,7 @@ export default function App() {
                           else terminalRefs.current.delete(tab.id)
                         }}
                         hostId={tab.host.id}
+                        kind={tab.kind}
                         settings={settings}
                         homeDir={tab.sessionId ? homeDirs[tab.sessionId] : undefined}
                         historyEntries={() => historyRef.current}

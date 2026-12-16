@@ -7,6 +7,7 @@ import type { HistoryEntry } from '../hints/history-rules'
 import { historySeeds } from '../hints/history-rules'
 import { pathCandidates, type PathEntry } from '../hints/path-candidates'
 import CompletionPopover from '../shell/CompletionPopover'
+import type { TabKind } from '../tabs'
 import { createGhostOverlay, type GhostOverlay } from './ghost-overlay'
 import TerminalWatermark from './TerminalWatermark'
 import { createTerminal, type TerminalBundle } from './xterm'
@@ -21,6 +22,8 @@ export type TerminalHandle = {
 
 type Props = {
   hostId: string
+  /** SSH 会话只在行内显示虚影；本地终端才展开候选浮层。 */
+  kind: TabKind
   settings: AppSettings
   homeDir?: string
   /** 提示来源：命令历史全局共享、路径按主机隔离、片段来自设置。 */
@@ -102,19 +105,21 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
       }
     }
 
+    const inlineOnly = latest.current.kind === 'ssh'
     const controller = new HintsController({
       send: (data) => sendInput(data),
       sources: buildSources,
       enabled: latest.current.settings.hintsEnabled,
       acceptKey: latest.current.settings.acceptKey,
       candidateLimit: latest.current.settings.candidateLimit,
+      inlineOnly,
     })
     controllerRef.current = controller
     const overlay = createGhostOverlay(host, term)
     overlayRef.current = overlay
     const detachDisplay = controller.onDisplay((display) => {
-      // 多候选展开浮层时虚影必须隐藏；关闭后按原规则（唯一候选/重写型）恢复。
-      const open = display.candidateCount > 1
+      // 多候选展开浮层时虚影必须隐藏；SSH 不展开浮层，虚影由控制器直接给出。
+      const open = !inlineOnly && display.candidateCount > 1
       overlay.setText(open ? null : display.ghostText)
       const views = open ? controller.candidates() : []
       const selectedIndex = open ? controller.selectedIndex : 0
