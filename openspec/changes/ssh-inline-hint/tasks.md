@@ -32,4 +32,4 @@
 ## 6. 收尾
 
 - [x] 6.1 勾选 `tasks.md` 并通过 `openspec validate ssh-inline-hint`。
-- [ ] 6.2 按仓库约定生成本次改动的 `change-doc` 文档，记录验证证据。
+- [x] 6.2 按仓库约定生成本次改动的 `change-doc` 文档，记录验证证据。
