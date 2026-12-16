@@ -36,8 +36,6 @@ import {
   defaultGroup,
   hostIdsOf,
   LOCAL_HOST_ID,
-  LOCAL_TAB_TITLE,
-  rememberGroup,
   renameTab,
   setSession,
   setStatus,
@@ -224,19 +222,10 @@ export default function App() {
     [updateSettings],
   )
 
-  /**
-   * 新建会话的有效分组：输入优先，留空沿用最近分组，再没有就本地归 Local、SSH 归主机名。
-   * 最近分组先落本地状态，下一次打开新建弹窗立刻能预填。
-   */
+  /** 新建会话的有效分组：显式输入优先，留空按会话类型固定归 Local / SSH，不沿用旧分组。 */
   const createGroup = useCallback(
-    (kind: 'local' | 'ssh', hostName: string, raw: string): string => {
-      const group = raw.trim() || defaultGroup(kind, hostName, settings.recentGroups)
-      const recentGroups = rememberGroup(settings.recentGroups, group)
-      setSettings({ ...settings, recentGroups })
-      updateSettings({ recentGroups })
-      return group
-    },
-    [settings, updateSettings],
+    (kind: 'local' | 'ssh', raw: string): string => raw.trim() || defaultGroup(kind),
+    [],
   )
 
   /** 分组折叠按名字独立记录；同样先落本地状态，再整张表写盘。 */
@@ -604,17 +593,16 @@ export default function App() {
       {dialogOpen && (
         <HostsDialog
           hosts={hosts}
-          recentGroups={settings.recentGroups}
           onAdd={addHost}
           onRemove={removeHost}
           onRename={renameHost}
           onConnect={(host, group) => {
             setDialogOpen(false)
-            openTab(host, createGroup('ssh', host.name, group))
+            openTab(host, createGroup('ssh', group))
           }}
           onLocal={(group) => {
             setDialogOpen(false)
-            openLocalTab(createGroup('local', LOCAL_TAB_TITLE, group))
+            openLocalTab(createGroup('local', group))
           }}
           onKnownHosts={() => {
             setDialogOpen(false)

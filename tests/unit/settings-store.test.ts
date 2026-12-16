@@ -128,10 +128,8 @@ describe('SettingsStore', () => {
       const loaded = await store.read()
       expect(loaded.railWidth).toBe(252)
       expect(loaded.watermarkEnabled).toBe(true)
-      expect(loaded.recentGroups).toEqual([])
-      const patched = await store.update({ filesCollapsed: true, recentGroups: ['Frontend'] })
+      const patched = await store.update({ filesCollapsed: true })
       expect(patched.filesCollapsed).toBe(true)
-      expect(patched.recentGroups).toEqual(['Frontend'])
       expect(patched.fontSize).toBe(loaded.fontSize)
     } finally {
       await rm(directory, { recursive: true, force: true })
@@ -148,13 +146,33 @@ describe('SettingsStore', () => {
       expect(settings.railWidth).toBe(252)
       expect(settings.filesCollapsed).toBe(false)
       expect(settings.collapsedGroups).toEqual({})
-      expect(settings.recentGroups).toEqual([])
       expect(settings.watermarkEnabled).toBe(true)
 
       await store.update({ railWidth: 100 })
       expect((await store.read()).railWidth).toBe(220)
       await store.update({ railWidth: 999 })
       expect((await store.read()).railWidth).toBe(320)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('旧设置文件残留 recentGroups 时被忽略，更新后不再写回', async () => {
+    const directory = await tempDir()
+    try {
+      await writeFile(
+        join(directory, 'settings.json'),
+        JSON.stringify({ schemaVersion: 1, recentGroups: ['Frontend'] }),
+        'utf8',
+      )
+      const store = new SettingsStore(directory)
+      const loaded = await store.read()
+      expect('recentGroups' in loaded).toBe(false)
+
+      await store.update({ railWidth: 300 })
+      const raw = JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8')) as Record<string, unknown>
+      expect('recentGroups' in raw).toBe(false)
+      expect(raw.railWidth).toBe(300)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

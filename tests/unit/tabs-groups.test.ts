@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addLocalTab, addTab, defaultGroup, groupsOf, initialTabs, rememberGroup, setGroup, type Tab } from '../../src/renderer/src/tabs'
+import { addLocalTab, addTab, defaultGroup, groupsOf, initialTabs, setGroup, type Tab } from '../../src/renderer/src/tabs'
 
 const tab = (id: string, group: string): Tab => ({
   id, kind: 'local', host: { id: 'local', name: '本地终端', host: 'localhost', port: 0, username: '', authKind: 'password', hasStoredSecret: false, source: 'manual' },
@@ -17,21 +17,14 @@ describe('groupsOf', () => {
 })
 
 describe('defaultGroup', () => {
-  it('优先最近分组', () => {
-    expect(defaultGroup('local', '本地终端', ['Backend', 'Frontend'])).toBe('Backend')
+  it('本地终端归 Local、SSH 会话归 SSH', () => {
+    expect(defaultGroup('local')).toBe('Local')
+    expect(defaultGroup('ssh')).toBe('SSH')
   })
-  it('没有最近分组时本地归 Local、SSH 归主机名', () => {
-    expect(defaultGroup('local', '本地终端', [])).toBe('Local')
-    expect(defaultGroup('ssh', 'prod-01', [])).toBe('prod-01')
-  })
-})
-
-describe('rememberGroup', () => {
-  it('去重、最新在前、上限 8', () => {
-    const list = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
-    expect(rememberGroup(list, 'd')).toEqual(['d', 'a', 'b', 'c', 'e', 'f', 'g', 'h'])
-    expect(rememberGroup(list, 'z')).toHaveLength(8)
-    expect(rememberGroup(list, 'z')[0]).toBe('z')
+  it('不再沿用最近分组或主机名', () => {
+    const legacyCall = defaultGroup as (kind: 'local' | 'ssh', hostName: string, recentGroups: readonly string[]) => string
+    expect(legacyCall('local', '本地终端', ['Backend', 'Frontend'])).toBe('Local')
+    expect(legacyCall('ssh', 'prod-01', ['Backend'])).toBe('SSH')
   })
 })
 
@@ -43,7 +36,7 @@ describe('setGroup', () => {
 })
 
 describe('addTab 默认分组', () => {
-  it('省略 group 的 SSH 标签归到主机名', () => {
+  it('省略 group 的 SSH 标签归到 SSH 分组', () => {
     const state = addTab(initialTabs(), {
       id: 'prod',
       kind: 'ssh',
@@ -51,7 +44,7 @@ describe('addTab 默认分组', () => {
       title: 'prod-01',
       status: 'connecting',
     })
-    expect(state.tabs[0]?.group).toBe('prod-01')
+    expect(state.tabs[0]?.group).toBe('SSH')
   })
 
   it('本地标签归到 Local 分组', () => {

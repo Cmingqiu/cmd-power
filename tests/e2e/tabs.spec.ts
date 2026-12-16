@@ -60,6 +60,7 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   // —— 标签一：导入主机，补密码 + 首次信任指纹 ——
   await page.getByRole('button', { name: '主机' }).click()
   const hostsDialog = page.getByRole('dialog', { name: '主机管理' })
+  await expect(hostsDialog.getByLabel('分组')).toHaveValue('')
   await hostsDialog.getByRole('button', { name: /imported-box/ }).click()
 
   const passwordDialog = page.getByRole('dialog', { name: '输入密码' })
@@ -71,6 +72,11 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   await expect(hostKeyDialog).toBeVisible({ timeout: 15_000 })
   await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
   await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+  // 未填写分组时 SSH 会话归入固定 SSH 分组，而不是按主机名建组。
+  const sshGroup = page.locator('.group').filter({ has: page.getByTestId('group-SSH') })
+  await expect(sshGroup.getByTestId('tab-imported-box')).toBeVisible()
+  await expect(page.getByTestId('group-imported-box')).toHaveCount(0)
 
   const firstPanelHost = await page.locator('.file-pane__host').getAttribute('data-host-id')
 

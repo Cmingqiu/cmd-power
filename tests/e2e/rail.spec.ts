@@ -355,7 +355,74 @@ test('会话行右键菜单：移动分组、改名与关闭', async () => {
   }
 })
 
-test('新建会话：分组输入预填最近分组、留空自动归组', async () => {
+test('移动分组弹框：覆盖整窗、不被遮挡，取消与点击移动均可完成', async () => {
+  test.setTimeout(180_000)
+  const userData = await mkdtemp(join(tmpdir(), 'cmdpower-rail-modal-'))
+  const app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    await expect(rail(page)).toBeVisible({ timeout: 20_000 })
+
+    // 再开一个本地终端，移动后两个分组都保留，便于核对计数。
+    const createDialog = await openNewSession(page)
+    await createDialog.getByRole('button', { name: '本地终端' }).click()
+    await expect(page.getByTestId('group-Local')).toContainText('2')
+
+    const row = page.getByTestId('tab-本地终端')
+    const openMoveDialog = async () => {
+      await row.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: '移动到分组…' }).click()
+      const dialog = page.getByRole('dialog', { name: '移动到分组' })
+      await expect(dialog).toBeVisible()
+      return dialog
+    }
+
+    let moveDialog = await openMoveDialog()
+
+    // 遮罩铺满视口；旧实现会被 .rail-column 的 backdrop-filter 限制在会话栏内。
+    const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    const backdropBox = await page.locator('.dialog-backdrop').boundingBox()
+    if (!backdropBox) throw new Error('弹框遮罩没有 boundingBox')
+    expect(backdropBox.x).toBeCloseTo(0, 0)
+    expect(backdropBox.y).toBeCloseTo(0, 0)
+    expect(backdropBox.width).toBeCloseTo(viewport.width, 0)
+    expect(backdropBox.height).toBeCloseTo(viewport.height, 0)
+
+    // 弹框主体、输入框与按钮都不越出视口，操作区没有被工作区裁掉。
+    const parts = [
+      moveDialog.locator('.dialog'),
+      moveDialog.getByLabel('分组'),
+      moveDialog.getByRole('button', { name: '取消', exact: true }),
+      moveDialog.getByRole('button', { name: '移动', exact: true }),
+    ]
+    for (const part of parts) {
+      const box = await part.boundingBox()
+      if (!box) throw new Error('弹框部件没有 boundingBox')
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+    }
+
+    // 取消：关闭弹框，会话仍在原分组。
+    await moveDialog.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(moveDialog).toBeHidden()
+    await expect(page.getByTestId('group-Local')).toContainText('2')
+
+    // 移动：点击按钮（不是 Enter）完成；被遮挡时 Playwright 的命中检测会让点击失败。
+    moveDialog = await openMoveDialog()
+    await moveDialog.getByLabel('分组').fill('Backend')
+    await moveDialog.getByRole('button', { name: '移动', exact: true }).click()
+    await expect(moveDialog).toBeHidden()
+    await expect(page.getByTestId('group-Backend')).toContainText('1')
+    await expect(page.getByTestId('group-Local')).toContainText('1')
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('新建会话：分组输入默认留空、不沿用最近分组，显式分组仍生效', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-rail-prefill-'))
   const app = await launch(userData)
@@ -363,24 +430,29 @@ test('新建会话：分组输入预填最近分组、留空自动归组', async
     const page = await app.firstWindow()
     await expect(rail(page)).toBeVisible({ timeout: 20_000 })
 
-    // 首次启动没有最近分组：输入框为空，留空建会话按自动规则进 Local。
+    // 首次启动：输入框为空，留空建本地终端归入 Local。
     let dialog = await openNewSession(page)
     await expect(dialog.getByLabel('分组')).toHaveValue('')
     await dialog.getByRole('button', { name: '本地终端' }).click()
     await expect(page.getByTestId('group-Local')).toContainText('2')
 
-    // 在 Frontend 建会话后，再次打开预填 Frontend。
+    // 显式在 Frontend 建会话后，再次打开输入框仍为空；留空仍归 Local，不沿用 Frontend。
     await newLocalSession(page, 'Frontend')
     dialog = await openNewSession(page)
-    await expect(dialog.getByLabel('分组')).toHaveValue('Frontend')
+    await expect(dialog.getByLabel('分组')).toHaveValue('')
+    await dialog.getByRole('button', { name: '本地终端' }).click()
+    await expect(page.getByTestId('group-Local')).toContainText('3')
+    await expect(page.getByTestId('group-Frontend')).toContainText('1')
+
+    // 显式填写分组仍然生效，且不影响下一次新建的默认值。
+    dialog = await openNewSession(page)
+    await expect(dialog.getByLabel('分组')).toHaveValue('')
     await dialog.getByLabel('分组').fill('Backend')
     await dialog.getByRole('button', { name: '本地终端' }).click()
     await expect(page.getByTestId('group-Backend')).toContainText('1')
     expect(await groupTop(page, 'group-Frontend')).toBeLessThan(await groupTop(page, 'group-Backend'))
-
-    // 最近分组随创建刷新：再打开预填 Backend。
     dialog = await openNewSession(page)
-    await expect(dialog.getByLabel('分组')).toHaveValue('Backend')
+    await expect(dialog.getByLabel('分组')).toHaveValue('')
     await dialog.getByRole('button', { name: '关闭' }).click()
   } finally {
     await app.close()

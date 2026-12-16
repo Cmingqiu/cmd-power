@@ -1,11 +1,10 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { AddHostInput, HostKeyPromptPayload, HostSummary } from '../../shared/ipc'
 import { describeFailure } from './error-text'
 
 export function HostsDialog(props: {
   hosts: HostSummary[]
-  /** 最近使用的分组：新建会话的分组输入默认值。 */
-  recentGroups: string[]
   onAdd: (input: AddHostInput) => Promise<void>
   onRemove: (hostId: string) => Promise<void>
   onRename: (hostId: string, name: string) => Promise<void>
@@ -22,8 +21,8 @@ export function HostsDialog(props: {
   const [password, setPassword] = useState('')
   const [privateKeyPath, setPrivateKeyPath] = useState('')
   const [remember, setRemember] = useState(true)
-  /** 新建会话的分组：留空按自动规则（本地 → Local，SSH → 主机名）。 */
-  const [group, setGroup] = useState(props.recentGroups[0] ?? '')
+  /** 新建会话的分组：留空按自动规则（本地 → Local，SSH → SSH）；不预填旧分组。 */
+  const [group, setGroup] = useState('')
   const [busy, setBusy] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renamingValue, setRenamingValue] = useState('')
@@ -100,7 +99,7 @@ export function HostsDialog(props: {
             <input
               value={group}
               onChange={(event) => setGroup(event.target.value)}
-              placeholder="留空自动归组：本地终端 → Local，SSH → 主机名"
+              placeholder="留空自动归组：本地终端 → Local，SSH → SSH"
             />
           </label>
         </div>
@@ -315,7 +314,9 @@ export function PromptDialog(props: {
   onCancel: () => void
 }) {
   const [value, setValue] = useState(props.initialValue ?? '')
-  return (
+  // 模态层挂到 body：调用方可能位于带 backdrop-filter/transform 的容器内，
+  // 那会为 position: fixed 后代创建包含块和层叠上下文，把弹框裁进容器并压到其它区域之下。
+  return createPortal(
     <div className="dialog-backdrop" role="dialog" aria-label={props.title}>
       <div className="dialog dialog--narrow">
         <h2>{props.title}</h2>
@@ -339,7 +340,8 @@ export function PromptDialog(props: {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

@@ -9,6 +9,8 @@ export const LOCAL_HOST_ID = 'local'
 export const LOCAL_TAB_TITLE = '本地终端'
 /** 本地会话的默认分组；与标签标题分开，分组是归类，标题是会话名。 */
 export const LOCAL_GROUP = 'Local'
+/** SSH 会话的固定默认分组；显式输入的分组仍可覆盖，分组不随主机名变化。 */
+export const SSH_GROUP = 'SSH'
 
 /** 本地标签的伪主机：真实主机清单里不存在，只用于复用按主机分区的状态。 */
 export const LOCAL_HOST: HostSummary = {
@@ -64,7 +66,7 @@ export function initialTabs(): TabsState {
 
 export function addTab(state: TabsState, tab: TabInput): TabsState {
   // 同一主机可以开多个标签，标题带上序号，关闭/重命名时才不会认错。
-  const group = tab.group ?? defaultGroup(tab.kind, tab.host.name, [])
+  const group = tab.group ?? defaultGroup(tab.kind)
   return { tabs: [...state.tabs, { ...tab, group, title: uniqueTitle(state.tabs, tab.title) }], activeId: tab.id }
 }
 
@@ -195,16 +197,9 @@ export function groupsOf(state: TabsState): GroupView[] {
   return [...groups].map(([name, tabs]) => ({ name, tabs, count: tabs.length }))
 }
 
-/** 新建会话的默认分组：最近用过的分组优先，否则本地归 Local、SSH 归主机名。 */
-export function defaultGroup(kind: TabKind, hostName: string, recentGroups: readonly string[]): string {
-  const [recent] = recentGroups
-  if (recent) return recent
-  return kind === 'local' ? LOCAL_GROUP : hostName
-}
-
-/** 记住最近使用的分组：去重、最新在前，最多保留 8 个。 */
-export function rememberGroup(recentGroups: readonly string[], name: string): string[] {
-  return [name, ...recentGroups.filter((group) => group !== name)].slice(0, 8)
+/** 新建会话的默认分组：本地固定归 Local、SSH 固定归 SSH，不沿用最近分组或主机名。 */
+export function defaultGroup(kind: TabKind): string {
+  return kind === 'local' ? LOCAL_GROUP : SSH_GROUP
 }
 
 /** 只改目标标签的分组；未知 id 或分组未变化时原样返回。 */

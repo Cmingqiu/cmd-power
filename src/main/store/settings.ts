@@ -79,10 +79,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
           ),
         )
       : DEFAULT_SETTINGS.collapsedGroups
-  // 只做类型收敛；去重与截断由渲染层归约器负责，主进程不重复该策略。
-  const recentGroups = Array.isArray(value.recentGroups)
-    ? value.recentGroups.filter((item): item is string => typeof item === 'string')
-    : DEFAULT_SETTINGS.recentGroups
   return {
     hintsEnabled: bool(value.hintsEnabled, DEFAULT_SETTINGS.hintsEnabled),
     acceptKey: pick(value.acceptKey, ACCEPT_KEYS, DEFAULT_SETTINGS.acceptKey),
@@ -110,7 +106,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
     filesCollapsed: bool(value.filesCollapsed, DEFAULT_SETTINGS.filesCollapsed),
     railWidth: clampedInteger(value.railWidth, DEFAULT_SETTINGS.railWidth, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH),
     collapsedGroups,
-    recentGroups,
     watermarkEnabled: bool(value.watermarkEnabled, DEFAULT_SETTINGS.watermarkEnabled),
     sidebarCollapsed: bool(value.sidebarCollapsed, DEFAULT_SETTINGS.sidebarCollapsed),
     localShell: text(value.localShell, DEFAULT_SETTINGS.localShell),
