@@ -100,6 +100,9 @@ export function createGhostOverlay(host: HTMLElement, term: Terminal): GhostOver
       element.style.display = 'none'
       return
     }
+    // 用单元格高度做行高（与 xterm DOM 行、字形在单元格内垂直居中的度量一致）；
+    // 用无单位的 lineHeight 倍数会把行框缩到字号×倍数，文字就会比终端输入行偏上。
+    element.style.lineHeight = `${cell.height}px`
     const buffer = term.buffer.active
     // cursorY 相对 baseY（视口底部）；视口往历史滚动后要加上滚过的行数才是屏幕行。
     const row = buffer.cursorY + buffer.baseY - buffer.viewportY
