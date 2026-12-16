@@ -13,7 +13,7 @@
 ## 3. 退格/删除后的提示恢复
 
 - [x] 3.1 在 `tests/unit/hints-line-model.test.ts` 增加 `erase` 用例：已对齐行尾删除一个 Unicode 码点；空行不变；`pending` 非空、`submitted` 或未知态时降级/保持未知态；回车能提交退格后的行。
-- [ ] 3.2 在 `tests/unit/hints-controller.test.ts` 增加交互用例：SSH 显示虚影后按退格，行模型与虚影更新；继续输入后虚影按新输入显示；Delete 键不使提示消失。
+- [x] 3.2 在 `tests/unit/hints-controller.test.ts` 增加交互用例：SSH 显示虚影后按退格，行模型与虚影更新；继续输入后虚影按新输入显示；Delete 键不使提示消失。
 - [ ] 3.3 实现 `line-model.ts` 的 `{ t: 'erase' }` 事件，并在 `controller.ts` 的 `input()` 中把 `\x7f`/`\x08` 映射为 `erase`、`\x1b[3~` 视为行模型无操作，其余控制字节保持 `control`。
 - [ ] 3.4 重跑 `line-model` 与 `controller` 单测，确认新增用例转绿且既有回显/隐私用例不变。
 

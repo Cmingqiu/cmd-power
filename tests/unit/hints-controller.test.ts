@@ -502,6 +502,35 @@ describe('HintsController 候选视图与浮层', () => {
   })
 })
 
+describe('HintsController 退格与继续输入', () => {
+  it('SSH 显示虚影后按退格，虚影按截短后的输入更新', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+
+    harness.controller.input('\x7f')
+    expect(harness.controller.display).toMatchObject({ line: 'do', ghostText: 'cker ps' })
+
+    harness.controller.input('c')
+    harness.controller.output('c')
+    expect(harness.controller.display).toMatchObject({ line: 'doc', ghostText: 'ker ps' })
+  })
+
+  it('Delete 键不让提示消失，继续输入仍按行尾对齐', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+
+    harness.controller.input('\x1b[3~')
+    expect(harness.controller.display).toMatchObject({ line: 'doc', ghostText: 'ker ps' })
+
+    harness.controller.input('k')
+    harness.controller.output('k')
+    expect(harness.controller.display).toMatchObject({ line: 'dock', ghostText: 'er ps' })
+  })
+})
+
 describe('HintsController SSH 行内提示（inlineOnly）', () => {
   it('多候选时以排序最前的可呈现候选生成虚影，不暴露浮层候选', () => {
     const harness = make({ inlineOnly: true })
