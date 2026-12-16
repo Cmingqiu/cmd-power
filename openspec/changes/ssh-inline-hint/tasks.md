@@ -1,6 +1,6 @@
 ## 1. 测试先行：行内提示策略与按键
 
-- [ ] 1.1 在 `tests/unit/hints-controller.test.ts` 增加 `inlineOnly` 用例：多候选时 `ghostText` 为排序最前可前缀延伸候选的剩余文本且 `candidateCount` 仍为候选总数；仅重写型候选时 `ghostText` 为 `null`；多候选下方向键与 Tab 透传、唯一候选 Tab 仍接受。
+- [x] 1.1 在 `tests/unit/hints-controller.test.ts` 增加 `inlineOnly` 用例：多候选时 `ghostText` 为排序最前可前缀延伸候选的剩余文本且 `candidateCount` 仍为候选总数；仅重写型候选时 `ghostText` 为 `null`；多候选下方向键与 Tab 透传、唯一候选 Tab 仍接受。
 - [ ] 1.2 运行 `tests/unit/hints-controller.test.ts`，确认新增用例在实现前失败（红）。
 
 ## 2. SSH 行内提示（inlineOnly）

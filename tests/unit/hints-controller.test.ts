@@ -502,6 +502,60 @@ describe('HintsController 候选视图与浮层', () => {
   })
 })
 
+describe('HintsController SSH 行内提示（inlineOnly）', () => {
+  it('多候选时以排序最前的可呈现候选生成虚影，不暴露浮层候选', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('git config', 10), seed('git commit', 20)] })
+    typeAligned(harness.controller, 'git co')
+    expect(harness.controller.display).toMatchObject({ line: 'git co', ghostText: 'mmit', candidateCount: 2 })
+    expect(harness.controller.candidates()).toEqual([])
+  })
+
+  it('排序最前的是重写型候选时，虚影取后一个可前缀延伸的候选', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({
+      seeds: [seed('cd /var/mysql', 5)],
+      paths: [{ text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 10, useCount: 1 }],
+    })
+    typeAligned(harness.controller, 'cd /var/my')
+    expect(harness.controller.display.ghostText).toBe('sql')
+    expect(harness.controller.display.candidateCount).toBe(2)
+  })
+
+  it('只有重写型候选时不画虚影', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({
+      seeds: [],
+      paths: [
+        { text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 10, useCount: 1 },
+        { text: 'cd "/var/my lib/"', eraseCount: 4, insertText: '"/var/my lib/"', lastUsed: 5, useCount: 1 },
+      ],
+    })
+    typeAligned(harness.controller, 'cd /var/my')
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.display.candidateCount).toBe(2)
+    expect(harness.controller.candidates()).toEqual([])
+  })
+
+  it('多候选时方向键与 Tab 不拦截，唯一候选仍可用 Tab 接受', () => {
+    const multi = make({ inlineOnly: true })
+    multi.setSources({ seeds: [seed('docker ps', 20), seed('docker pull', 10)] })
+    typeAligned(multi.controller, 'dock')
+    expect(multi.controller.display.ghostText).toBe('er ps')
+    expect(multi.controller.keydown(press('ArrowDown'))).toBe(false)
+    expect(multi.controller.keydown(press('ArrowUp'))).toBe(false)
+    expect(multi.controller.keydown(press('Tab'))).toBe(false)
+    expect(multi.sent).toEqual([])
+
+    const single = make({ inlineOnly: true })
+    single.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(single.controller, 'dock')
+    expect(single.controller.keydown(press('Tab'))).toBe(true)
+    expect(single.sent).toEqual(['er ps'])
+    expect(single.sent.join('')).not.toContain('\t')
+  })
+})
+
 describe('HintsController 回车与历史提交', () => {
   it('回车后最后几个字符的回显到齐才提交整行', () => {
     const harness = make()
