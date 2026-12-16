@@ -25,7 +25,9 @@ export type EchoEvent =
   | { t: 'output'; text: string }
   | { t: 'timeout' }
   | { t: 'enter' }
-  /** 发送 Tab / 方向键 / 退格等在远端可能改写整行的按键。 */
+  /** 行尾退格/删除：远端只删掉最后一个字符并回显擦除序列。 */
+  | { t: 'erase' }
+  /** 发送 Tab / 方向键等在远端可能改写整行的按键。 */
   | { t: 'control' }
   /** 进入全屏程序或回显被关闭：调用方从终端拿不到回显，只能整体挂起。 */
   | { t: 'suspend' }
@@ -94,6 +96,20 @@ function timeout(state: EchoState): EchoTransition {
   return { state: unknownState() }
 }
 
+/**
+ * 退格只在「整行已回显对齐」时按本地乐观删除处理：远端对 DEL 的擦除回显序列因 shell/终端而异，
+ * 不解析它们；待回显字符为空时输出会被忽略，本地删掉最后一个码点即可与远端行保持一致。
+ * 有未确认字符或已在未知态时不能信任行内容，仍然降级。
+ */
+function erase(state: EchoState): EchoTransition {
+  if (state.mode !== 'editing') return { state }
+  if (state.submitted || state.pending.length > 0) return { state: unknownState() }
+  if (state.line.length === 0) return { state }
+  const chars = [...state.line]
+  chars.pop()
+  return { state: { ...state, line: chars.join('') } }
+}
+
 function enter(state: EchoState): EchoTransition {
   // 未知态下用户走完一行（例如响应了密码提示），回车就是重新对齐的起点。
   if (state.mode === 'unknown') return { state: createEchoState() }
@@ -115,6 +131,8 @@ export function reduceEcho(state: EchoState, event: EchoEvent): EchoTransition {
       return timeout(state)
     case 'enter':
       return enter(state)
+    case 'erase':
+      return erase(state)
     case 'control':
       return { state: unknownState() }
     case 'suspend':

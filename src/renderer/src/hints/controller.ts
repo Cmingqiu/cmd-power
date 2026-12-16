@@ -157,6 +157,8 @@ export class HintsController {
     // 这不是键入：不参与回显对齐，否则会立刻把模型打成 unknown、首行提示全灭；
     // 字节仍由调用方原样发给远端（不在这里吞数据）。
     if (data === '\x1b[I' || data === '\x1b[O') return
+    // Delete 在行尾本来就不改内容：不派发 control，避免一次无操作把提示打成未知态。
+    if (data === '\x1b[3~') return
     if (data === '\r' || data === '\n') {
       this.commitEnter()
       return
@@ -180,7 +182,12 @@ export class HintsController {
         continue
       }
       const code = char.charCodeAt(0)
-      if (char === '\x7f' || code < 0x20) {
+      if (char === '\x7f' || char === '\x08') {
+        flush()
+        this.dispatch({ t: 'erase' })
+        continue
+      }
+      if (code < 0x20) {
         flush()
         this.dispatch({ t: 'control' })
         continue
