@@ -8,7 +8,7 @@
 - [x] 2.1 在 `HintsControllerOptions` 增加 `inlineOnly`（默认 `false`）；`listOpen` 在 `inlineOnly` 下恒为 `false`，`candidates()` 返回空数组。
 - [x] 2.2 修改 `computeDisplay()`：`inlineOnly` 且多候选时取第一条非重写型、可前缀延伸的候选生成 `ghostText`；本地模式保持多候选 `ghostText = null`。
 - [x] 2.3 `TerminalView` 增加 `kind: TabKind` prop，`App.tsx` 传入 `tab.kind`；控制器构造时绑定 `inlineOnly = kind === 'ssh'`，`onDisplay` 的展开条件改为 `!inlineOnly && display.candidateCount > 1`，确保 SSH 不渲染 `CompletionPopover`。
-- [ ] 2.4 重跑控制器与按键相关单测，确认新增用例转绿且本地浮层旧用例不变。
+- [x] 2.4 重跑控制器与按键相关单测，确认新增用例转绿且本地浮层旧用例不变。
 
 ## 3. 退格/删除后的提示恢复
 
