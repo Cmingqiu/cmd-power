@@ -752,3 +752,40 @@ test('本地终端候选浮层不遮挡输入行、不溢出终端：首行翻�
     await app.close()
   }
 })
+
+test('默认 WebGL 渲染下虚影与输入行对齐', async () => {
+  test.setTimeout(180_000)
+  // 候选来自设置里的片段，避免依赖本地 shell 的回车入库时序。
+  await writeFile(
+    join(userData, 'settings.json'),
+    JSON.stringify({ localShell: 'cmd.exe', snippets: ['echo gl-check'] }),
+    'utf8',
+  )
+  // 与其余用例不同：不设置 CMDPOWER_NO_WEBGL，覆盖真实默认渲染路径。
+  const app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      CMDPOWER_USER_DATA: userData,
+      USERPROFILE: userData,
+      HOME: userData,
+    },
+  })
+
+  try {
+    const page = await app.firstWindow()
+    // WebGL 渲染器没有 .xterm-rows，用缓冲当前行等提示符。
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    await waitForPortCount(page, 1)
+    await expect
+      .poll(async () => (await currentLine(page)).trimEnd().endsWith('>'), { timeout: 20_000 })
+      .toBe(true)
+
+    await type(page, 'echo gl-')
+    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toHaveText('check')
+    await expectGhostAlignedWithInputRow(page)
+  } finally {
+    await app.close()
+  }
+})
