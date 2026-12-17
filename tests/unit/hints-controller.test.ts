@@ -682,3 +682,258 @@ describe('HintsController 路径补全', () => {
     expect(harness.controller.display.candidateCount).toBe(0)
   })
 })
+
+describe('HintsController SSH 持续提示与行恢复', () => {
+  it('已对齐行继续键入时按预测行立即更新虚影，不等远端回显', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+
+    harness.controller.input('k')
+    expect(harness.controller.display).toMatchObject({ line: 'dock', ghostText: 'er ps' })
+    expect(harness.controller.display.candidateCount).toBe(1)
+
+    harness.controller.output('k')
+    expect(harness.controller.display).toMatchObject({ line: 'dock', ghostText: 'er ps' })
+  })
+
+  it('等待回显时退格立即更新提示，并暴露需要屏幕校验的修订号', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    harness.controller.input('k')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+
+    harness.controller.input('\x7f')
+    expect(harness.controller.display).toMatchObject({ line: 'doc', ghostText: 'ker ps' })
+    expect(harness.controller.needsTerminalSnapshot).toBe(true)
+
+    harness.controller.syncTerminalSnapshot(
+      { line: 'doc', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.needsTerminalSnapshot).toBe(false)
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+  })
+
+  it('SSH 预测遇到回显不符或超时后立即隐藏', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+
+    harness.controller.input('k')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+    harness.controller.output('x')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+
+    vi.useFakeTimers()
+    typeAligned(harness.controller, 'doc')
+    harness.controller.input('k')
+    vi.advanceTimersByTime(300)
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+  })
+
+  it('本地终端等待回显期间仍不显示提示，旧语义不被 SSH 预测影响', () => {
+    const harness = make()
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    harness.controller.input('k')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+    harness.controller.output('k')
+    expect(harness.controller.display.ghostText).toBe('er ps')
+  })
+
+  it('光标左右移动后先隐藏，行尾快照自动恢复提示无需回车', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+
+    harness.controller.input('\x1b[D')
+    expect(harness.controller.display.ghostText).toBeNull()
+    expect(harness.controller.needsTerminalSnapshot).toBe(true)
+
+    harness.controller.syncTerminalSnapshot(
+      { line: 'doc', cursorAtEnd: false },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display).toMatchObject({ line: 'doc', ghostText: null, candidateCount: 0 })
+
+    harness.controller.input('\x1b[C')
+    harness.controller.syncTerminalSnapshot(
+      { line: 'doc', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display).toMatchObject({ line: 'doc', ghostText: 'ker ps', candidateCount: 1 })
+  })
+
+  it('空提示符翻看历史后从快照恢复当前行的最佳候选', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('deploy production')] })
+
+    harness.controller.input('\x1b[A')
+    expect(harness.controller.display.candidateCount).toBe(0)
+    harness.controller.syncTerminalSnapshot(
+      { line: 'deploy prod', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display).toMatchObject({ line: 'deploy prod', ghostText: 'uction' })
+    expect(harness.controller.candidates()).toEqual([])
+  })
+
+  it('Ctrl+U 后继续键入，快照必须反映新键入文本才恢复提示', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('git status')] })
+    typeAligned(harness.controller, 'git statux')
+    expect(harness.controller.display.candidateCount).toBe(0)
+
+    harness.controller.input('\x15')
+    harness.controller.input('git st')
+    harness.controller.syncTerminalSnapshot(
+      { line: 'git ', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display.candidateCount).toBe(0)
+
+    harness.controller.syncTerminalSnapshot(
+      { line: 'git st', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display).toMatchObject({ line: 'git st', ghostText: 'atus' })
+  })
+
+  it('远端处理的 Tab 先隐藏，补全行快照返回后按新行恢复最佳虚影', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('git config'), seed('git commit --amend')] })
+    typeAligned(harness.controller, 'git co')
+    expect(harness.controller.display.ghostText).toBe('nfig')
+
+    expect(harness.controller.keydown(press('Tab'))).toBe(false)
+    harness.controller.input('\t')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+
+    harness.controller.syncTerminalSnapshot(
+      { line: 'git commit', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display).toMatchObject({ line: 'git commit', ghostText: ' --amend' })
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.sent).toEqual([])
+  })
+
+  it('迟到修订号的快照被丢弃，不能覆盖之后的新输入', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    harness.controller.input('\x1b[D')
+    const oldRevision = harness.controller.terminalRevision
+    harness.controller.input('k')
+
+    harness.controller.syncTerminalSnapshot({ line: 'dock', cursorAtEnd: true }, oldRevision)
+    expect(harness.controller.display.ghostText).toBeNull()
+
+    harness.controller.syncTerminalSnapshot(
+      { line: 'dock', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display).toMatchObject({ line: 'dock', ghostText: 'er ps' })
+  })
+
+  it('行中间隐藏提示时 Esc/Enter/Tab 不被当作候选按键消费，回到行尾才恢复按键语义', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    harness.controller.input('\x1b[D')
+    harness.controller.syncTerminalSnapshot(
+      { line: 'doc', cursorAtEnd: false },
+      harness.controller.terminalRevision,
+    )
+
+    expect(harness.controller.keydown(press('Escape'))).toBe(false)
+    expect(harness.controller.keydown(press('Enter'))).toBe(false)
+    expect(harness.controller.keydown(press('Tab'))).toBe(false)
+    expect(harness.sent).toEqual([])
+
+    harness.controller.input('\x1b[C')
+    harness.controller.syncTerminalSnapshot(
+      { line: 'doc', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.keydown(press('Escape'))).toBe(true)
+    expect(harness.controller.display.ghostText).toBeNull()
+  })
+
+  it('预测的尾字符未回显前回车不提交，确认完整后才提交整行', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('echo one')] })
+    typeAligned(harness.controller, 'echo o')
+    harness.controller.input('n')
+    harness.controller.input('\r')
+    expect(harness.commits).toEqual([])
+
+    harness.controller.output('n')
+    expect(harness.commits).toEqual(['echo on'])
+  })
+
+  it('屏幕恢复的行只用于显示，回车不写入历史', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('echo one')] })
+    typeAligned(harness.controller, 'echo o')
+    harness.controller.input('\x1b[D')
+    harness.controller.syncTerminalSnapshot(
+      { line: 'echo on', cursorAtEnd: true },
+      harness.controller.terminalRevision,
+    )
+    expect(harness.controller.display.ghostText).toBe('e')
+
+    harness.controller.input('\r')
+    expect(harness.commits).toEqual([])
+  })
+
+  it('新行首次回显确认前不乐观提示，避免密码/回显关闭时泄露候选', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('secret command')] })
+    harness.controller.input('sec')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+
+    harness.controller.output('x')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+    expect(harness.commits).toEqual([])
+  })
+
+  it('SSH 全屏程序期间不提示也不提交，退出后等待新的回显再恢复', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+
+    harness.controller.setAlternate(true)
+    harness.controller.input('k')
+    harness.controller.output('k')
+    harness.controller.input('\r')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+    expect(harness.commits).toEqual([])
+
+    harness.controller.setAlternate(false)
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+    typeAligned(harness.controller, 'doc')
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+  })
+
+  it('提示关闭期间不跟踪 SSH 命令，重新开启后从新的可信回显开始', () => {
+    const harness = make({ inlineOnly: true })
+    harness.setSources({ seeds: [seed('docker ps')] })
+    typeAligned(harness.controller, 'doc')
+
+    harness.controller.setEnabled(false)
+    harness.controller.input('k')
+    harness.controller.output('k')
+    harness.controller.setEnabled(true)
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+
+    harness.controller.input('doc')
+    harness.controller.output('doc')
+    expect(harness.controller.display.ghostText).toBe('ker ps')
+  })
+})

@@ -6,9 +6,16 @@ import { HintsController, type CandidateSources, type CandidateView } from '../h
 import type { HistoryEntry } from '../hints/history-rules'
 import { historySeeds } from '../hints/history-rules'
 import { pathCandidates, type PathEntry } from '../hints/path-candidates'
+import {
+  captureInputAnchor,
+  readInputLine,
+  type InputLineAnchor,
+  type TerminalLineFrame,
+} from '../hints/terminal-line'
 import CompletionPopover from '../shell/CompletionPopover'
 import type { TabKind } from '../tabs'
 import { createGhostOverlay, type GhostOverlay } from './ghost-overlay'
+import { readTerminalLineFrame } from './terminal-frame'
 import TerminalWatermark from './TerminalWatermark'
 import { createTerminal, type TerminalBundle } from './xterm'
 
@@ -35,6 +42,7 @@ type Props = {
 }
 
 const NO_HINTS: CandidateSources = { seeds: [] }
+const SNAPSHOT_QUIET_MS = 40
 
 type SearchState = { open: boolean; query: string; found: boolean }
 
@@ -65,6 +73,10 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
   const portRef = useRef<MessagePort | undefined>(undefined)
   const controllerRef = useRef<HintsController | undefined>(undefined)
   const overlayRef = useRef<GhostOverlay | undefined>(undefined)
+  const anchorRef = useRef<InputLineAnchor | null>(null)
+  const snapshotTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const snapshotRafRef = useRef<number | undefined>(undefined)
+  const afterParsedRef = useRef<(() => void) | undefined>(undefined)
   const sizeHandlers = useRef(props.onResize)
   sizeHandlers.current = props.onResize
   const closeHandlers = useRef(props.onRemoteClose)
@@ -117,6 +129,61 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     controllerRef.current = controller
     const overlay = createGhostOverlay(host, term)
     overlayRef.current = overlay
+
+    const cancelScheduledSnapshot = (): void => {
+      if (snapshotTimerRef.current !== undefined) {
+        clearTimeout(snapshotTimerRef.current)
+        snapshotTimerRef.current = undefined
+      }
+      if (snapshotRafRef.current !== undefined) {
+        cancelAnimationFrame(snapshotRafRef.current)
+        snapshotRafRef.current = undefined
+      }
+    }
+
+    const refreshAnchorFromScreen = (): void => {
+      if (!inlineOnly || controller.needsTerminalSnapshot) return
+      const line = controller.terminalAnchorLine
+      if (line === null) return
+      const frame = readTerminalLineFrame(term)
+      if (!frame) return
+      const next = captureInputAnchor(frame, line)
+      if (next) anchorRef.current = next
+    }
+
+    const takeTerminalSnapshot = (revision: number): void => {
+      if (!inlineOnly || !controller.needsTerminalSnapshot || controller.terminalRevision !== revision) return
+      const frame = readTerminalLineFrame(term)
+      const observed = frame && anchorRef.current ? readInputLine(frame, anchorRef.current) : null
+      controller.syncTerminalSnapshot(observed, revision)
+      if (!controller.needsTerminalSnapshot) refreshAnchorFromScreen()
+    }
+
+    const scheduleTerminalSnapshot = (): void => {
+      if (!inlineOnly) return
+      cancelScheduledSnapshot()
+      const revision = controller.terminalRevision
+      snapshotRafRef.current = requestAnimationFrame(() => {
+        snapshotRafRef.current = undefined
+        snapshotTimerRef.current = setTimeout(() => {
+          snapshotTimerRef.current = undefined
+          takeTerminalSnapshot(revision)
+        }, SNAPSHOT_QUIET_MS)
+      })
+    }
+
+    const afterTerminalParsed = (): void => {
+      if (!inlineOnly) return
+      if (term.buffer.active.type === 'alternate') {
+        anchorRef.current = null
+        cancelScheduledSnapshot()
+        return
+      }
+      if (controller.needsTerminalSnapshot) scheduleTerminalSnapshot()
+      else refreshAnchorFromScreen()
+    }
+    afterParsedRef.current = afterTerminalParsed
+
     const detachDisplay = controller.onDisplay((display) => {
       // 多候选展开浮层时虚影必须隐藏；SSH 不展开浮层，虚影由控制器直接给出。
       const open = !inlineOnly && display.candidateCount > 1
@@ -137,7 +204,19 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     const detachCommit = controller.onCommit((line) => latest.current.onCommandCommitted(line))
 
     const sendUserInput = (data: string): void => {
+      const preLine = inlineOnly
+        ? (controller.terminalAnchorLine ?? (controller.atFreshPrompt ? '' : null))
+        : null
+      const preFrame: TerminalLineFrame | null =
+        inlineOnly && !anchorRef.current && preLine !== null ? readTerminalLineFrame(term) : null
       controller.input(data)
+      if (inlineOnly) {
+        cancelScheduledSnapshot()
+        if (data.includes('\r') || data.includes('\n')) anchorRef.current = null
+        if (controller.needsTerminalSnapshot && !anchorRef.current && preFrame && preLine !== null) {
+          anchorRef.current = captureInputAnchor(preFrame, preLine)
+        }
+      }
       sendInput(data)
     }
 
@@ -152,6 +231,9 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
       }
       // 提示层优先：Tab 接受、Esc 取消、候选可见时的 Enter 都由它决定是否拦截。
       if (controller.keydown(event)) {
+        if (inlineOnly) {
+          if (event.key === 'Enter') anchorRef.current = null
+        }
         // 拦截后必须阻止浏览器默认行为（尤其 Tab 会把焦点移出终端，后续按键就发不到远端）。
         event.preventDefault()
         return false
@@ -201,6 +283,9 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
       detachDisplay()
       detachCommit()
       controller.dispose()
+      cancelScheduledSnapshot()
+      anchorRef.current = null
+      afterParsedRef.current = undefined
       controllerRef.current = undefined
       overlay.dispose()
       overlayRef.current = undefined
@@ -229,6 +314,17 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     if (!bundle) return
     bundle.applySettings(props.settings)
     controllerRef.current?.setEnabled(props.settings.hintsEnabled)
+    if (!props.settings.hintsEnabled) {
+      anchorRef.current = null
+      if (snapshotTimerRef.current !== undefined) {
+        clearTimeout(snapshotTimerRef.current)
+        snapshotTimerRef.current = undefined
+      }
+      if (snapshotRafRef.current !== undefined) {
+        cancelAnimationFrame(snapshotRafRef.current)
+        snapshotRafRef.current = undefined
+      }
+    }
     controllerRef.current?.setAcceptKey(props.settings.acceptKey as AcceptKey)
     controllerRef.current?.setCandidateLimit(props.settings.candidateLimit)
     const proposed = bundle.propose()
@@ -260,6 +356,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
           term?.write(bytes, () => {
             controllerRef.current?.setAlternate(term?.buffer.active.type === 'alternate')
             overlayRef.current?.refresh()
+            afterParsedRef.current?.()
           })
           controllerRef.current?.output(decoder.decode(bytes, { stream: true }))
           return

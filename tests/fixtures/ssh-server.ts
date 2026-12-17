@@ -16,6 +16,192 @@ export type TestServerOptions = {
   sftp?: VirtualFs
   /** 覆盖 exec 通道的应答；不给时沿用固定的 `exec:<command>` 回显。 */
   exec?: (command: string) => TestExecResult | Promise<TestExecResult>
+  /** 可选的可控行编辑器 shell；用于验证 SSH 输入提示在编辑过程中的持续显示与恢复。 */
+  shell?: TestShellControls
+}
+
+export type TestShellControls = {
+  lineEditing?: boolean
+  history?: string[]
+  completions?: Record<string, string>
+  /** 所有远端输出/回显延迟的毫秒数。 */
+  echoDelayMs?: number
+  /** 只延迟下一次回显；消费后清零。 */
+  delayNextEchoMs?: number
+  /** 下一次回显改成首字符不同的文本，用来模拟远端改写/不同步。 */
+  mismatchNextEcho?: boolean
+}
+
+type ShellStream = {
+  write: (text: string) => unknown
+  on: (event: 'data', listener: (data: Buffer) => void) => unknown
+}
+
+function attachControlledShell(stream: ShellStream, controls: TestShellControls): void {
+  const history = [...(controls.history ?? [])]
+  let line = ''
+  let cursor = 0
+  let historyIndex = history.length
+  let echoOn = true
+
+  const emit = (text: string): void => {
+    if (!echoOn || text.length === 0) return
+    let output = text
+    if (controls.mismatchNextEcho) {
+      controls.mismatchNextEcho = false
+      output = (output[0] === 'x' ? 'y' : 'x') + output.slice(1)
+    }
+    const delay = controls.delayNextEchoMs ?? controls.echoDelayMs ?? 0
+    controls.delayNextEchoMs = undefined
+    if (delay > 0) setTimeout(() => stream.write(output), delay)
+    else stream.write(output)
+  }
+
+  const redraw = (): void => {
+    const redrawText = `\r$ ${line}\x1b[K${cursor < line.length ? `\x1b[${line.length - cursor}D` : ''}`
+    emit(redrawText)
+  }
+
+  const replaceLine = (next: string, nextCursor = next.length): void => {
+    line = next
+    cursor = nextCursor
+    redraw()
+  }
+
+  stream.write('$ ')
+  stream.on('data', (data: Buffer) => {
+    const text = data.toString('utf8')
+    if (text === '\x03') return
+    let i = 0
+    let printable = ''
+    const flushPrintable = (): void => {
+      if (!printable) return
+      if (controls.lineEditing && cursor < line.length) {
+        line = line.slice(0, cursor) + printable + line.slice(cursor)
+        cursor += printable.length
+        emit(printable)
+      } else {
+        line += printable
+        cursor = line.length
+        emit(printable)
+      }
+      printable = ''
+    }
+
+    while (i < text.length) {
+      if (text.startsWith('\x1b[3~', i)) {
+        // Delete 在行尾不改内容；受控夹具只需忽略，避免把序列当普通字符插入。
+        i += 4
+        continue
+      }
+      if (text.startsWith('\x1b[D', i) || text.startsWith('\x1bOD', i)) {
+        flushPrintable()
+        if (cursor > 0) {
+          cursor -= 1
+          emit('\x1b[D')
+        }
+        i += 3
+        continue
+      }
+      if (text.startsWith('\x1b[C', i) || text.startsWith('\x1bOC', i)) {
+        flushPrintable()
+        if (cursor < line.length) {
+          cursor += 1
+          emit('\x1b[C')
+        }
+        i += 3
+        continue
+      }
+      if (
+        text.startsWith('\x1b[A', i) ||
+        text.startsWith('\x1b[B', i) ||
+        text.startsWith('\x1bOA', i) ||
+        text.startsWith('\x1bOB', i)
+      ) {
+        flushPrintable()
+        const up = text.startsWith('\x1b[A', i) || text.startsWith('\x1bOA', i)
+        if (up && historyIndex > 0) historyIndex -= 1
+        else if (!up && historyIndex < history.length) historyIndex += 1
+        replaceLine(history[historyIndex] ?? '')
+        i += 3
+        continue
+      }
+
+      const char = text[i]!
+      if (char === '\r' || char === '\n') {
+        flushPrintable()
+        const entered = line
+        if (entered.trim() === '__alt__') {
+          line = ''
+          cursor = 0
+          historyIndex = history.length
+          stream.write('\x1b[?1049h')
+          i += 1
+          continue
+        }
+        if (entered.trim().length > 0 && entered.trim() !== history[history.length - 1]) {
+          history.push(entered)
+        }
+        if (entered.trim() === 'stty -echo') echoOn = false
+        else if (entered.trim() === 'stty echo') echoOn = true
+        line = ''
+        cursor = 0
+        historyIndex = history.length
+        stream.write('\r\n$ ')
+        i += 1
+        continue
+      }
+      if (char === '\x7f' || char === '\x08') {
+        flushPrintable()
+        if (cursor > 0) {
+          line = line.slice(0, cursor - 1) + line.slice(cursor)
+          cursor -= 1
+          redraw()
+        }
+        i += 1
+        continue
+      }
+      if (char === '\t') {
+        flushPrintable()
+        const completed = controls.completions?.[line]
+        if (completed !== undefined) replaceLine(completed)
+        i += 1
+        continue
+      }
+      if (char === '\x15') {
+        flushPrintable()
+        line = line.slice(cursor)
+        cursor = 0
+        redraw()
+        i += 1
+        continue
+      }
+      if (char === '\x17') {
+        flushPrintable()
+        const before = line.slice(0, cursor).replace(/\S+\s*$/, '')
+        line = before + line.slice(cursor)
+        cursor = before.length
+        redraw()
+        i += 1
+        continue
+      }
+      if (char === '\x01' || char === '\x05') {
+        flushPrintable()
+        cursor = char === '\x01' ? 0 : line.length
+        redraw()
+        i += 1
+        continue
+      }
+      if (char.charCodeAt(0) >= 0x20) {
+        printable += char
+        i += 1
+        continue
+      }
+      flushPrintable()
+      i += 1
+    }
+    flushPrintable()
+  })
 }
 
 export type TestExecResult = {
@@ -199,6 +385,10 @@ export async function startTestSshServer(options: TestServerOptions = {}): Promi
         session.on('shell', (acceptShell) => {
           stats.shells += 1
           const stream = acceptShell()
+          if (options.shell) {
+            attachControlledShell(stream, options.shell)
+            return
+          }
           let line = ''
           let echoOn = true
           const prompt = (): void => {

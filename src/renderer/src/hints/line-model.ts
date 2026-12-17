@@ -141,3 +141,238 @@ export function reduceEcho(state: EchoState, event: EchoEvent): EchoTransition {
       return { state: createEchoState() }
   }
 }
+
+export type SshLinePhase = 'editing' | 'resyncing' | 'unknown'
+
+export type SshLineSnapshot = {
+  line: string
+  cursorAtEnd: boolean
+} | null
+
+/**
+ * SSH 专用的行状态：预测行只用于立即显示，确认行才允许提交历史。
+ * resyncing 表示远端可能改写了输入行，正在等 xterm 当前行快照；unknown 表示回显证据已不可信，只能回新行。
+ */
+export type SshLineState = {
+  phase: SshLinePhase
+  trusted: boolean
+  confirmedLine: string
+  predictedLine: string
+  cursorAtEnd: boolean
+  pendingEcho: string
+  submitted: boolean
+  screenCheck: boolean
+  historyEligible: boolean
+  resyncTyped: string
+}
+
+export type SshLineEvent =
+  | { t: 'send'; text: string }
+  | { t: 'output'; text: string }
+  | { t: 'erase' }
+  | { t: 'enter' }
+  | { t: 'control' }
+  | { t: 'timeout' }
+  | { t: 'snapshot'; snapshot: SshLineSnapshot }
+  | { t: 'reset' }
+
+export type SshLineTransition = {
+  state: SshLineState
+  committed?: string
+}
+
+export function createSshLineState(): SshLineState {
+  return {
+    phase: 'editing',
+    trusted: false,
+    confirmedLine: '',
+    predictedLine: '',
+    cursorAtEnd: true,
+    pendingEcho: '',
+    submitted: false,
+    screenCheck: false,
+    historyEligible: true,
+    resyncTyped: '',
+  }
+}
+
+function sshUnknown(): SshLineState {
+  return {
+    ...createSshLineState(),
+    phase: 'unknown',
+    historyEligible: false,
+  }
+}
+
+export function sshCanShowHints(state: SshLineState): boolean {
+  return (
+    state.phase === 'editing' &&
+    state.trusted &&
+    state.cursorAtEnd &&
+    !state.submitted &&
+    state.predictedLine.length > 0
+  )
+}
+
+function sshSend(state: SshLineState, text: string): SshLineState {
+  if (state.phase === 'resyncing') {
+    return { ...state, resyncTyped: state.resyncTyped + text }
+  }
+  if (state.phase === 'unknown' || state.submitted) {
+    return state.phase === 'unknown' ? state : sshUnknown()
+  }
+  if (!state.trusted) {
+    // 新行先只保留待确认文本；第一次非空回显前 predictedLine 仍为空，不能提示。
+    return { ...state, pendingEcho: state.pendingEcho + text }
+  }
+  if (!state.cursorAtEnd) {
+    return { ...state, phase: 'resyncing', pendingEcho: '', resyncTyped: text }
+  }
+  return {
+    ...state,
+    predictedLine: state.predictedLine + text,
+    pendingEcho: state.pendingEcho + text,
+  }
+}
+
+function sshOutput(state: SshLineState, text: string): SshLineTransition {
+  if (state.phase !== 'editing' || state.pendingEcho.length === 0) return { state }
+
+  const pending = state.pendingEcho
+  if (text.startsWith(pending)) {
+    const completedLine = state.trusted ? state.predictedLine : state.confirmedLine + pending
+    if (text.length === pending.length || state.submitted) {
+      if (state.submitted) {
+        return state.historyEligible
+          ? { state: createSshLineState(), committed: completedLine }
+          : { state: createSshLineState() }
+      }
+      return {
+        state: {
+          ...state,
+          confirmedLine: completedLine,
+          predictedLine: completedLine,
+          pendingEcho: '',
+          trusted: true,
+        },
+      }
+    }
+    // 正常等待输入时，回显之外还混入了别的内容，说明远端改写了这一行。
+    return { state: sshUnknown() }
+  }
+
+  if (pending.startsWith(text)) {
+    const pendingEcho = pending.slice(text.length)
+    const confirmedLine = state.confirmedLine + text
+    return {
+      state: {
+        ...state,
+        pendingEcho,
+        confirmedLine,
+        predictedLine: state.trusted ? state.predictedLine : confirmedLine + pendingEcho,
+        trusted: true,
+      },
+    }
+  }
+
+  return { state: state.submitted ? createSshLineState() : sshUnknown() }
+}
+
+function sshErase(state: SshLineState): SshLineState {
+  if (state.phase === 'unknown') return state
+  if (state.phase === 'resyncing') return state
+  if (state.submitted) return sshUnknown()
+  if (!state.trusted) {
+    if (state.pendingEcho.length > 0) return sshUnknown()
+    return state
+  }
+  if (!state.cursorAtEnd) {
+    return { ...state, phase: 'resyncing', pendingEcho: '', resyncTyped: '' }
+  }
+  if (state.predictedLine.length === 0) return state
+
+  const chars = [...state.predictedLine]
+  chars.pop()
+  const predictedLine = chars.join('')
+  let confirmedLine = state.confirmedLine
+  if (confirmedLine.startsWith(predictedLine)) confirmedLine = predictedLine
+  else if (!predictedLine.startsWith(confirmedLine)) confirmedLine = predictedLine
+
+  return {
+    ...state,
+    confirmedLine,
+    predictedLine,
+    pendingEcho: '',
+    screenCheck: true,
+  }
+}
+
+function sshEnter(state: SshLineState): SshLineTransition {
+  if (state.phase !== 'editing' || state.submitted) return { state: createSshLineState() }
+  if (state.pendingEcho.length > 0) return { state: { ...state, submitted: true } }
+
+  const line = state.confirmedLine
+  if (state.historyEligible && line.length > 0) {
+    return { state: createSshLineState(), committed: line }
+  }
+  return { state: createSshLineState() }
+}
+
+function sshSnapshot(state: SshLineState, snapshot: SshLineSnapshot): SshLineState {
+  if (state.phase === 'editing' && state.screenCheck) {
+    if (!snapshot || !snapshot.cursorAtEnd || snapshot.line !== state.predictedLine) return sshUnknown()
+    return {
+      ...state,
+      trusted: true,
+      confirmedLine: state.predictedLine,
+      cursorAtEnd: true,
+      screenCheck: false,
+    }
+  }
+  if (state.phase !== 'resyncing' || !snapshot) return state
+  if (
+    state.resyncTyped.length > 0 &&
+    (!snapshot.line.includes(state.resyncTyped) || snapshot.line === state.predictedLine)
+  ) {
+    return state
+  }
+  return {
+    phase: 'editing',
+    trusted: true,
+    confirmedLine: snapshot.line,
+    predictedLine: snapshot.line,
+    cursorAtEnd: snapshot.cursorAtEnd,
+    pendingEcho: '',
+    submitted: false,
+    screenCheck: false,
+    historyEligible: false,
+    resyncTyped: '',
+  }
+}
+
+export function reduceSshLine(state: SshLineState, event: SshLineEvent): SshLineTransition {
+  switch (event.t) {
+    case 'send':
+      return { state: sshSend(state, event.text) }
+    case 'output':
+      return sshOutput(state, event.text)
+    case 'erase':
+      return { state: sshErase(state) }
+    case 'enter':
+      return sshEnter(state)
+    case 'control':
+      return {
+        state:
+          state.phase === 'editing'
+            ? { ...state, phase: 'resyncing', pendingEcho: '', submitted: false, resyncTyped: '' }
+            : state,
+      }
+    case 'timeout':
+      if (state.phase !== 'editing' || state.pendingEcho.length === 0) return { state }
+      return { state: state.submitted ? createSshLineState() : sshUnknown() }
+    case 'snapshot':
+      return { state: sshSnapshot(state, event.snapshot) }
+    case 'reset':
+      return { state: createSshLineState() }
+  }
+}
