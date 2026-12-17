@@ -255,23 +255,28 @@ test('设置弹框：外观与输入提示控件在浅色下使用浅色表面�
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect.poll(async () => css(panel, 'border-top-color')).toBe('rgba(255, 255, 255, 0.1)')
     expect(await settings).toBeVisible()
-    const darkAfter = {
-      htmlTheme: await page.locator('html').getAttribute('data-theme'),
-      colorScheme: await page.locator('html').evaluate((element) => getComputedStyle(element).colorScheme),
-      backdrop: await css(backdrop, 'background-color'),
-      panelText: await css(panel, 'color'),
-      panelBorder: await css(panel, 'border-top-color'),
-      panelBackground: await css(panel, 'background-image'),
-      panelShadow: await css(panel, 'box-shadow'),
-      headerDivider: await css(header, 'border-bottom-color'),
-      headerBackground: await css(header, 'background-image'),
-      controlBorder: await css(fontSize, 'border-top-color'),
-      fieldBackground: await css(fontFamily, 'background-color'),
-      selectedBackground: await css(selectedTab, 'background-color'),
-      selectedInk: await css(selectedTab, 'color'),
-      buttonBorder: await css(headerAction, 'border-top-color'),
-    }
-    expect(darkAfter).toEqual(darkBefore)
+    // 控件颜色带 0.14s 过渡，切回深色后立即采样会读到中间色；轮询到计算值落定再对基线。
+    await expect
+      .poll(
+        async () => ({
+          htmlTheme: await page.locator('html').getAttribute('data-theme'),
+          colorScheme: await page.locator('html').evaluate((element) => getComputedStyle(element).colorScheme),
+          backdrop: await css(backdrop, 'background-color'),
+          panelText: await css(panel, 'color'),
+          panelBorder: await css(panel, 'border-top-color'),
+          panelBackground: await css(panel, 'background-image'),
+          panelShadow: await css(panel, 'box-shadow'),
+          headerDivider: await css(header, 'border-bottom-color'),
+          headerBackground: await css(header, 'background-image'),
+          controlBorder: await css(fontSize, 'border-top-color'),
+          fieldBackground: await css(fontFamily, 'background-color'),
+          selectedBackground: await css(selectedTab, 'background-color'),
+          selectedInk: await css(selectedTab, 'color'),
+          buttonBorder: await css(headerAction, 'border-top-color'),
+        }),
+        { timeout: 5_000 },
+      )
+      .toEqual(darkBefore)
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true, maxRetries: 3 })
