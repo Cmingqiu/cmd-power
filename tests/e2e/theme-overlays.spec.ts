@@ -182,6 +182,13 @@ test('设置弹框：外观与输入提示控件在浅色下使用浅色表面�
     await expect(settings).toBeVisible()
     await expect(themeSelect).toHaveValue('light')
     await expect(selectedTab).toHaveAttribute('aria-selected', 'true')
+    // 主题切换会触发弹框内输入/按钮的 0.14s 颜色过渡；等过渡结束再采样浅色计算值。
+    await panel.evaluate(async (element) => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      await Promise.all(
+        element.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined)),
+      )
+    })
 
     expect(await css(backdrop, 'background-color')).toBe('rgba(28, 43, 41, 0.32)')
     expect(await css(panel, 'color')).toBe('rgb(28, 43, 41)')
