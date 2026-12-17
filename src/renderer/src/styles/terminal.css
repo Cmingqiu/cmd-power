@@ -69,7 +69,7 @@
 .terminal-tools > button {
   padding: 1px 8px;
   font-size: var(--ui-text-12);
-  opacity: 0.75;
+  opacity: var(--terminal-tools-opacity);
 }
 
 .terminal-tools > button:hover {

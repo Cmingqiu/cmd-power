@@ -3,6 +3,11 @@
    其余能力（新建/重命名/删除/上传/下载/隐藏文件）收进右键菜单与状态条；
    视觉延续设计稿的低对比线性图标，强调色只用 accent 令牌。 */
 
+/* 纸灰文件区：深色沿用原半透明叠层，浅色落到规范规定的 #f1f5f3。 */
+.file-pane {
+  background: var(--bg-files);
+}
+
 .files {
   display: flex;
   flex-direction: column;
@@ -74,7 +79,7 @@
 
 .files__op:hover:not(:disabled) {
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--overlay-hover-strong);
 }
 
 .files__op:active:not(:disabled) {
@@ -117,7 +122,7 @@
   margin-left: auto;
   flex: none;
   padding: 1px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: transparent;
   color: var(--ink-3);
@@ -150,13 +155,13 @@
   padding: 4px 12px;
   color: var(--ink-3);
   font-size: var(--ui-text-11-5);
-  background: rgba(63, 191, 154, 0.06);
+  background: var(--accent-wash);
 }
 
 .files__transfer-cancel {
   margin-left: auto;
   padding: 1px 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-border);
   border-radius: 5px;
   background: transparent;
   color: var(--ink-3);
@@ -192,7 +197,7 @@
 }
 
 .files .file-row:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--overlay-hover-soft);
 }
 
 /* 树行撑满 .file-tree 宽度，全局外扩焦点框会在 overflow: auto 的左右缘被裁掉；
@@ -265,7 +270,7 @@
 .file-row__size {
   margin-left: auto;
   flex: none;
-  color: var(--ink-5);
+  color: var(--ink-4);
   font-size: var(--ui-text-10-5);
   font-variant-numeric: tabular-nums;
 }
@@ -304,7 +309,7 @@
 }
 
 .files .file-row--selected .file-row__name {
-  color: #eafaf4;
+  color: var(--selected-ink);
 }
 
 /* 定位（终端 cwd）：只加左侧细线，不改变选中态。 */
@@ -346,7 +351,7 @@
 
 .files__status-btn:hover:not(:disabled) {
   color: var(--ink-2);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--overlay-hover);
 }
 
 .files__status-btn:focus-visible {
@@ -370,7 +375,7 @@
   text-align: left;
   font-family: var(--font-mono);
   font-size: var(--ui-text-10-5);
-  color: var(--ink-5);
+  color: var(--ink-4);
 }
 
 /* ---- 搜索 ---- */
@@ -409,9 +414,9 @@
   min-width: 0;
   height: round(nearest, 22px * var(--ui-scale), 1px);
   padding: 0 8px;
-  border: 0;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--bg-field);
   color: var(--ink);
   font-size: var(--ui-text-12);
 }
@@ -428,7 +433,7 @@
 .files__search-btn {
   flex: none;
   padding: 1px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: transparent;
   color: var(--ink-3);
@@ -518,7 +523,7 @@
 
 .files-strip__expand:hover {
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--overlay-hover);
 }
 
 .files-strip__expand:focus-visible {
@@ -540,6 +545,6 @@
   writing-mode: vertical-rl;
   font-size: var(--ui-text-10-5);
   letter-spacing: 0.12em;
-  color: var(--ink-5);
+  color: var(--ink-4);
   user-select: none;
 }
