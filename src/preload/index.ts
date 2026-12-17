@@ -4,6 +4,7 @@ import {
   TERMINAL_PORT_CHANNEL,
   type AddHostInput,
   type AppSettings,
+  type AppTheme,
   type ConflictChoice,
   type FsCheckConflictsResult,
   type FsHomeDirResult,
@@ -42,6 +43,41 @@ export type AppInfo = {
   version: string
   platform: string
   electron: string
+}
+
+function readStartupTheme(): AppTheme {
+  try {
+    return ipcRenderer.sendSync(IPC.startupTheme) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+/**
+ * 首帧前根元素就必须带有已保存主题：在主世界任何脚本与样式生效前写入，
+ * 不依赖内联脚本，也不放宽生产 CSP。html 尚未插入时等它出现再写。
+ */
+function applyStartupTheme(theme: AppTheme): boolean {
+  const root = document.documentElement
+  if (!root) return false
+  root.dataset.theme = theme
+  return true
+}
+
+const startupTheme = readStartupTheme()
+if (!applyStartupTheme(startupTheme)) {
+  const observer = new MutationObserver(() => {
+    if (applyStartupTheme(startupTheme)) observer.disconnect()
+  })
+  observer.observe(document, { childList: true })
+  document.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      applyStartupTheme(startupTheme)
+      observer.disconnect()
+    },
+    { once: true },
+  )
 }
 
 /**
