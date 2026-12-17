@@ -1,18 +1,3 @@
-:root {
-  color-scheme: dark;
-  --bg: #111318;
-  --bg-raised: #171a21;
-  --bg-dialog: #1b1f27;
-  --border: #24282f;
-  --text: #d8dce3;
-  --text-dim: #7d858f;
-  --accent: #5ea1ff;
-  --danger: #ff6b6b;
-  --ok: #4ec9a5;
-  --font-mono: 'Cascadia Mono', Consolas, monospace;
-  font-family: 'Segoe UI', system-ui, sans-serif;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -25,8 +10,8 @@ body,
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg-window);
+  color: var(--ink);
   overflow: hidden;
 }
 
@@ -34,7 +19,7 @@ button {
   font: inherit;
   color: inherit;
   background: var(--bg-raised);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 4px 10px;
   cursor: pointer;
@@ -45,14 +30,14 @@ button:hover {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0b1220;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -60,8 +45,8 @@ input,
 select {
   font: inherit;
   color: inherit;
-  background: #0f1218;
-  border: 1px solid var(--border);
+  background: var(--bg-field);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 4px 8px;
   width: 100%;
@@ -69,14 +54,14 @@ select {
 
 input:focus,
 select:focus {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring);
 }
 
 /* 键盘焦点统一用更醒目的 focus-visible 轮廓（上面 1px 只留给鼠标聚焦）。 */
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -86,12 +71,12 @@ textarea:focus-visible {
   gap: 10px;
   padding: 6px 12px;
   font-size: var(--ui-text-12);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .banner--error {
-  background: #2a1416;
-  color: #ffb4b4;
+  background: var(--err-wash);
+  color: var(--err);
 }
 
 .workspace {
@@ -124,8 +109,8 @@ textarea {
   font: inherit;
   font-size: var(--ui-text-12);
   color: inherit;
-  background: #0f1218;
-  border: 1px solid var(--border);
+  background: var(--bg-field);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 6px 8px;
   width: 100%;
@@ -136,8 +121,8 @@ textarea {
   position: relative;
   min-height: 0;
   overflow: hidden;
-  border-left: 1px solid var(--border);
-  color: var(--text-dim);
+  border-left: 1px solid var(--line);
+  color: var(--ink-3);
   font-size: var(--ui-text-13);
 }
 
@@ -163,25 +148,25 @@ textarea {
   border-radius: 0;
   padding: 3px 8px;
   text-align: left;
-  color: var(--text);
+  color: var(--ink-2);
   font-size: var(--ui-text-13);
 }
 
 .file-row:hover {
-  background: #1d222b;
+  background: var(--overlay-hover-soft);
 }
 
 .file-row--dir .file-row__name {
-  color: #9ecbff;
+  color: var(--ink-link);
 }
 
 .file-row--symlink .file-row__name {
-  color: #c9a3ff;
+  color: var(--ink-symlink);
 }
 
 .file-row__marker {
   width: 12px;
-  color: var(--text-dim);
+  color: var(--ink-3);
 }
 
 .file-row__name {
@@ -192,25 +177,25 @@ textarea {
 
 .file-row__size {
   margin-left: auto;
-  color: var(--text-dim);
+  color: var(--ink-3);
   font-size: var(--ui-text-11);
 }
 
 .file-row__note {
-  color: var(--text-dim);
+  color: var(--ink-3);
   font-size: var(--ui-text-11);
 }
 
 .file-row__note--error {
-  color: #ff9b9b;
+  color: var(--err);
 }
 
 .file-row--selected {
-  background: #223148;
+  background: var(--accent-wash);
 }
 
 .file-row--cwd {
-  background: #1b2b22;
+  background: var(--accent-wash);
 }
 
 .file-row--cwd .file-row__name {

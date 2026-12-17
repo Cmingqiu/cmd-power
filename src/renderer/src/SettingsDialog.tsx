@@ -10,7 +10,7 @@ type SettingsCategory = 'hints' | 'appearance' | 'local' | 'init'
 
 const SETTINGS_CATEGORIES: { id: SettingsCategory; label: string }[] = [
   { id: 'hints', label: '输入提示' },
-  { id: 'appearance', label: '终端外观' },
+  { id: 'appearance', label: '外观' },
   { id: 'local', label: '本地终端' },
   { id: 'init', label: '初始化命令' },
 ]
@@ -179,8 +179,8 @@ export default function SettingsDialog(props: Props) {
   )
 
   const appearanceSection = (
-    <section className="settings-section" aria-label="终端外观">
-      <h3>终端外观</h3>
+    <section className="settings-section" aria-label="外观">
+      <h3>外观</h3>
       <div className="settings-grid">
         <label className="settings-wide">
           字体族
@@ -222,7 +222,7 @@ export default function SettingsDialog(props: Props) {
           </select>
         </label>
         <label>
-          配色主题
+          应用主题
           <select
             value={settings.theme}
             onChange={(event) => props.onChange({ theme: event.target.value as AppSettings['theme'] })}

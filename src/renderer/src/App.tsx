@@ -163,6 +163,11 @@ export default function App() {
     document.documentElement.dataset.uiSize = settings.uiSize
   }, [settings.uiSize])
 
+  // 根元素是应用主题的唯一入口：普通界面与 body 下的 portal 共用同一套语义令牌。
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings.theme
+  }, [settings.theme])
+
   // 面板上限依赖工作区宽度：侧栏收起、窗口缩放都会改变它，统一交给观察者。
   useEffect(() => {
     const element = workspaceRef.current

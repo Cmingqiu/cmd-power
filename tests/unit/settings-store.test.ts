@@ -178,6 +178,26 @@ describe('SettingsStore', () => {
     }
   })
 
+  it('应用主题沿用原有 theme 字段：默认深色、只有深浅两态、持久化且缺失或非法时回落深色', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      expect((await store.read()).theme).toBe('dark')
+
+      await store.update({ theme: 'light' })
+      expect((await new SettingsStore(directory).read()).theme).toBe('light')
+      await store.update({ theme: 'dark' })
+      expect((await new SettingsStore(directory).read()).theme).toBe('dark')
+
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, theme: 'sepia' }), 'utf8')
+      expect((await store.read()).theme).toBe('dark')
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, fontSize: 15 }), 'utf8')
+      expect((await store.read()).theme).toBe('dark')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('旧设置文件残留 recentGroups 时被忽略，更新后不再写回', async () => {
     const directory = await tempDir()
     try {

@@ -1,10 +1,6 @@
 /* ============ base ============
    reset、全局排版与焦点/滚动条基线；组件样式不写在这里。 */
 
-:root {
-  color-scheme: dark;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -26,7 +22,7 @@ body {
 }
 
 :focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -40,13 +36,13 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--scrollbar-thumb);
   background-clip: content-box;
   border: 3px solid transparent;
   border-radius: 8px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--scrollbar-thumb-hover);
   background-clip: content-box;
 }

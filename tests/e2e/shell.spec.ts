@@ -501,7 +501,7 @@ test('关闭「显示终端水印」后水印消失，重启后保持关闭', as
     await page.getByRole('button', { name: '设置' }).click()
     const settings = page.getByRole('dialog', { name: '设置' })
     await expect(settings).toBeVisible()
-    await settings.getByRole('tab', { name: '终端外观' }).click()
+    await settings.getByRole('tab', { name: '外观' }).click()
     const toggle = settings.getByLabel('显示终端水印')
     await expect(toggle).toBeChecked()
     await toggle.click()
@@ -539,7 +539,7 @@ test('关闭「显示终端水印」后水印消失，重启后保持关闭', as
     await expect(page.locator('.terminal-layer--active').getByTestId('term-watermark')).toHaveCount(0)
     await page.getByRole('button', { name: '设置' }).click()
     const reopened = page.getByRole('dialog', { name: '设置' })
-    await reopened.getByRole('tab', { name: '终端外观' }).click()
+    await reopened.getByRole('tab', { name: '外观' }).click()
     await expect(reopened.getByLabel('显示终端水印')).not.toBeChecked()
   } finally {
     await second.close().catch(() => {})
