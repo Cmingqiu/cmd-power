@@ -9,6 +9,7 @@ import { HostsStore } from './store/hosts'
 import { HistoryStore } from './store/history'
 import { SettingsStore } from './store/settings'
 import { createMainWindow, registerWindowIpc } from './window'
+import { applyWindowTheme } from './window-theme'
 
 const RENDERER_DEV_URL = process.env['ELECTRON_RENDERER_URL']
 
@@ -60,7 +61,7 @@ function withTestFlags(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}noWebgl=1`
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // 开发态由 Vite dev server 承担页面来源与 HMR，生产态才收紧 CSP。
   if (!RENDERER_DEV_URL) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -79,6 +80,9 @@ app.whenReady().then(() => {
   const hosts = new HostsStore(userData, createSafeStorageCipher())
   const history = new HistoryStore(userData)
   const settings = new SettingsStore(userData)
+  // 建窗前拿到已保存的应用主题：窗口底色与 preload 首帧都以它为准。
+  const saved = await settings.read().catch(() => undefined)
+  applyWindowTheme(undefined, saved?.theme ?? 'dark')
   const catalog = new HostCatalog({ hosts, aliasesFile: join(userData, 'config-aliases.json') })
   const knownHosts = new KnownHostsFile(knownHostsPath())
   const pool = new SshPool()
