@@ -1,4 +1,4 @@
-/** 品牌锁版：360×88 原稿按高度 32px 等比缩放，颜色与字形保持原样。 */
+/** 品牌锁版：360×88 原稿按高度 32px 等比缩放；图形标保持原色，只有 cmdpower 字标随应用主题取可读渐变。 */
 export default function BrandLockup() {
   return (
     <svg
@@ -26,8 +26,8 @@ export default function BrandLockup() {
           <stop offset="1" stopColor="#B12AFF" />
         </linearGradient>
         <linearGradient id="brand-lockup-word" x1="90" y1="20" x2="285" y2="70" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FFFFFF" />
-          <stop offset="1" stopColor="#C6D4FF" />
+          <stop style={{ stopColor: 'var(--brand-word-from)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--brand-word-to)' }} />
         </linearGradient>
         <filter id="brand-lockup-glow" x="-10" y="-10" width="100" height="108">
           <feGaussianBlur stdDeviation="7" />

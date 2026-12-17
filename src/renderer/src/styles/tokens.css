@@ -53,6 +53,10 @@
   --accent-fill-hover: linear-gradient(180deg, #6ad9ba, #4acba7);
   --accent-fill-border: rgba(114, 216, 188, 0.55);
 
+  /* ---- brand wordmark（图形标保持原色，不走令牌） ---- */
+  --brand-word-from: #ffffff;
+  --brand-word-to: #c6d4ff;
+
   /* ---- status ---- */
   --ok: #6fcf9f;
   --warn: #ddb16e;
@@ -68,6 +72,11 @@
   --info-border: rgba(127, 192, 218, 0.25);
   --danger-active-bg: #c96f68;
 
+  /* ---- session dots ---- */
+  --dot-connected: #438a76;
+  --dot-closed: #4c5867;
+  --dot-failed: #d9726a;
+
   /* ---- boundaries ---- */
   --line: rgba(255, 255, 255, 0.055);
   --line-strong: rgba(255, 255, 255, 0.085);
@@ -82,6 +91,7 @@
   --overlay-pressed: rgba(255, 255, 255, 0.09);
   --overlay-disabled: rgba(255, 255, 255, 0.04);
   --terminal-tools-opacity: 0.75;
+  --selected-row-bg: linear-gradient(90deg, rgba(63, 191, 154, 0.19), rgba(63, 191, 154, 0.06) 58%, rgba(63, 191, 154, 0.02));
   --selected-border: rgba(63, 191, 154, 0.18);
   --selected-ink: #eafaf4;
   --selected-indicator: linear-gradient(180deg, #8be9cf, #3fbf9a);
@@ -157,6 +167,9 @@
   --accent-fill-hover: linear-gradient(180deg, #1e8b74, #177a65);
   --accent-fill-border: rgba(20, 115, 95, 0.8);
 
+  --brand-word-from: #1c2b29;
+  --brand-word-to: #0f5d4d;
+
   --ok: #166f50;
   --warn: #825410;
   --err: #a84237;
@@ -171,12 +184,17 @@
   --info-border: rgba(43, 101, 128, 0.3);
   --danger-active-bg: #8e332b;
 
+  --dot-connected: #166f50;
+  --dot-closed: #71817d;
+  --dot-failed: #a84237;
+
   --overlay-hover-soft: rgba(28, 43, 41, 0.04);
   --overlay-hover: rgba(28, 43, 41, 0.06);
   --overlay-hover-strong: rgba(28, 43, 41, 0.08);
   --overlay-pressed: rgba(28, 43, 41, 0.1);
   --overlay-disabled: rgba(28, 43, 41, 0.04);
   --terminal-tools-opacity: 1;
+  --selected-row-bg: linear-gradient(90deg, rgba(20, 115, 95, 0.16), rgba(20, 115, 95, 0.07) 58%, rgba(20, 115, 95, 0.02));
   --selected-border: rgba(20, 115, 95, 0.32);
   --selected-ink: #0e6554;
   --selected-indicator: linear-gradient(180deg, #1a816b, #0f5d4d);
