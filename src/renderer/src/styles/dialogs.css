@@ -71,7 +71,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 56px;
+  min-height: round(nearest, 56px * var(--ui-scale), 1px);
   padding: 12px 14px 12px 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.065);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.008));
@@ -82,7 +82,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--ui-text-16);
   font-weight: 600;
   letter-spacing: -0.012em;
   line-height: 1.35;
@@ -106,13 +106,13 @@
 
 .dialog .dialog__header .dialog__header-actions button {
   flex: none;
-  height: 28px;
+  height: round(nearest, 28px * var(--ui-scale), 1px);
   padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--r-ctl);
   background: rgba(255, 255, 255, 0.035);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -127,7 +127,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 20px;
+  height: round(nearest, 20px * var(--ui-scale), 1px);
   padding: 0 5px;
   border: 1px solid rgba(255, 255, 255, 0.075);
   border-radius: 5px;
@@ -135,7 +135,7 @@
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2);
   color: var(--ink-4);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--ui-text-10);
   font-weight: 500;
   line-height: 1;
   user-select: none;
@@ -153,7 +153,7 @@
   overflow-y: auto;
   padding: 20px 24px 24px;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: var(--ui-text-13);
   line-height: 1.55;
 }
 
@@ -214,7 +214,7 @@
 .dialog__hint {
   margin: 0 0 14px;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   line-height: 1.65;
 }
 
@@ -227,7 +227,7 @@
   background: rgba(5, 9, 13, 0.5);
   color: var(--ink-2);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--ui-text-11-5);
   line-height: 1.6;
 }
 
@@ -237,14 +237,14 @@
 .dialog select,
 .dialog textarea {
   width: 100%;
-  min-height: 34px;
+  min-height: round(nearest, 34px * var(--ui-scale), 1px);
   padding: 6px 10px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--r-ctl);
   background: rgba(5, 9, 13, 0.58);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--ui-text-12-5);
   line-height: 1.45;
   transition:
     border-color 0.14s ease,
@@ -253,7 +253,7 @@
 }
 
 .dialog textarea {
-  min-height: 76px;
+  min-height: round(nearest, 76px * var(--ui-scale), 1px);
   padding: 9px 10px;
   line-height: 1.55;
   resize: vertical;
@@ -291,14 +291,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 32px;
+  height: round(nearest, 32px * var(--ui-scale), 1px);
   padding: 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--r-ctl);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: var(--ui-text-12-5);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -360,7 +360,7 @@
   flex-direction: column;
   gap: 6px;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   line-height: 1.4;
 }
 
@@ -381,7 +381,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 34px;
+  min-height: round(nearest, 34px * var(--ui-scale), 1px);
 }
 
 .host-form__error {
@@ -391,7 +391,7 @@
   border-radius: var(--r-ctl);
   background: rgba(226, 131, 122, 0.08);
   color: var(--err);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .host-form .dialog__actions {
@@ -442,13 +442,13 @@
 }
 
 .dialog button.host-list__connect strong {
-  font-size: 13px;
+  font-size: var(--ui-text-13);
   font-weight: 550;
 }
 
 .dialog button.host-list__connect span {
   color: var(--ink-3);
-  font-size: 11.5px;
+  font-size: var(--ui-text-11-5);
   line-height: 1.45;
 }
 
@@ -472,7 +472,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .dialog button.host-list__remove:hover:not(:disabled) {
@@ -501,7 +501,7 @@
 .host-list__empty {
   padding: 14px;
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: var(--ui-text-12-5);
 }
 
 /* ---- 设置：固定左栏 + 独立滚动面板 ---- */
@@ -531,14 +531,14 @@
   align-items: center;
   justify-content: flex-start;
   width: 100%;
-  height: 36px;
+  height: round(nearest, 36px * var(--ui-scale), 1px);
   padding: 0 12px 0 14px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
   color: var(--ink-3);
-  font-size: 13px;
+  font-size: var(--ui-text-13);
   font-weight: 450;
   text-align: left;
 }
@@ -588,7 +588,7 @@
 .settings-section h3 {
   margin: 0 0 16px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--ui-text-14);
   font-weight: 600;
   letter-spacing: -0.006em;
   line-height: 1.35;
@@ -606,7 +606,7 @@
   flex-direction: column;
   gap: 6px;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   line-height: 1.4;
 }
 
@@ -627,7 +627,7 @@
   flex-direction: row;
   align-items: center;
   gap: 8px;
-  min-height: 34px;
+  min-height: round(nearest, 34px * var(--ui-scale), 1px);
 }
 
 .settings-row {
@@ -637,7 +637,7 @@
   gap: 8px;
   margin-top: 14px;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .settings-section > h3 + .settings-row {
@@ -652,6 +652,90 @@
 
 .dialog .settings-row .dialog__hint {
   margin: 0;
+}
+
+/* ---- 尺寸大小滑块 ---- */
+
+.ui-size__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ui-size__value {
+  color: var(--ink-2);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+.dialog input.ui-size__range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: round(nearest, 20px * var(--ui-scale), 1px);
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.dialog input.ui-size__range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dialog input.ui-size__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--bg-window);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-d);
+}
+
+.dialog input.ui-size__range:hover {
+  border-color: transparent;
+}
+
+.dialog input.ui-size__range:focus {
+  border-color: transparent;
+  outline: none;
+  box-shadow: none;
+}
+
+.dialog input.ui-size__range:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+.ui-size__scale {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  color: var(--ink-4);
+  font-size: var(--ui-text-10-5);
+  line-height: 1;
+}
+
+.ui-size__scale span:nth-child(1) {
+  text-align: left;
+}
+
+.ui-size__scale span:nth-child(2) {
+  text-align: center;
+}
+
+.ui-size__scale span:nth-child(3) {
+  text-align: right;
 }
 
 /* ---- 减少动效 ---- */

@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import type { AppSettings, HostSummary, SettingsPatch } from '../../shared/ipc'
+import type { AppSettings, HostSummary, SettingsPatch, UiSize } from '../../shared/ipc'
 import DialogShell from './DialogShell'
 import { api } from './api'
 import { LOCAL_HOST_ID } from './tabs'
@@ -13,6 +13,12 @@ const SETTINGS_CATEGORIES: { id: SettingsCategory; label: string }[] = [
   { id: 'appearance', label: '终端外观' },
   { id: 'local', label: '本地终端' },
   { id: 'init', label: '初始化命令' },
+]
+
+const UI_SIZE_OPTIONS: readonly { value: UiSize; label: string }[] = [
+  { value: 'small', label: '小' },
+  { value: 'medium', label: '中' },
+  { value: 'large', label: '大' },
 ]
 
 type Props = {
@@ -33,6 +39,11 @@ export default function SettingsDialog(props: Props) {
   const [initDraft, setInitDraft] = useState(settings.initCommands[props.hosts[0]?.id ?? ''] ?? '')
   const [clearHostId, setClearHostId] = useState(props.hosts[0]?.id ?? '')
   const [copied, setCopied] = useState(false)
+  const uiSizeIndex = Math.max(
+    0,
+    UI_SIZE_OPTIONS.findIndex((option) => option.value === settings.uiSize),
+  )
+  const uiSizeLabel = UI_SIZE_OPTIONS[uiSizeIndex]?.label ?? '小'
   const tabRefs = useRef<Record<SettingsCategory, HTMLButtonElement | null>>({
     hints: null,
     appearance: null,
@@ -220,6 +231,34 @@ export default function SettingsDialog(props: Props) {
             <option value="light">浅色</option>
           </select>
         </label>
+        <div className="settings-wide ui-size">
+          <div className="ui-size__head">
+            <span id="ui-size-label">尺寸大小</span>
+            <output className="ui-size__value" data-testid="ui-size-value" htmlFor="ui-size-range">
+              {uiSizeLabel}
+            </output>
+          </div>
+          <input
+            id="ui-size-range"
+            className="ui-size__range"
+            type="range"
+            min={0}
+            max={UI_SIZE_OPTIONS.length - 1}
+            step={1}
+            value={uiSizeIndex}
+            aria-labelledby="ui-size-label"
+            aria-valuetext={uiSizeLabel}
+            onChange={(event) => {
+              const next = UI_SIZE_OPTIONS[Number(event.target.value)]
+              if (next) props.onChange({ uiSize: next.value })
+            }}
+          />
+          <div className="ui-size__scale" aria-hidden="true">
+            {UI_SIZE_OPTIONS.map((option) => (
+              <span key={option.value}>{option.label}</span>
+            ))}
+          </div>
+        </div>
         <label>
           回滚行数上限
           <input

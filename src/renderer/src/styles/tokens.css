@@ -72,3 +72,77 @@
     0 36px 90px -24px rgba(0, 0, 0, 0.85),
     0 12px 30px rgba(0, 0, 0, 0.38);
 }
+
+/* ---- 尺寸大小（小 = 现状；html[data-ui-size] 由 App 的 settings.uiSize 写入） ----
+   字体按基准字号列成显式令牌，三档的取整结果一眼可查；高度与控件的等比放大用 --ui-scale。 */
+:root {
+  --ui-scale: 1;
+  --ui-text-9: 9px;
+  --ui-text-10: 10px;
+  --ui-text-10-5: 10.5px;
+  --ui-text-11: 11px;
+  --ui-text-11-5: 11.5px;
+  --ui-text-12: 12px;
+  --ui-text-12-5: 12.5px;
+  --ui-text-13: 13px;
+  --ui-text-14: 14px;
+  --ui-text-16: 16px;
+  --icon-window: 13px;
+  --icon-action: 15px;
+  --icon-chevron: 12px;
+  --icon-tab-close: 10px;
+  --icon-branch: 11px;
+  --icon-metric: 12.5px;
+  --icon-search: 14px;
+  --icon-caret: 11px;
+  --icon-file: 14px;
+  --icon-strip: 16px;
+}
+
+:root[data-ui-size='medium'] {
+  --ui-scale: 1.15;
+  --ui-text-9: 10.5px;
+  --ui-text-10: 11.5px;
+  --ui-text-10-5: 12px;
+  --ui-text-11: 12.5px;
+  --ui-text-11-5: 13px;
+  --ui-text-12: 14px;
+  --ui-text-12-5: 14.5px;
+  --ui-text-13: 15px;
+  --ui-text-14: 16px;
+  --ui-text-16: 18.5px;
+  --icon-window: 16px;
+  --icon-action: 18px;
+  --icon-chevron: 14px;
+  --icon-tab-close: 12px;
+  --icon-branch: 13px;
+  --icon-metric: 15px;
+  --icon-search: 16px;
+  --icon-caret: 13px;
+  --icon-file: 16px;
+  --icon-strip: 20px;
+}
+
+:root[data-ui-size='large'] {
+  --ui-scale: 1.3;
+  --ui-text-9: 11.5px;
+  --ui-text-10: 13px;
+  --ui-text-10-5: 13.5px;
+  --ui-text-11: 14.5px;
+  --ui-text-11-5: 15px;
+  --ui-text-12: 15.5px;
+  --ui-text-12-5: 16px;
+  --ui-text-13: 17px;
+  --ui-text-14: 18px;
+  --ui-text-16: 21px;
+  --icon-window: 18px;
+  --icon-action: 21px;
+  --icon-chevron: 16px;
+  --icon-tab-close: 14px;
+  --icon-branch: 15px;
+  --icon-metric: 18px;
+  --icon-search: 18px;
+  --icon-caret: 15px;
+  --icon-file: 18px;
+  --icon-strip: 24px;
+}

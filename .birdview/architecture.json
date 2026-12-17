@@ -1,0 +1,514 @@
+{
+  "schemaVersion": 1,
+  "language": "zh",
+  "mapId": "cmdpower-system",
+  "revision": 1,
+  "project": {
+    "id": "cmdpower",
+    "name": "cmdpower SSH 终端工作台"
+  },
+  "modules": [
+    {
+      "id": "app-shell",
+      "role": "frontend",
+      "name": "窗口外壳与会话栏",
+      "kind": "local",
+      "responsibility": "承载 Electron 渲染入口与外壳布局，管理会话标签、会话栏、上下文栏、状态栏和应用级设置状态。",
+      "ownership": [
+        {
+          "kind": "file",
+          "path": "src/renderer/src/App.tsx"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/api.ts"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/main.tsx"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/tabs.ts"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/rail-width.ts"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/file-panel-width.ts"
+        },
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/shell"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/renderer/src/App.tsx",
+          "symbol": "App",
+          "note": "渲染入口组件：持有 settings 状态、标签与面板布局。"
+        },
+        {
+          "path": "src/renderer/src/shell/AppShell.tsx",
+          "symbol": "AppShell",
+          "note": "外壳布局插槽。"
+        },
+        {
+          "path": "src/renderer/src/shell/rail/Rail.tsx",
+          "symbol": "Rail",
+          "note": "会话栏与栏底工具按钮。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 0,
+        "column": 0
+      }
+    },
+    {
+      "id": "dialogs-settings",
+      "role": "frontend",
+      "name": "弹框与设置界面",
+      "kind": "local",
+      "responsibility": "提供共享弹框外壳、设置分类导航及主机相关弹框，并把用户操作转成设置或业务回调。",
+      "ownership": [
+        {
+          "kind": "file",
+          "path": "src/renderer/src/dialogs.tsx"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/DialogShell.tsx"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/SettingsDialog.tsx"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/KnownHostsDialog.tsx"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/renderer/src/SettingsDialog.tsx",
+          "symbol": "SettingsDialog",
+          "note": "设置分类与表单控件，终端外观位于 appearanceSection。"
+        },
+        {
+          "path": "src/renderer/src/DialogShell.tsx",
+          "symbol": "DialogShell",
+          "note": "portal 到 body 的共享弹框外壳。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 0,
+        "column": 1
+      }
+    },
+    {
+      "id": "visual-system",
+      "role": "frontend",
+      "name": "视觉令牌与样式",
+      "kind": "local",
+      "responsibility": "集中维护颜色、圆角、间距、字体与组件样式，驱动渲染层各区域的视觉呈现。",
+      "ownership": [
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/styles"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/styles.css"
+        },
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/assets"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/index.html"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/renderer/src/styles/tokens.css",
+          "note": "设计令牌和字体声明。"
+        },
+        {
+          "path": "src/renderer/src/styles/rail.css",
+          "note": "会话栏图标、文字与行高。"
+        },
+        {
+          "path": "src/renderer/src/styles/dialogs.css",
+          "note": "弹框与设置面板样式。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 0,
+        "column": 2
+      }
+    },
+    {
+      "id": "terminal-workspace",
+      "role": "frontend",
+      "name": "终端工作区与输入提示",
+      "kind": "local",
+      "responsibility": "挂载 xterm 终端、渲染行内提示与补全浮层，并把按键、回显和候选决策串成输入提示流程。",
+      "ownership": [
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/terminal"
+        },
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/hints"
+        },
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/session"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/renderer/src/terminal/TerminalView.tsx",
+          "symbol": "TerminalView",
+          "note": "终端视图和提示浮层接线。"
+        },
+        {
+          "path": "src/renderer/src/hints/controller.ts",
+          "symbol": "HintsController",
+          "note": "候选生成、按键决策与提交入库的控制器。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 1,
+        "column": 0
+      }
+    },
+    {
+      "id": "file-panel",
+      "role": "frontend",
+      "name": "文件面板",
+      "kind": "local",
+      "responsibility": "浏览本地与远端目录树、搜索文件、执行上传下载等文件操作，并显示 git 标记。",
+      "ownership": [
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/files"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/follow.ts"
+        },
+        {
+          "kind": "file",
+          "path": "src/renderer/src/path-history.ts"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/renderer/src/files/FilesPane.tsx",
+          "symbol": "FilesPane",
+          "note": "文件面板头部、搜索、目录树与状态条。"
+        },
+        {
+          "path": "src/renderer/src/files/TreeView.tsx",
+          "symbol": "TreeView",
+          "note": "目录树行及其图标。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 1,
+        "column": 1
+      }
+    },
+    {
+      "id": "bridge-contract",
+      "role": "backend",
+      "name": "IPC 桥与共享契约",
+      "kind": "local",
+      "responsibility": "通过 preload 暴露受控 API，并在 shared 中维护 IPC 通道、设置和 DTO 的一致契约。",
+      "ownership": [
+        {
+          "kind": "directory",
+          "path": "src/preload"
+        },
+        {
+          "kind": "directory",
+          "path": "src/shared"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/preload/index.ts",
+          "note": "contextBridge 暴露渲染层 API。"
+        },
+        {
+          "path": "src/shared/ipc.ts",
+          "symbol": "AppSettings",
+          "note": "设置类型、默认值与 IPC 通道契约。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 1,
+        "column": 2
+      }
+    },
+    {
+      "id": "test-suite",
+      "role": "generic",
+      "kind": "local",
+      "roleAssessment": {
+        "basis": "out-of-taxonomy",
+        "note": "测试与端到端验证资产，不属于产品运行时的 frontend/backend 等职责分类。"
+      },
+      "name": "测试与回归",
+      "responsibility": "以单元、集成与 Electron 端到端测试验证渲染界面、设置持久化和主进程行为。",
+      "ownership": [
+        {
+          "kind": "directory",
+          "path": "tests"
+        },
+        {
+          "kind": "file",
+          "path": "vitest.config.mts"
+        },
+        {
+          "kind": "file",
+          "path": "playwright.config.ts"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/e2e/settings.spec.ts",
+          "note": "设置持久化和热生效端到端测试。"
+        },
+        {
+          "path": "tests/unit/settings-store.test.ts",
+          "note": "设置归一化与持久化单元测试。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 2,
+        "column": 0
+      }
+    },
+    {
+      "id": "desktop-main",
+      "role": "backend",
+      "name": "Electron 主进程",
+      "kind": "local",
+      "responsibility": "创建窗口、注册 IPC 处理器，并管理设置与主机存储、终端会话、SSH/SFTP、本地文件、git 与指标采集。",
+      "ownership": [
+        {
+          "kind": "directory",
+          "path": "src/main"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/main/index.ts",
+          "note": "主进程入口：装配存储、会话池和窗口。"
+        },
+        {
+          "path": "src/main/ipc.ts",
+          "symbol": "registerIpc",
+          "note": "注册设置、会话、文件、git 等 IPC 处理器。"
+        },
+        {
+          "path": "src/main/store/settings.ts",
+          "symbol": "SettingsStore",
+          "note": "设置读取、归一化与持久化。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "layout": {
+        "row": 2,
+        "column": 2
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "app-shell-bridge",
+      "from": "app-shell",
+      "to": "bridge-contract",
+      "label": "读取并更新设置、驱动窗口与会话 API",
+      "evidence": [
+        {
+          "path": "src/renderer/src/App.tsx",
+          "note": "通过 api.settings 读写设置。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "request",
+      "visibility": "overview"
+    },
+    {
+      "id": "app-shell-visual",
+      "from": "app-shell",
+      "to": "visual-system",
+      "label": "套用外壳类名与样式令牌",
+      "evidence": [
+        {
+          "path": "src/renderer/src/shell/AppShell.tsx",
+          "note": "输出 .shell/.workspace 等类名。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "dependency",
+      "visibility": "overview"
+    },
+    {
+      "id": "terminal-bridge",
+      "from": "terminal-workspace",
+      "to": "bridge-contract",
+      "label": "打开会话端口并收发终端消息",
+      "evidence": [
+        {
+          "path": "src/renderer/src/terminal/TerminalView.tsx",
+          "note": "接收终端 MessagePort 并回传尺寸。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "request",
+      "visibility": "overview"
+    },
+    {
+      "id": "terminal-visual",
+      "from": "terminal-workspace",
+      "to": "visual-system",
+      "label": "使用终端与提示浮层样式",
+      "evidence": [
+        {
+          "path": "src/renderer/src/styles/terminal.css",
+          "note": "终端区和提示浮层的样式。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "dependency",
+      "visibility": "overview"
+    },
+    {
+      "id": "files-bridge",
+      "from": "file-panel",
+      "to": "bridge-contract",
+      "label": "列目录、搜索、上传下载",
+      "evidence": [
+        {
+          "path": "src/renderer/src/files/FilesPane.tsx",
+          "note": "调用文件 API 并订阅传输事件。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "request",
+      "visibility": "overview"
+    },
+    {
+      "id": "files-visual",
+      "from": "file-panel",
+      "to": "visual-system",
+      "label": "使用文件面板类名与样式",
+      "evidence": [
+        {
+          "path": "src/renderer/src/styles/files.css",
+          "note": "文件面板布局与图标样式。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "dependency",
+      "visibility": "overview"
+    },
+    {
+      "id": "dialogs-bridge",
+      "from": "dialogs-settings",
+      "to": "bridge-contract",
+      "label": "提交设置 patch 与主机操作",
+      "evidence": [
+        {
+          "path": "src/renderer/src/SettingsDialog.tsx",
+          "note": "通过 props.onChange 提交设置 patch，并通过 api.clipboard 访问剪贴板。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "request",
+      "visibility": "overview"
+    },
+    {
+      "id": "dialogs-visual",
+      "from": "dialogs-settings",
+      "to": "visual-system",
+      "label": "使用弹框与设置样式",
+      "evidence": [
+        {
+          "path": "src/renderer/src/styles/dialogs.css",
+          "note": "共享弹框外壳与设置面板样式。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "dependency",
+      "visibility": "overview"
+    },
+    {
+      "id": "bridge-main",
+      "from": "bridge-contract",
+      "to": "desktop-main",
+      "label": "ipcRenderer 调用对应 ipcMain 处理器",
+      "evidence": [
+        {
+          "path": "src/preload/index.ts",
+          "note": "contextBridge 以 IPC 通道调用主进程。"
+        },
+        {
+          "path": "src/main/ipc.ts",
+          "note": "ipcMain.handle 实现对应通道。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "request",
+      "visibility": "overview"
+    },
+    {
+      "id": "tests-shell",
+      "from": "test-suite",
+      "to": "app-shell",
+      "label": "启动应用并断言外壳与设置行为",
+      "evidence": [
+        {
+          "path": "tests/e2e/settings.spec.ts",
+          "note": "Playwright Electron 端到端测试。"
+        }
+      ],
+      "status": "supported",
+      "openQuestions": [],
+      "kind": "dependency",
+      "visibility": "detail"
+    }
+  ]
+}

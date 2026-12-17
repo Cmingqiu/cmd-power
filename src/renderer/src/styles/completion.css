@@ -35,11 +35,11 @@
   align-items: center;
   gap: 9px;
   flex: none;
-  height: 31px;
+  height: round(nearest, 31px * var(--ui-scale), 1px);
   padding: 0 8px 0 9px;
   border-radius: 8px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   letter-spacing: -0.01em;
   color: #aebbc8;
 }
@@ -70,7 +70,7 @@
 .completion-popover__source {
   flex: none;
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: var(--ui-text-9);
   letter-spacing: 0.05em;
   color: var(--ink-5, #4d5763);
 }
@@ -84,7 +84,7 @@
   padding: 7px 9px 3px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: var(--ui-text-10-5);
   letter-spacing: 0.015em;
   color: var(--ink-4, #6a7784);
 }
@@ -99,12 +99,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
-  height: 14px;
+  min-width: round(nearest, 16px * var(--ui-scale), 1px);
+  height: round(nearest, 14px * var(--ui-scale), 1px);
   padding: 0 4px;
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--ui-text-9);
   color: #68737f;
   background: rgba(255, 255, 255, 0.055);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);

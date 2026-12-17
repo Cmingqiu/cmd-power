@@ -156,6 +156,11 @@ export default function App() {
     }
   }, [])
 
+  // 挂在 documentElement 上：弹框 portal 到 body，也共享同一套尺寸变量。
+  useEffect(() => {
+    document.documentElement.dataset.uiSize = settings.uiSize
+  }, [settings.uiSize])
+
   // 面板上限依赖工作区宽度：侧栏收起、窗口缩放都会改变它，统一交给观察者。
   useEffect(() => {
     const element = workspaceRef.current
@@ -665,5 +670,4 @@ export default function App() {
     </>
   )
 }
-
 

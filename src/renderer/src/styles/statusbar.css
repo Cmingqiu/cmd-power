@@ -3,7 +3,7 @@
    左侧不渲染内容。视觉取自设计稿 `.statusbar`。 */
 
 .statusbar {
-  height: 28px;
+  height: round(nearest, 28px * var(--ui-scale), 1px);
   flex: none;
   display: flex;
   align-items: center;
@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--ui-text-11);
   line-height: 1;
   letter-spacing: 0.006em;
   color: var(--ink-4);
@@ -32,8 +32,8 @@
 }
 
 .metric__icon {
-  width: 12.5px;
-  height: 12.5px;
+  width: var(--icon-metric);
+  height: var(--icon-metric);
   flex: none;
   fill: none;
   stroke: currentColor;

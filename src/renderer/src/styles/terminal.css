@@ -70,7 +70,7 @@
 
 .terminal-tools > button {
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   opacity: 0.75;
 }
 
@@ -98,17 +98,17 @@
 .terminal-search input {
   width: 170px;
   padding: 2px 6px;
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .terminal-search button {
   padding: 1px 6px;
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .terminal-search__empty {
   color: var(--danger);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
 }
 
 .terminal-hint {
@@ -118,7 +118,7 @@
   place-items: center;
   pointer-events: none;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--ui-text-13);
 }
 
 /* ---- 当前输入行高亮 ----

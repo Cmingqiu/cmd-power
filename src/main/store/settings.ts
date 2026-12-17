@@ -11,6 +11,7 @@ import {
   type SettingsPatch,
   type TerminalCursorStyle,
   type TerminalTheme,
+  type UiSize,
 } from '../../shared/ipc'
 import { JsonStore } from './json-store'
 
@@ -24,6 +25,7 @@ const ACCEPT_KEYS: readonly AcceptKeySetting[] = ['tab', 'right-arrow', 'ctrl-sp
 const PASTE_POLICIES: readonly PasteNewlinePolicy[] = ['keep', 'strip']
 const CURSOR_STYLES: readonly TerminalCursorStyle[] = ['block', 'underline', 'bar']
 const THEMES: readonly TerminalTheme[] = ['dark', 'light']
+const UI_SIZES: readonly UiSize[] = ['small', 'medium', 'large']
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback
@@ -95,6 +97,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     lineHeight: decimal(value.lineHeight, DEFAULT_SETTINGS.lineHeight, 0.8, 3),
     cursorStyle: pick(value.cursorStyle, CURSOR_STYLES, DEFAULT_SETTINGS.cursorStyle),
     theme: pick(value.theme, THEMES, DEFAULT_SETTINGS.theme),
+    uiSize: pick(value.uiSize, UI_SIZES, DEFAULT_SETTINGS.uiSize),
     snippets,
     initCommands,
     filePanelWidth: clampedInteger(

@@ -260,6 +260,8 @@ export type AcceptKeySetting = 'tab' | 'right-arrow' | 'ctrl-space' | 'off'
 export type PasteNewlinePolicy = 'keep' | 'strip'
 export type TerminalCursorStyle = 'block' | 'underline' | 'bar'
 export type TerminalTheme = 'dark' | 'light'
+/** 界面尺寸档位：只缩放外壳的界面文字与图标，终端字符仍由 fontSize 控制。 */
+export type UiSize = 'small' | 'medium' | 'large'
 
 /** 应用设置：除初始化命令在下次连接生效外，其余均可热生效。 */
 export type AppSettings = {
@@ -275,6 +277,8 @@ export type AppSettings = {
   lineHeight: number
   cursorStyle: TerminalCursorStyle
   theme: TerminalTheme
+  /** 界面尺寸档位；出厂默认小档，即原有尺寸。 */
+  uiSize: UiSize
   /** 用户片段：每行一条补全命令。 */
   snippets: string[]
   /** 每主机连接后执行的初始化命令（登录脚本）。 */
@@ -323,6 +327,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   lineHeight: 1.2,
   cursorStyle: 'block',
   theme: 'dark',
+  uiSize: 'small',
   snippets: [],
   initCommands: {},
   filePanelWidth: FILE_PANEL_DEFAULT_WIDTH,

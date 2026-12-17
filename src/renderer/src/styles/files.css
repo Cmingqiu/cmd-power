@@ -8,7 +8,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  font-size: 13px;
+  font-size: var(--ui-text-13);
   color: var(--ink-2);
 }
 
@@ -26,7 +26,7 @@
 
 .files__title {
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--ui-text-12-5);
   font-weight: 550;
   letter-spacing: -0.004em;
   color: var(--ink);
@@ -63,8 +63,8 @@
 
 .files__op svg,
 .files__status-btn svg {
-  width: 15px;
-  height: 15px;
+  width: var(--icon-action);
+  height: var(--icon-action);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -100,10 +100,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
+  height: round(nearest, 26px * var(--ui-scale), 1px);
   padding: 0 10px 0 14px;
   color: var(--ink-4);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
 }
 
 .files__follow-text {
@@ -121,7 +121,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
   cursor: pointer;
 }
 
@@ -133,13 +133,13 @@
 .files__empty {
   padding: 10px 14px;
   color: var(--ink-4);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .files__error {
   padding: 8px 14px;
   color: var(--err);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .files__transfer {
@@ -149,7 +149,7 @@
   gap: 8px;
   padding: 4px 12px;
   color: var(--ink-3);
-  font-size: 11.5px;
+  font-size: var(--ui-text-11-5);
   background: rgba(63, 191, 154, 0.06);
 }
 
@@ -160,7 +160,7 @@
   border-radius: 5px;
   background: transparent;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
   cursor: pointer;
 }
 
@@ -180,14 +180,14 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: 24px;
+  height: round(nearest, 24px * var(--ui-scale), 1px);
   background: transparent;
   border: none;
   border-radius: 0;
   padding: 3px 8px;
   text-align: left;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: var(--ui-text-12-5);
   cursor: default;
 }
 
@@ -204,8 +204,8 @@
 
 /* 展开/折叠图标与状态一致：折叠朝右、展开朝下。 */
 .file-row__caret {
-  width: 12px;
-  height: 12px;
+  width: calc(var(--icon-caret) + 1px);
+  height: calc(var(--icon-caret) + 1px);
   flex: none;
   display: grid;
   place-items: center;
@@ -213,8 +213,8 @@
 }
 
 .file-row__caret svg {
-  width: 11px;
-  height: 11px;
+  width: var(--icon-caret);
+  height: var(--icon-caret);
   fill: none;
   stroke: currentColor;
   stroke-width: 2.2;
@@ -228,8 +228,8 @@
 }
 
 .file-row__icon {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-file);
+  height: var(--icon-file);
   flex: none;
   display: grid;
   place-items: center;
@@ -237,8 +237,8 @@
 }
 
 .file-row__icon svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-file);
+  height: var(--icon-file);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.55;
@@ -266,7 +266,7 @@
   margin-left: auto;
   flex: none;
   color: var(--ink-5);
-  font-size: 10.5px;
+  font-size: var(--ui-text-10-5);
   font-variant-numeric: tabular-nums;
 }
 
@@ -278,7 +278,7 @@
   text-align: right;
   color: var(--warn);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
   font-weight: 600;
 }
 
@@ -291,7 +291,7 @@
 .file-row .file-row__note {
   flex: none;
   color: var(--ink-4);
-  font-size: 10.5px;
+  font-size: var(--ui-text-10-5);
 }
 
 .file-row .file-row__note--error {
@@ -323,11 +323,11 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
+  height: round(nearest, 30px * var(--ui-scale), 1px);
   padding: 0 8px;
   border-top: 1px solid var(--line);
   color: var(--ink-4);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
 }
 
 .files__status-btn {
@@ -369,7 +369,7 @@
   direction: rtl;
   text-align: left;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--ui-text-10-5);
   color: var(--ink-5);
 }
 
@@ -381,14 +381,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
+  height: round(nearest, 34px * var(--ui-scale), 1px);
   padding: 0 8px 0 12px;
   border-bottom: 1px solid var(--line);
 }
 
 .files__search-icon {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-search);
+  height: var(--icon-search);
   flex: none;
   display: grid;
   place-items: center;
@@ -396,8 +396,8 @@
 }
 
 .files__search-icon svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-search);
+  height: var(--icon-search);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -407,13 +407,13 @@
 .files__search-input {
   flex: 1;
   min-width: 0;
-  height: 22px;
+  height: round(nearest, 22px * var(--ui-scale), 1px);
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--ui-text-12);
 }
 
 .files__search-input::placeholder {
@@ -432,7 +432,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
   cursor: pointer;
 }
 
@@ -458,7 +458,7 @@
   flex: none;
   padding: 6px 14px 4px;
   color: var(--ink-4);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
 }
 
 .files__search-status[data-state='running'] {
@@ -527,8 +527,8 @@
 }
 
 .files-strip__expand svg {
-  width: 16px;
-  height: 16px;
+  width: var(--icon-strip);
+  height: var(--icon-strip);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -538,7 +538,7 @@
 
 .files-strip__label {
   writing-mode: vertical-rl;
-  font-size: 10.5px;
+  font-size: var(--ui-text-10-5);
   letter-spacing: 0.12em;
   color: var(--ink-5);
   user-select: none;

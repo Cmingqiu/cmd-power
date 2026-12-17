@@ -85,7 +85,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   border-bottom: 1px solid var(--border);
 }
 
@@ -122,7 +122,7 @@ textarea:focus-visible {
 
 textarea {
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-text-12);
   color: inherit;
   background: #0f1218;
   border: 1px solid var(--border);
@@ -138,7 +138,7 @@ textarea {
   overflow: hidden;
   border-left: 1px solid var(--border);
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--ui-text-13);
 }
 
 .file-pane__host {
@@ -164,7 +164,7 @@ textarea {
   padding: 3px 8px;
   text-align: left;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--ui-text-13);
 }
 
 .file-row:hover {
@@ -193,12 +193,12 @@ textarea {
 .file-row__size {
   margin-left: auto;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
 }
 
 .file-row__note {
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: var(--ui-text-11);
 }
 
 .file-row__note--error {

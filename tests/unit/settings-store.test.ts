@@ -157,6 +157,27 @@ describe('SettingsStore', () => {
     }
   })
 
+  it('尺寸大小默认小档、三档都能持久化，缺失或非法值回落小档', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      expect((await store.read()).uiSize).toBe('small')
+
+      for (const uiSize of ['medium', 'large', 'small'] as const) {
+        await store.update({ uiSize })
+        expect((await new SettingsStore(directory).read()).uiSize).toBe(uiSize)
+      }
+
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, uiSize: 'huge' }), 'utf8')
+      expect((await store.read()).uiSize).toBe('small')
+
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, fontSize: 15 }), 'utf8')
+      expect((await store.read()).uiSize).toBe('small')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('旧设置文件残留 recentGroups 时被忽略，更新后不再写回', async () => {
     const directory = await tempDir()
     try {
@@ -191,4 +212,3 @@ describe('SettingsStore', () => {
     }
   })
 })
-
