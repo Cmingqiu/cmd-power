@@ -479,13 +479,13 @@
   min-width: 168px;
   padding: 5px;
   border-radius: 10px;
-  background: linear-gradient(180deg, rgba(22, 28, 35, 0.96), rgba(15, 20, 26, 0.96));
+  background: var(--bg-raised-gradient);
   -webkit-backdrop-filter: blur(20px) saturate(1.2);
   backdrop-filter: blur(20px) saturate(1.2);
   box-shadow:
-    0 18px 44px -12px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(255, 255, 255, 0.075),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    var(--shadow-float),
+    0 0 0 1px var(--glass-border),
+    inset 0 1px 0 var(--highlight-inset);
 }
 
 .menu__item {
@@ -509,8 +509,8 @@
 
 .menu__item:hover,
 .menu__item:focus {
-  background: rgba(63, 191, 154, 0.13);
-  color: #eaf6f1;
+  background: var(--accent-wash);
+  color: var(--selected-ink);
   outline: none;
 }
 
