@@ -391,6 +391,7 @@ export function ConflictDialog(props: {
   return (
     <DialogShell
       title="目标目录已有同名文件"
+      ariaLabel="同名文件"
       narrow
       onClose={props.onCancel}
       footer={

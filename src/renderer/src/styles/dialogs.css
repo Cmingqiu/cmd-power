@@ -1,5 +1,5 @@
 /* ============ dialogs（弹框） ============
-   共享悬浮外壳 + 设置分类导航 + 各类弹框内容。颜色和字体只取 tokens；
+   共享悬浮外壳 + 设置分类导航 + 各类弹框内容。主色与字体沿用 tokens，半透明叠加按同色相就地展开；
    旧 styles.css 里的弹框规则已迁到这里，避免两套边距/圆角互相覆盖。 */
 
 .dialog-backdrop {
@@ -109,7 +109,7 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 7px;
+  border-radius: var(--r-ctl);
   background: rgba(255, 255, 255, 0.035);
   color: var(--ink-2);
   font-size: 12px;
@@ -482,6 +482,13 @@
   color: var(--err);
 }
 
+/* 列表整体裁切圆角，内缩焦点框避免被裁掉。 */
+.dialog button.host-list__connect:focus-visible,
+.dialog button.host-list__remove:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .host-list__rename {
   display: flex;
   flex: 1;
@@ -659,6 +666,10 @@
   .dialog select,
   .dialog textarea,
   .dialog button:not(.wincontrols__btn) {
+    transition: none;
+  }
+
+  .dialog .dialog__close {
     transition: none;
   }
 }

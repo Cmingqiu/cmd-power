@@ -70,6 +70,8 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     await page.keyboard.press('Home')
     await expect(hints).toHaveAttribute('aria-selected', 'true')
     await expect(hints).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByLabel('启用输入提示')).toBeFocused()
 
     // 头部不放在滚动容器内；给右栏塞入临时高度后，滚到底头部位置不变。
     const structure = await dialog.evaluate((element) => {
@@ -110,19 +112,66 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     await expect(dialog.getByRole('tab', { name: '输入提示' })).toHaveAttribute('aria-selected', 'true')
     await expect(dialog.getByLabel('用户片段（每行一条，可作为补全候选）')).toHaveValue('esc-draft-line')
 
-    // 初始化命令跨分类不丢：切换前提交，再打开仍在并已落盘。
+    // × 与切分类也必须提交草稿；dispatchEvent 绕开真实点击先失焦的顺序，专门钉住显式提交。
+    const closeSnippets = dialog.getByLabel('用户片段（每行一条，可作为补全候选）')
+    await closeSnippets.fill('close-draft-line')
+    await expect(closeSnippets).toBeFocused()
+    await dialog.getByRole('button', { name: '关闭' }).dispatchEvent('click')
+    await expect(dialog).toBeHidden()
+    dialog = await openSettings(page)
+    const switchSnippets = dialog.getByLabel('用户片段（每行一条，可作为补全候选）')
+    await expect(switchSnippets).toHaveValue('close-draft-line')
+    await switchSnippets.fill('switch-draft-line')
+    await expect(switchSnippets).toBeFocused()
+    await dialog.getByRole('tab', { name: '终端外观' }).dispatchEvent('click')
+    await expect(dialog.getByRole('tab', { name: '终端外观' })).toHaveAttribute('aria-selected', 'true')
+    await dialog.getByRole('tab', { name: '输入提示' }).click()
+    await expect(dialog.getByLabel('用户片段（每行一条，可作为补全候选）')).toHaveValue('switch-draft-line')
+
+    // 初始化命令同样覆盖 Esc、切分类、× 三条路径。
     await dialog.getByRole('tab', { name: '初始化命令' }).click()
     const initCommand = dialog.getByRole('textbox', { name: '初始化命令' })
-    await initCommand.fill('echo switch-draft')
-    await dialog.getByRole('tab', { name: '本地终端' }).click()
+    await initCommand.fill('echo esc-init')
+    await expect(initCommand).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    dialog = await openSettings(page)
+    await expect(dialog.getByRole('tab', { name: '输入提示' })).toHaveAttribute('aria-selected', 'true')
     await dialog.getByRole('tab', { name: '初始化命令' }).click()
-    await expect(dialog.getByRole('textbox', { name: '初始化命令' })).toHaveValue('echo switch-draft')
+    const initAfterEsc = dialog.getByRole('textbox', { name: '初始化命令' })
+    await expect(initAfterEsc).toHaveValue('echo esc-init')
 
-    // 关闭再打开永远回到第一类。
-    await dialog.getByRole('button', { name: '关闭' }).click()
+    await initAfterEsc.fill('echo switch-draft')
+    await expect(initAfterEsc).toBeFocused()
+    await dialog.getByRole('tab', { name: '本地终端' }).dispatchEvent('click')
+    await expect(dialog.getByRole('tab', { name: '本地终端' })).toHaveAttribute('aria-selected', 'true')
+    await dialog.getByRole('tab', { name: '初始化命令' }).click()
+    const initAfterSwitch = dialog.getByRole('textbox', { name: '初始化命令' })
+    await expect(initAfterSwitch).toHaveValue('echo switch-draft')
+
+    await initAfterSwitch.fill('echo close-init')
+    await expect(initAfterSwitch).toBeFocused()
+    await dialog.getByRole('button', { name: '关闭' }).dispatchEvent('click')
+    await expect(dialog).toBeHidden()
     dialog = await openSettings(page)
     await expect(dialog.getByRole('tab', { name: '输入提示' })).toHaveAttribute('aria-selected', 'true')
     await expect(dialog.getByRole('tabpanel')).toContainText('输入提示')
+    await dialog.getByRole('tab', { name: '初始化命令' }).click()
+    await expect(dialog.getByRole('textbox', { name: '初始化命令' })).toHaveValue('echo close-init')
+
+    // 减少动效：面板/遮罩不播入场动画，连复用窗口样式的关闭键也不保留过渡。
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    dialog = await openSettings(page)
+    const motion = await dialog.evaluate((element) => ({
+      scrim: getComputedStyle(element).animationName,
+      panel: getComputedStyle(element.querySelector('.dialog') as Element).animationName,
+      closeTransition: getComputedStyle(element.querySelector('.dialog__close') as Element).transitionDuration,
+    }))
+    expect(motion).toEqual({ scrim: 'none', panel: 'none', closeTransition: '0s' })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true })

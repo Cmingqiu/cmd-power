@@ -74,7 +74,6 @@ export default function DialogShell(props: DialogShellProps) {
       ref={backdropRef}
       className="dialog-backdrop"
       role="dialog"
-      aria-modal="true"
       aria-label={ariaLabel ?? title}
     >
       <div className={classes}>
@@ -89,7 +88,6 @@ export default function DialogShell(props: DialogShellProps) {
               type="button"
               className="wincontrols__btn wincontrols__btn--close dialog__close"
               aria-label="关闭"
-              title="关闭 (Esc)"
               onClick={onClose}
             >
               <CloseIcon />

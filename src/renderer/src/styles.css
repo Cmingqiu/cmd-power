@@ -49,13 +49,6 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* 主机列表整体 overflow: hidden，外扩焦点框会被裁掉；改成内缩焦点框让键盘焦点可见。 */
-.host-list__connect:focus-visible,
-.host-list__remove:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
 button.primary {
   background: var(--accent);
   border-color: var(--accent);

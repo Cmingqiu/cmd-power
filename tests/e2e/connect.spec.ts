@@ -149,7 +149,7 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await expect(uploadedRow).toBeVisible({ timeout: 10_000 })
 
   await page.getByTestId('files-status-upload').click()
-  const conflictDialog = page.getByRole('dialog', { name: '同名文件' })
+  const conflictDialog = page.getByRole('dialog', { name: '同名文件', exact: true })
   await expect(conflictDialog).toBeVisible({ timeout: 10_000 })
   await conflictDialog.getByRole('button', { name: '跳过' }).click()
   await expect(filePanel.getByTestId('tree-row-/etc/incoming.txt')).toHaveCount(1)
