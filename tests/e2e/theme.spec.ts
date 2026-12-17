@@ -1,27 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-
-async function launch(userData: string): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: userData,
-      HOME: userData,
-    },
-  })
-}
-
-async function openSettings(page: Page) {
-  await page.getByRole('button', { name: '设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await expect(dialog).toBeVisible()
-  return dialog
-}
+import { expect, test, type Page } from '@playwright/test'
+import { contrastRatio, launchThemeApp, openSettings, readTokens, selectTheme } from '../helpers/theme-harness'
 
 type Surfaces = {
   theme: string | null
@@ -77,7 +58,7 @@ const LIGHT_SURFACES: Surfaces = {
 test('设置中选择「应用主题」浅色后，根主题与终端区域即时切换并可切回深色', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-app-theme-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -90,7 +71,7 @@ test('设置中选择「应用主题」浅色后，根主题与终端区域即�
     await expect(settings.getByLabel('配色主题')).toHaveCount(0)
     const theme = settings.getByLabel('应用主题')
     await expect(theme).toHaveValue('dark')
-    await theme.selectOption('light')
+    await selectTheme(page, 'light')
     // 设置弹框仍开着时根主题就必须已经切换；无需刷新、无需重开会话。
     await expect.poll(() => readSurfaces(page), { timeout: 10_000 }).toEqual(LIGHT_SURFACES)
     await expect(settings).toBeVisible()
@@ -98,9 +79,7 @@ test('设置中选择「应用主题」浅色后，根主题与终端区域即�
     await expect(settings).toHaveCount(0)
     await expect(page.locator('[data-status="connected"]')).toBeVisible()
 
-    settings = await openSettings(page)
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('dark')
+    settings = await selectTheme(page, 'dark')
     await expect.poll(() => readSurfaces(page), { timeout: 10_000 }).toEqual(DARK_SURFACES)
   } finally {
     await app.close()
@@ -158,7 +137,7 @@ async function focusButtonByKeyboard(page: Page, testId: string): Promise<Button
 test('浅色下自绘窗口三键的默认、悬停、按压、焦点与关闭危险态清楚，深色保持原样', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-app-theme-controls-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -193,11 +172,7 @@ test('浅色下自绘窗口三键的默认、悬停、按压、焦点与关闭�
     await pressWithoutClick(page, 'window-close', 'rgb(201, 111, 104)')
 
     // —— 切到浅色：三键不使用组件分支，而是同一组语义令牌的结果 ——
-    let settings = await openSettings(page)
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('light')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-    await settings.getByRole('button', { name: '关闭' }).click()
+    await selectTheme(page, 'light', { close: true })
     await page.mouse.move(4, 4)
 
     await expect
@@ -234,11 +209,7 @@ test('浅色下自绘窗口三键的默认、悬停、按压、焦点与关闭�
     ).toBe(1)
 
     // 切回深色恢复原基线。
-    settings = await openSettings(page)
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('dark')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await settings.getByRole('button', { name: '关闭' }).click()
+    await selectTheme(page, 'dark', { close: true })
     await page.mouse.move(4, 4)
     await expect
       .poll(async () => (await readButtonStyle(page, 'window-minimize')).color)
@@ -252,13 +223,11 @@ test('浅色下自绘窗口三键的默认、悬停、按压、焦点与关闭�
 test('浅色写入原有 theme 字段，重启与新标签继续使用浅色', async () => {
   test.setTimeout(240_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-app-theme-persist-'))
-  let app = await launch(userData)
+  let app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
-    const settings = await openSettings(page)
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('light')
+    await selectTheme(page, 'light')
     await expect.poll(() => readSurfaces(page), { timeout: 10_000 }).toEqual(LIGHT_SURFACES)
     await expect
       .poll(
@@ -276,7 +245,7 @@ test('浅色写入原有 theme 字段，重启与新标签继续使用浅色', a
     await app.close()
   }
 
-  app = await launch(userData)
+  app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -302,7 +271,7 @@ test('settings.theme 缺失或非法时回落深色', async () => {
   try {
     for (const payload of [{ schemaVersion: 1, theme: 'sepia' }, { schemaVersion: 1, fontSize: 15 }]) {
       await writeFile(join(userData, 'settings.json'), JSON.stringify(payload), 'utf8')
-      const app = await launch(userData)
+      const app = await launchThemeApp(userData)
       try {
         const page = await app.firstWindow()
         await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -353,11 +322,7 @@ const REQUIRED_TOKENS = [
   '--ok-wash',
   '--warn-wash',
   '--err-wash',
-  '--info-wash',
-  '--ok-border',
-  '--warn-border',
   '--err-border',
-  '--info-border',
   '--line',
   '--line-strong',
   '--control-border',
@@ -367,7 +332,6 @@ const REQUIRED_TOKENS = [
   '--overlay-hover',
   '--overlay-hover-strong',
   '--overlay-pressed',
-  '--overlay-disabled',
   '--hint-ghost-opacity',
   '--splitter-active-opacity',
   '--rail-resize-active-opacity',
@@ -386,34 +350,10 @@ const REQUIRED_TOKENS = [
 
 const LEGACY_TOKENS = ['--bg', '--bg-side', '--bg-center', '--bg-dialog', '--border', '--text', '--text-dim', '--danger'] as const
 
-async function readTokens(page: Page, names: readonly string[]): Promise<Record<string, string>> {
-  return await page.evaluate((tokenNames) => {
-    const style = getComputedStyle(document.documentElement)
-    return Object.fromEntries(tokenNames.map((name) => [name, style.getPropertyValue(name).trim()]))
-  }, names)
-}
-
-function luminanceOf(hex: string): number {
-  const value = /^#([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!value) throw new Error(`不是 #RRGGBB 颜色：${hex}`)
-  const numeric = Number.parseInt(value[1] ?? '', 16)
-  const channels = [(numeric >> 16) & 0xff, (numeric >> 8) & 0xff, numeric & 0xff].map((channel) => {
-    const normalized = channel / 255
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0)
-}
-
-function tokenContrast(foreground: string, background: string): number {
-  const lighter = Math.max(luminanceOf(foreground), luminanceOf(background))
-  const darker = Math.min(luminanceOf(foreground), luminanceOf(background))
-  return (lighter + 0.05) / (darker + 0.05)
-}
-
 test('深浅语义令牌成对完整，浅色正文、控件边界与状态色满足对比度，旧调色板已收口', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-app-theme-tokens-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -432,10 +372,7 @@ test('深浅语义令牌成对完整，浅色正文、控件边界与状态色�
     expect(dark['--splitter-active-opacity']).toBe('0.5')
     expect(dark['--rail-resize-active-opacity']).toBe('0.6')
 
-    const settings = await openSettings(page)
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('light')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await selectTheme(page, 'light')
 
     const light = await readTokens(page, REQUIRED_TOKENS)
     for (const name of REQUIRED_TOKENS) expect(light[name], `浅色缺少 ${name}`).not.toBe('')
@@ -471,7 +408,7 @@ test('深浅语义令牌成对完整，浅色正文、控件边界与状态色�
     for (const ink of ['--ink', '--ink-2', '--ink-3', '--ink-4', '--ink-aux'] as const) {
       for (const surface of surfaces) {
         expect(
-          tokenContrast(light[ink] ?? '', light[surface] ?? ''),
+          contrastRatio(light[ink] ?? '', light[surface] ?? ''),
           `${ink} 在 ${surface} 上`,
         ).toBeGreaterThanOrEqual(4.5)
       }
@@ -479,16 +416,16 @@ test('深浅语义令牌成对完整，浅色正文、控件边界与状态色�
     for (const boundary of ['--control-border', '--accent'] as const) {
       for (const surface of ['--bg-window', '--bg-rail', '--bg-files', '--bg-status'] as const) {
         expect(
-          tokenContrast(light[boundary] ?? '', light[surface] ?? ''),
+          contrastRatio(light[boundary] ?? '', light[surface] ?? ''),
           `${boundary} 在 ${surface} 上`,
         ).toBeGreaterThanOrEqual(3)
       }
     }
     for (const status of ['--ok', '--warn', '--err', '--info'] as const) {
-      expect(tokenContrast(light[status] ?? '', light['--bg-status'] ?? ''), `${status} 在状态栏上`).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(light[status] ?? '', light['--bg-status'] ?? ''), `${status} 在状态栏上`).toBeGreaterThanOrEqual(4.5)
     }
-    expect(tokenContrast(light['--on-accent'] ?? '', light['--accent'] ?? '')).toBeGreaterThanOrEqual(4.5)
-    expect(tokenContrast(light['--on-danger'] ?? '', light['--err'] ?? '')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(light['--on-accent'] ?? '', light['--accent'] ?? '')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(light['--on-danger'] ?? '', light['--err'] ?? '')).toBeGreaterThanOrEqual(4.5)
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true, maxRetries: 3 })

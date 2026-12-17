@@ -1,37 +1,18 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Locator,
-  type Page,
-} from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { startTestSshServer, type TestServer } from '../fixtures/ssh-server'
 import { VirtualFs } from '../fixtures/virtual-fs'
-
-async function launch(userData: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: userData,
-      HOME: userData,
-      ...extraEnv,
-    },
-  })
-}
-
-async function openSettings(page: Page) {
-  await page.getByRole('button', { name: '设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await expect(dialog).toBeVisible()
-  return dialog
-}
+import {
+  contrast,
+  expectReadable,
+  launchThemeApp,
+  openSettings,
+  over,
+  parseColor,
+  selectTheme,
+} from '../helpers/theme-harness'
 
 async function css(locator: Locator, property: string, pseudo?: string): Promise<string> {
   return await locator.evaluate(
@@ -72,47 +53,6 @@ async function rangeTrackBackground(page: Page): Promise<string> {
   }
 }
 
-type Rgba = [number, number, number, number]
-
-function parseColor(value: string): Rgba {
-  const match = /rgba?\(([^)]+)\)/i.exec(value)
-  if (!match) throw new Error(`不是 rgb/rgba 颜色：${value}`)
-  const channels = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
-  return [channels[0] ?? 0, channels[1] ?? 0, channels[2] ?? 0, channels[3] ?? 1]
-}
-
-function over(foreground: Rgba, background: Rgba): Rgba {
-  const alpha = foreground[3] + background[3] * (1 - foreground[3])
-  if (alpha === 0) return [0, 0, 0, 0]
-  return [
-    (foreground[0] * foreground[3] + background[0] * background[3] * (1 - foreground[3])) / alpha,
-    (foreground[1] * foreground[3] + background[1] * background[3] * (1 - foreground[3])) / alpha,
-    (foreground[2] * foreground[3] + background[2] * background[3] * (1 - foreground[3])) / alpha,
-    alpha,
-  ]
-}
-
-function luminance(color: Rgba): number {
-  const channels = color.slice(0, 3).map((channel) => {
-    const normalized = channel / 255
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0)
-}
-
-function contrast(foreground: Rgba, background: Rgba): number {
-  const lighter = Math.max(luminance(foreground), luminance(background))
-  const darker = Math.min(luminance(foreground), luminance(background))
-  return (lighter + 0.05) / (darker + 0.05)
-}
-
-function expectReadable(foreground: string, background: string, minimum = 4.5): void {
-  expect(
-    contrast(parseColor(foreground), parseColor(background)),
-    `${foreground} on ${background}`,
-  ).toBeGreaterThanOrEqual(minimum)
-}
-
 async function expectLightDialog(dialog: Locator): Promise<void> {
   expect(await css(dialog, 'background-color')).toBe('rgba(28, 43, 41, 0.32)')
   expect(await css(dialog.locator('.dialog'), 'background-image')).toContain('rgb(252, 253, 252)')
@@ -123,7 +63,7 @@ async function expectLightDialog(dialog: Locator): Promise<void> {
 test('设置弹框：外观与输入提示控件在浅色下使用浅色表面，切换时已打开的弹框即时更新并恢复深色基线', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-overlays-settings-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
@@ -174,8 +114,7 @@ test('设置弹框：外观与输入提示控件在浅色下使用浅色表面�
     })
 
     // 在设置弹框仍然打开时由深色切到浅色，根主题、面板、控件一起即时更新。
-    await themeSelect.selectOption('light')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await selectTheme(page, 'light')
     await expect.poll(async () => css(panel, 'border-top-color')).toBe('rgb(195, 208, 204)')
     expect(await page.locator('html').evaluate((element) => getComputedStyle(element).colorScheme)).toBe('light')
     expect(await themeSelect.evaluate((element) => getComputedStyle(element).colorScheme)).toBe('light')
@@ -258,8 +197,7 @@ test('设置弹框：外观与输入提示控件在浅色下使用浅色表面�
     await settings.getByRole('tab', { name: '外观' }).click()
     await expect(settings.getByRole('tab', { name: '外观' })).toHaveAttribute('aria-selected', 'true')
     await page.mouse.move(4, 4)
-    await themeSelect.selectOption('dark')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await selectTheme(page, 'dark')
     await expect.poll(async () => css(panel, 'border-top-color')).toBe('rgba(255, 255, 255, 0.1)')
     expect(await settings).toBeVisible()
     // 控件颜色带 0.14s 过渡，切回深色后立即采样会读到中间色；轮询到计算值落定再对基线。
@@ -306,7 +244,7 @@ test('浅色下主机、密码、服务器指纹、已知主机与嵌套确认�
       'utf8',
     )
     await writeFile(join(userData, 'settings.json'), JSON.stringify({ theme: 'light' }), 'utf8')
-    app = await launch(userData, { CMDPOWER_TEST_UPLOAD_PATH: uploadSource })
+    app = await launchThemeApp(userData, { env: { CMDPOWER_TEST_UPLOAD_PATH: uploadSource } })
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
@@ -464,7 +402,7 @@ test('右键菜单与通用输入、确认弹框：深色基线保留，浅色�
   await mkdir(join(projectDir, 'src'), { recursive: true })
   await writeFile(join(projectDir, 'readme.md'), '# alpha\n', 'utf8')
   await writeFile(join(userData, 'settings.json'), JSON.stringify({ localShell: 'cmd.exe' }), 'utf8')
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible({ timeout: 20_000 })
@@ -490,14 +428,7 @@ test('右键菜单与通用输入、确认弹框：深色基线保留，浅色�
     await expect(menu).toHaveCount(0)
 
     // 从设置切到浅色后，菜单与文件操作弹框使用浅色浮层语言。
-    await page.getByRole('button', { name: '设置' }).click()
-    const settings = page.getByRole('dialog', { name: '设置' })
-    await expect(settings).toBeVisible()
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('light')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-    await settings.getByRole('button', { name: '关闭' }).click()
-    await expect(settings).toHaveCount(0)
+    await selectTheme(page, 'light', { close: true })
 
     await tab.click({ button: 'right' })
     await expect(menu).toBeVisible()
@@ -595,7 +526,7 @@ test('补全浮层：深色基线保留，设置中切到浅色时已打开浮�
     JSON.stringify({ localShell: 'cmd.exe', snippets: ['oc-one', 'oc-two', 'oc-three', 'unique-hint'] }),
     'utf8',
   )
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible({ timeout: 20_000 })
@@ -632,13 +563,9 @@ test('补全浮层：深色基线保留，设置中切到浅色时已打开浮�
     expect(await css(source, 'color')).toBe('rgb(106, 119, 132)')
 
     // 不关闭已经打开的补全浮层，从设置里切主题，浮层本身也立即跟随根令牌。
-    await page.getByRole('button', { name: '设置' }).click()
-    const settings = page.getByRole('dialog', { name: '设置' })
-    await expect(settings).toBeVisible()
+    const settings = await openSettings(page)
     await expect(popover).toHaveCount(1)
-    await settings.getByRole('tab', { name: '外观' }).click()
-    await settings.getByLabel('应用主题').selectOption('light')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await selectTheme(page, 'light')
     await expect.poll(async () => css(popover, 'background-image')).toContain('rgb(252, 253, 252)')
     expect(await css(firstRow, 'color')).toBe('rgb(14, 101, 84)')
     await settings.getByRole('button', { name: '关闭' }).click()

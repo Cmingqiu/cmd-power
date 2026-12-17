@@ -1,45 +1,11 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { launchThemeApp, openSettings, selectTheme, windowBackground } from '../helpers/theme-harness'
 
 const DARK_WINDOW_BACKGROUND = '#0b0f14'
 const LIGHT_WINDOW_BACKGROUND = '#f7f8fa'
-
-async function launch(userData: string): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: userData,
-      HOME: userData,
-    },
-  })
-}
-
-async function windowBackground(app: ElectronApplication): Promise<string> {
-  const color = await app.evaluate(
-    ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getBackgroundColor() ?? '',
-  )
-  return color.toLowerCase()
-}
-
-async function openSettings(page: Page) {
-  await page.getByRole('button', { name: '设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole('tab', { name: '外观' }).click()
-  return dialog
-}
-
-async function chooseTheme(page: Page, theme: 'dark' | 'light'): Promise<void> {
-  const dialog = await openSettings(page)
-  await dialog.getByLabel('应用主题').selectOption(theme)
-  await dialog.getByRole('button', { name: '关闭' }).click()
-  await expect(dialog).toHaveCount(0)
-}
 
 /**
  * 在页面任何业务脚本之前安装观察器：记录 data-theme 首次出现/变化的顺序、
@@ -131,7 +97,7 @@ async function reloadAndProbe(page: Page, expectedTheme: 'dark' | 'light'): Prom
 test('默认深色启动，运行中切换浅色/深色同步更新根主题与窗口底色', async () => {
   test.setTimeout(240_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-startup-toggle-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     const cspIssues = watchCsp(page)
@@ -140,7 +106,7 @@ test('默认深色启动，运行中切换浅色/深色同步更新根主题与�
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await reloadAndProbe(page, 'dark')
 
-    await chooseTheme(page, 'light')
+    await selectTheme(page, 'light', { close: true })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await expect.poll(() => windowBackground(app), { timeout: 10_000 }).toBe(LIGHT_WINDOW_BACKGROUND)
     await expect.poll(
@@ -150,7 +116,7 @@ test('默认深色启动，运行中切换浅色/深色同步更新根主题与�
     await reloadAndProbe(page, 'light')
     expect(await windowBackground(app)).toBe(LIGHT_WINDOW_BACKGROUND)
 
-    await chooseTheme(page, 'dark')
+    await selectTheme(page, 'dark', { close: true })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect.poll(() => windowBackground(app), { timeout: 10_000 }).toBe(DARK_WINDOW_BACKGROUND)
     await expect.poll(
@@ -169,11 +135,11 @@ test('默认深色启动，运行中切换浅色/深色同步更新根主题与�
 test('已保存浅色重启后首帧即浅色，窗口初始底色一致且无 CSP 报错', async () => {
   test.setTimeout(240_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-startup-light-'))
-  let app = await launch(userData)
+  let app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
-    await chooseTheme(page, 'light')
+    await selectTheme(page, 'light', { close: true })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await expect.poll(() => windowBackground(app), { timeout: 10_000 }).toBe(LIGHT_WINDOW_BACKGROUND)
     await expect
@@ -192,7 +158,7 @@ test('已保存浅色重启后首帧即浅色，窗口初始底色一致且无 C
     await app.close()
   }
 
-  app = await launch(userData)
+  app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     const cspIssues = watchCsp(page)
@@ -204,6 +170,7 @@ test('已保存浅色重启后首帧即浅色，窗口初始底色一致且无 C
     )
     await reloadAndProbe(page, 'light')
     const dialog = await openSettings(page)
+    await dialog.getByRole('tab', { name: '外观' }).click()
     await expect(dialog.getByLabel('应用主题')).toHaveValue('light')
     await dialog.getByRole('button', { name: '关闭' }).click()
     expect(cspIssues).toEqual([])
@@ -225,7 +192,7 @@ test('已保存深色重启后首帧与窗口底色保持默认深色', async ()
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-startup-dark-'))
   try {
     await writeFile(join(userData, 'settings.json'), JSON.stringify({ schemaVersion: 1, theme: 'dark' }), 'utf8')
-    const app = await launch(userData)
+    const app = await launchThemeApp(userData)
     try {
       const page = await app.firstWindow()
       const cspIssues = watchCsp(page)

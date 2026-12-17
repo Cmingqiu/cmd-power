@@ -1,82 +1,18 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-
-async function launch(userData: string, home = userData): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: home,
-      HOME: home,
-    },
-  })
-}
-
-async function openSettings(page: Page) {
-  await page.getByTestId('rail-settings').click()
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await expect(dialog).toBeVisible()
-  return dialog
-}
-
-async function chooseTheme(page: Page, theme: 'dark' | 'light') {
-  const existing = page.getByRole('dialog', { name: '设置' })
-  const dialog = (await existing.count()) > 0 ? existing : await openSettings(page)
-  await dialog.getByRole('tab', { name: '外观' }).click()
-  await dialog.getByLabel('应用主题').selectOption(theme)
-  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-  return dialog
-}
-
-async function focusByKeyboard(page: Page, target: string | Locator): Promise<void> {
-  const locator = typeof target === 'string' ? page.locator(target) : target
-  await locator.focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Shift+Tab')
-  await expect(locator).toBeFocused()
-}
-
-type Rgba = [number, number, number, number]
-
-function parseRgba(value: string): Rgba {
-  const match = /rgba?\(([^)]+)\)/i.exec(value)
-  if (!match) throw new Error(`无法解析颜色：${value}`)
-  const channels = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
-  return [channels[0] ?? 0, channels[1] ?? 0, channels[2] ?? 0, channels[3] ?? 1]
-}
-
-function overColor(foreground: Rgba, background: Rgba): Rgba {
-  const alpha = foreground[3] + background[3] * (1 - foreground[3])
-  if (alpha === 0) return [0, 0, 0, 0]
-  return [
-    (foreground[0] * foreground[3] + background[0] * background[3] * (1 - foreground[3])) / alpha,
-    (foreground[1] * foreground[3] + background[1] * background[3] * (1 - foreground[3])) / alpha,
-    (foreground[2] * foreground[3] + background[2] * background[3] * (1 - foreground[3])) / alpha,
-    alpha,
-  ]
-}
-
-function luminanceOf(color: Rgba): number {
-  const channels = color.slice(0, 3).map((channel) => {
-    const normalized = channel / 255
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0)
-}
-
-function contrastOf(first: Rgba, second: Rgba): number {
-  const lighter = Math.max(luminanceOf(first), luminanceOf(second))
-  const darker = Math.min(luminanceOf(first), luminanceOf(second))
-  return (lighter + 0.05) / (darker + 0.05)
-}
-
-function gradientColors(image: string): Rgba[] {
-  return (image.match(/rgba?\([^)]+\)/g) ?? []).map(parseRgba)
-}
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import {
+  contrast,
+  focusByKeyboard,
+  gradientColors,
+  launchThemeApp,
+  luminance,
+  over,
+  parseColor,
+  selectTheme,
+  type Rgba,
+} from '../helpers/theme-harness'
 
 /** 读取选中项左侧指示条（::before 渐变）对其实际选中底的最不利对比度。 */
 async function selectionIndicatorContrast(page: Page, itemSelector: string, surfaceSelector: string): Promise<number> {
@@ -90,13 +26,13 @@ async function selectionIndicatorContrast(page: Page, itemSelector: string, surf
       indicatorOpacity: Number(indicator.opacity),
     }
   })
-  const surface = parseRgba(await page.locator(surfaceSelector).first().evaluate((element) => getComputedStyle(element).backgroundColor))
+  const surface = parseColor(await page.locator(surfaceSelector).first().evaluate((element) => getComputedStyle(element).backgroundColor))
   let candidates: Rgba[] = [surface]
-  const background = parseRgba(item.background)
-  if (background[3] > 0) candidates = candidates.map((candidate) => overColor(background, candidate))
+  const background = parseColor(item.background)
+  if (background[3] > 0) candidates = candidates.map((candidate) => over(background, candidate))
   const backgroundStops = gradientColors(item.backgroundImage).filter((stop) => stop[3] > 0)
   if (backgroundStops.length > 0) {
-    candidates = candidates.flatMap((candidate) => backgroundStops.map((stop) => overColor(stop, candidate)))
+    candidates = candidates.flatMap((candidate) => backgroundStops.map((stop) => over(stop, candidate)))
   }
   const indicatorStops = gradientColors(item.indicatorImage)
   if (indicatorStops.length === 0 || item.indicatorOpacity === 0) throw new Error(`${itemSelector} 没有可见的选中指示条`)
@@ -104,7 +40,7 @@ async function selectionIndicatorContrast(page: Page, itemSelector: string, surf
   for (const candidate of candidates) {
     for (const stop of indicatorStops) {
       const foreground: Rgba = [stop[0], stop[1], stop[2], stop[3] * item.indicatorOpacity]
-      minimum = Math.min(minimum, contrastOf(overColor(foreground, candidate), candidate))
+      minimum = Math.min(minimum, contrast(over(foreground, candidate), candidate))
     }
   }
   return minimum
@@ -122,76 +58,53 @@ type Measured = {
  * 与主题令牌单测互补：这里验证的是组件实际落到屏幕上的颜色和透明度。
  */
 async function textContrast(locator: Locator): Promise<Measured> {
-  return await locator.first().evaluate((element) => {
-    type Rgba = [number, number, number, number]
-    const parseColor = (value: string): Rgba => {
-      if (!value || value === 'transparent') return [0, 0, 0, 0]
-      const match = /rgba?\(([^)]+)\)/i.exec(value)
-      if (!match) throw new Error(`无法解析颜色：${value}`)
-      const channels = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
-      return [channels[0] ?? 0, channels[1] ?? 0, channels[2] ?? 0, channels[3] ?? 1]
-    }
-    const over = (foreground: Rgba, background: Rgba): Rgba => {
-      const alpha = foreground[3] + background[3] * (1 - foreground[3])
-      if (alpha === 0) return [0, 0, 0, 0]
-      return [
-        (foreground[0] * foreground[3] + background[0] * background[3] * (1 - foreground[3])) / alpha,
-        (foreground[1] * foreground[3] + background[1] * background[3] * (1 - foreground[3])) / alpha,
-        (foreground[2] * foreground[3] + background[2] * background[3] * (1 - foreground[3])) / alpha,
-        alpha,
-      ]
-    }
-    const luminance = (color: Rgba): number => {
-      const channels = color.slice(0, 3).map((channel) => {
-        const normalized = channel / 255
-        return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-      })
-      return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0)
-    }
-    const ratio = (foreground: Rgba, background: Rgba): number => {
-      const lighter = Math.max(luminance(foreground), luminance(background))
-      const darker = Math.min(luminance(foreground), luminance(background))
-      return (lighter + 0.05) / (darker + 0.05)
-    }
-
+  const sample = await locator.first().evaluate((element) => {
     const chain: Element[] = []
     for (let node: Element | null = element; node; node = node.parentElement) chain.push(node)
     chain.reverse()
-    let candidates: Rgba[] = [[255, 255, 255, 1]]
-    for (const node of chain) {
-      const style = getComputedStyle(node)
-      const backgroundColor = parseColor(style.backgroundColor)
-      if (backgroundColor[3] > 0) candidates = candidates.map((candidate) => over(backgroundColor, candidate))
-      if (style.backgroundImage.includes('gradient')) {
-        const stops = (style.backgroundImage.match(/rgba?\([^)]+\)/g) ?? []).map(parseColor).filter((stop) => stop[3] > 0)
-        if (stops.length > 0) {
-          const next: Rgba[] = []
-          for (const candidate of candidates) for (const stop of stops) next.push(over(stop, candidate))
-          next.sort((a, b) => luminance(a) - luminance(b))
-          candidates = [next[0]!, next[next.length - 1]!]
-        }
-      }
-    }
-
-    let opacity = 1
-    for (let node: Element | null = element; node; node = node.parentElement) {
-      opacity *= Number(getComputedStyle(node).opacity)
-    }
-    const style = getComputedStyle(element)
-    const ink = parseColor(style.color)
-    const effective: Rgba = [ink[0], ink[1], ink[2], ink[3] * opacity]
-    let worst = { background: candidates[0]!, contrast: Number.POSITIVE_INFINITY }
-    for (const background of candidates) {
-      const value = ratio(over(effective, background), background)
-      if (value < worst.contrast) worst = { background, contrast: value }
-    }
     return {
-      color: style.color,
-      opacity,
-      background: worst.background.map((channel, index) => (index === 3 ? Number(channel.toFixed(2)) : Math.round(channel))).join(','),
-      contrast: worst.contrast,
+      color: getComputedStyle(element).color,
+      styles: chain.map((node) => {
+        const style = getComputedStyle(node)
+        return {
+          backgroundColor: style.backgroundColor,
+          backgroundImage: style.backgroundImage,
+          opacity: style.opacity,
+        }
+      }),
     }
   })
+
+  let candidates: Rgba[] = [[255, 255, 255, 1]]
+  for (const style of sample.styles) {
+    const backgroundColor = parseColor(style.backgroundColor)
+    if (backgroundColor[3] > 0) candidates = candidates.map((candidate) => over(backgroundColor, candidate))
+    if (style.backgroundImage.includes('gradient')) {
+      const stops = gradientColors(style.backgroundImage).filter((stop) => stop[3] > 0)
+      if (stops.length > 0) {
+        const next: Rgba[] = []
+        for (const candidate of candidates) for (const stop of stops) next.push(over(stop, candidate))
+        next.sort((a, b) => luminance(a) - luminance(b))
+        candidates = [next[0]!, next[next.length - 1]!]
+      }
+    }
+  }
+
+  let opacity = 1
+  for (const style of sample.styles) opacity *= Number(style.opacity)
+  const ink = parseColor(sample.color)
+  const effective: Rgba = [ink[0], ink[1], ink[2], ink[3] * opacity]
+  let worst = { background: candidates[0]!, contrast: Number.POSITIVE_INFINITY }
+  for (const background of candidates) {
+    const value = contrast(over(effective, background), background)
+    if (value < worst.contrast) worst = { background, contrast: value }
+  }
+  return {
+    color: sample.color,
+    opacity,
+    background: worst.background.map((channel, index) => (index === 3 ? Number(channel.toFixed(2)) : Math.round(channel))).join(','),
+    contrast: worst.contrast,
+  }
 }
 
 type Handle = { color: string; opacity: number; contrast: number }
@@ -207,33 +120,19 @@ async function handleContrast(
     return { color: style.backgroundColor, opacity: Number(style.opacity) }
   }, { pseudo: pseudo ?? null })
   const surfaceColor = await surface.evaluate((element) => getComputedStyle(element).backgroundColor)
-  const parse = (value: string): [number, number, number, number] => {
-    const match = /rgba?\(([^)]+)\)/i.exec(value)
-    if (!match) throw new Error(`无法解析颜色：${value}`)
-    const channels = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
-    return [channels[0] ?? 0, channels[1] ?? 0, channels[2] ?? 0, channels[3] ?? 1]
-  }
-  const foreground = parse(handleColor.color)
-  const background = parse(surfaceColor)
+  const foreground = parseColor(handleColor.color)
+  const background = parseColor(surfaceColor)
   const alpha = foreground[3] * handleColor.opacity
-  const blended: [number, number, number, number] = [
+  const blended: Rgba = [
     foreground[0] * alpha + background[0] * (1 - alpha),
     foreground[1] * alpha + background[1] * (1 - alpha),
     foreground[2] * alpha + background[2] * (1 - alpha),
     1,
   ]
-  const component = (channel: number): number => {
-    const normalized = channel / 255
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-  }
-  const luminance = (color: readonly number[]): number =>
-    0.2126 * component(color[0] ?? 0) + 0.7152 * component(color[1] ?? 0) + 0.0722 * component(color[2] ?? 0)
-  const lighter = Math.max(luminance(blended), luminance(background))
-  const darker = Math.min(luminance(blended), luminance(background))
   return {
     color: handleColor.color,
     opacity: handleColor.opacity,
-    contrast: (lighter + 0.05) / (darker + 0.05),
+    contrast: contrast(blended, background),
   }
 }
 
@@ -248,7 +147,7 @@ test('浅色叠层上的辅助文字与分栏焦点手柄达到对比度底线�
     await writeFile(join(project, 'readme.md'), '# alpha\n'.repeat(24), 'utf8')
     await writeFile(join(project, 'src', 'index.ts'), 'export const value = 1\n', 'utf8')
     await writeFile(join(userData, 'settings.json'), JSON.stringify({ localShell: 'cmd.exe', theme: 'light' }), 'utf8')
-    app = await launch(userData, home)
+    app = await launchThemeApp(userData, { home })
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     // 当前会话的选中指示条：渐变两端对淡青绿选中底的对比度都要达到 3:1。
@@ -258,10 +157,17 @@ test('浅色叠层上的辅助文字与分栏焦点手柄达到对比度底线�
     const projectRow = panel.getByTestId(`tree-row-${project}`)
     await expect(projectRow).toBeVisible({ timeout: 20_000 })
     await projectRow.click()
+    await expect(projectRow).toHaveClass(/file-row--selected/)
+    // 目录选中行也要有清楚的 2px 非文本选中指示，不只是淡底和文字变色。
+    expect(await selectionIndicatorContrast(page, '.file-row--selected', '.file-pane')).toBeGreaterThanOrEqual(3)
     const fileRow = panel.getByTestId(`tree-row-${join(project, 'readme.md')}`)
     await expect(fileRow).toBeVisible({ timeout: 10_000 })
+    const fileRowBox = await fileRow.boundingBox()
     await fileRow.click()
     await expect(fileRow).toHaveClass(/file-row--selected/)
+    // 选中指示不参与布局：选中前后行盒保持不变。
+    expect(await fileRow.boundingBox()).toEqual(fileRowBox)
+    expect(await selectionIndicatorContrast(page, '.file-row--selected', '.file-pane')).toBeGreaterThanOrEqual(3)
     await page.mouse.move(3, 3)
     await expect.poll(async () => (await fileRow.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe('rgba(20, 115, 95, 0.1)')
 
@@ -291,7 +197,7 @@ test('浅色叠层上的辅助文字与分栏焦点手柄达到对比度底线�
     expect((await handleContrast(splitter, terminalHost)).contrast).toBeGreaterThanOrEqual(3)
 
     // 弹框头部叠了两层浅墨：Esc 键帽上的辅助文字也按最不利的渐变端计算。
-    let settings = await chooseTheme(page, 'light')
+    let settings = await selectTheme(page, 'light')
     await expect
       .poll(async () => (await textContrast(settings.locator('.dialog__esc'))).contrast, { timeout: 5_000 })
       .toBeGreaterThanOrEqual(4.5)
@@ -299,13 +205,15 @@ test('浅色叠层上的辅助文字与分栏焦点手柄达到对比度底线�
     expect(await selectionIndicatorContrast(page, '.settings-nav__item[aria-selected="true"]', '.settings-nav')).toBeGreaterThanOrEqual(3)
 
     // 切回深色：新语义角色沿用原值，焦点手柄也恢复原来的透明度。
-    settings = await chooseTheme(page, 'dark')
+    settings = await selectTheme(page, 'dark')
     await expect
       .poll(async () => (await textContrast(settings.locator('.dialog__esc'))).color)
       .toBe('rgb(106, 119, 132)')
     await settings.getByRole('button', { name: '关闭' }).click()
     await expect(settings).toHaveCount(0)
     await expect.poll(async () => (await textContrast(size)).color).toBe('rgb(106, 119, 132)')
+    // 深色回归：选中指示同样达到非文本 3:1。
+    expect(await selectionIndicatorContrast(page, '.file-row--selected', '.file-pane')).toBeGreaterThanOrEqual(3)
     await page.mouse.move(3, 3)
     await focusByKeyboard(page, resize)
     await expect.poll(async () => (await handleContrast(resize, rail, '::after')).opacity).toBe(0.6)
@@ -331,7 +239,7 @@ test('浅色补全浮层的来源标注与输入行虚影按真实透明度达�
     }),
     'utf8',
   )
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -380,7 +288,7 @@ test('浅色已知主机读取失败时沿用错误语义样式并可读', async
   // known_hosts 被占用成目录：读取必然失败，用真实 IPC 错误驱动弹框内的错误条。
   await mkdir(join(userData, 'known_hosts'), { recursive: true })
   await writeFile(join(userData, 'settings.json'), JSON.stringify({ localShell: 'cmd.exe', theme: 'light' }), 'utf8')
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -439,7 +347,7 @@ test('960×640 与 1280×800：深浅两套主题的工作台、设置与主机�
     await mkdir(join(home, 'project-alpha'), { recursive: true })
     await writeFile(join(home, 'project-alpha', 'readme.md'), '# alpha\n', 'utf8')
     await writeFile(join(userData, 'settings.json'), JSON.stringify({ localShell: 'cmd.exe', theme: 'light' }), 'utf8')
-    app = await launch(userData, home)
+    app = await launchThemeApp(userData, { home })
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('[data-testid="files-pane"][aria-hidden="false"]')).toBeVisible({ timeout: 20_000 })
@@ -451,7 +359,7 @@ test('960×640 与 1280×800：深浅两套主题的工作台、设置与主机�
       await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([width, height])
 
       for (const theme of ['light', 'dark'] as const) {
-        const settings = await chooseTheme(page, theme)
+        const settings = await selectTheme(page, theme)
         await page.waitForTimeout(300)
         const dialog = settings.locator('.dialog')
         expectInsideViewport(await dialog.boundingBox(), width, height, `${width}-${theme} 设置弹框`)

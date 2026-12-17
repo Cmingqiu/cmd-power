@@ -1,25 +1,12 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { startTestSshServer } from '../fixtures/ssh-server'
 import { VirtualFs } from '../fixtures/virtual-fs'
+import { composite, contrastRatio, focusByKeyboard, launchThemeApp, selectTheme } from '../helpers/theme-harness'
 
 const PANEL = '[data-testid="files-pane"][aria-hidden="false"]'
-
-async function launch(userData: string, home: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: home,
-      HOME: home,
-      ...env,
-    },
-  })
-}
 
 async function seedHome(home: string): Promise<string> {
   const project = join(home, 'project-alpha')
@@ -33,13 +20,7 @@ async function seedHome(home: string): Promise<string> {
 }
 
 async function switchTheme(page: Page, theme: 'dark' | 'light'): Promise<void> {
-  await page.getByRole('button', { name: '设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await dialog.getByRole('tab', { name: '外观' }).click()
-  await dialog.getByLabel('应用主题').selectOption(theme)
-  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-  await dialog.getByRole('button', { name: '关闭' }).click()
-  await expect(dialog).toHaveCount(0)
+  await selectTheme(page, theme, { close: true })
   await page.mouse.move(320, 200)
   await page.waitForTimeout(250)
 }
@@ -75,36 +56,6 @@ async function styleOf(locator: ReturnType<Page['locator']>): Promise<Style> {
   })
 }
 
-function channels(color: string): [number, number, number] {
-  const match = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(color)
-  if (!match) throw new Error(`无法解析颜色：${color}`)
-  return [Number(match[1]), Number(match[2]), Number(match[3])]
-}
-
-function luminance(color: string): number {
-  const values = channels(color).map((channel) => {
-    const normalized = channel / 255
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * (values[0] ?? 0) + 0.7152 * (values[1] ?? 0) + 0.0722 * (values[2] ?? 0)
-}
-
-function contrast(foreground: string, background: string): number {
-  const first = luminance(foreground)
-  const second = luminance(background)
-  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
-}
-
-function composite(foreground: string, background: string): string {
-  const match = /^rgba\(([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\)$/.exec(foreground)
-  if (!match) return foreground
-  const alpha = Number(match[4])
-  const bottom = channels(background)
-  const top = [Number(match[1]), Number(match[2]), Number(match[3])]
-  const mixed = top.map((channel, index) => Math.round(channel * alpha + (bottom[index] ?? 0) * (1 - alpha)))
-  return `rgb(${mixed[0]}, ${mixed[1]}, ${mixed[2]})`
-}
-
 async function sendToPort(page: Page, index: number, text: string): Promise<void> {
   await page.evaluate(
     ({ portIndex, value }) => {
@@ -117,14 +68,6 @@ async function sendToPort(page: Page, index: number, text: string): Promise<void
   )
 }
 
-async function focusByKeyboard(page: Page, locator: ReturnType<Page['locator']>): Promise<Style> {
-  await locator.focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Shift+Tab')
-  await expect(locator).toBeFocused()
-  return await styleOf(locator)
-}
-
 test('浅色下文件区与终端工具条使用纸灰表面和清楚边界，切回深色恢复基线', async () => {
   test.setTimeout(240_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-files-tools-data-'))
@@ -132,7 +75,7 @@ test('浅色下文件区与终端工具条使用纸灰表面和清楚边界，�
   let app: ElectronApplication | undefined
   try {
     const project = await seedHome(home)
-    app = await launch(userData, home)
+    app = await launchThemeApp(userData, { home })
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     const panel = page.locator(PANEL)
@@ -162,23 +105,23 @@ test('浅色下文件区与终端工具条使用纸灰表面和清楚边界，�
     const fileName = await styleOf(panel.locator('.file-row--file .file-row__name'))
     expect(fileName.color).toBe('rgb(53, 71, 68)')
     const size = await styleOf(panel.locator('.file-row__size'))
-    expect(contrast(size.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(size.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
     const root = await styleOf(panel.locator('.files__root'))
-    expect(contrast(root.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(root.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
     const follow = await styleOf(panel.locator('.files__follow'))
-    expect(contrast(follow.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(follow.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
 
     // 目录图标、展开符号与符号链接（other）标识在纸灰底上仍可辨。
     const dirIcon = await styleOf(panel.locator('.file-row--dir .file-row__icon').first())
     expect(dirIcon.color).toBe('rgb(15, 93, 77)')
-    expect(contrast(dirIcon.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(dirIcon.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(3)
     const caret = await styleOf(panel.locator('.file-row--dir .file-row__caret').first())
-    expect(contrast(caret.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(caret.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(3)
     const linkedRow = panel.locator('.file-row--other')
     await expect(linkedRow).toContainText('link-alpha')
     await expect(linkedRow.locator('.file-row__icon svg')).toBeVisible()
-    expect(contrast((await styleOf(linkedRow.locator('.file-row__name'))).color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
-    expect(contrast((await styleOf(linkedRow.locator('.file-row__icon'))).color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio((await styleOf(linkedRow.locator('.file-row__name'))).color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio((await styleOf(linkedRow.locator('.file-row__icon'))).color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(3)
 
     // 操作图标悬停反馈在浅色下是低透明度墨色，不是白色叠层。
     const refresh = panel.getByTestId('files-refresh')
@@ -194,12 +137,13 @@ test('浅色下文件区与终端工具条使用纸灰表面和清楚边界，�
     expect(toolStyle.borderTopColor).toBe('rgb(120, 140, 136)')
     expect(toolStyle.borderTopWidth).toBe('1px')
     expect(toolStyle.opacity).toBe('1')
-    expect(contrast(toolStyle.color, 'rgb(247, 248, 250)')).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(toolStyle.borderTopColor, 'rgb(247, 248, 250)')).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(toolStyle.color, 'rgb(247, 248, 250)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(toolStyle.borderTopColor, 'rgb(247, 248, 250)')).toBeGreaterThanOrEqual(3)
 
     await searchButton.hover()
     await expect.poll(async () => (await styleOf(searchButton)).borderTopColor).toBe('rgb(20, 115, 95)')
-    const focused = await focusByKeyboard(page, searchButton)
+    await focusByKeyboard(page, searchButton)
+    const focused = await styleOf(searchButton)
     expect(focused).toMatchObject({
       focusVisible: true,
       outlineStyle: 'solid',
@@ -234,14 +178,14 @@ test('浅色下文件区与终端工具条使用纸灰表面和清楚边界，�
       backgroundColor: 'rgb(252, 253, 252)',
       borderTopColor: 'rgb(120, 140, 136)',
     })
-    expect(contrast(searchButtonStyle.borderTopColor, searchButtonStyle.backgroundColor)).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(searchButtonStyle.borderTopColor, searchButtonStyle.backgroundColor)).toBeGreaterThanOrEqual(3)
 
     await searchInput.fill('zzz-no-such-text')
     const empty = search.locator('.terminal-search__empty')
     await expect(empty).toBeVisible()
     const emptyStyle = await styleOf(empty)
     expect(emptyStyle.color).toBe('rgb(168, 66, 55)')
-    expect(contrast(emptyStyle.color, searchWrap.backgroundColor)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(emptyStyle.color, searchWrap.backgroundColor)).toBeGreaterThanOrEqual(4.5)
     await search.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(search).toHaveCount(0)
 
@@ -267,7 +211,7 @@ test('浅色下文件搜索、失败提示、折叠窄条与键盘焦点清楚�
   let app: ElectronApplication | undefined
   try {
     const project = await seedHome(home)
-    app = await launch(userData, home)
+    app = await launchThemeApp(userData, { home })
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     const panel = page.locator(PANEL)
@@ -300,8 +244,8 @@ test('浅色下文件搜索、失败提示、折叠窄条与键盘焦点清楚�
     await expect(readmeHit).toBeVisible({ timeout: 20_000 })
     await expect(panel.getByTestId('files-search-status')).toHaveAttribute('data-state', 'done')
     const status = await styleOf(panel.getByTestId('files-search-status'))
-    expect(contrast(status.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
-    expect(contrast((await styleOf(readmeHit.locator('.file-row__name'))).color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(status.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio((await styleOf(readmeHit.locator('.file-row__name'))).color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
     await readmeHit.click()
     await expect(panel.getByTestId('files-search-bar')).toHaveCount(0)
     const selectedReadme = panel.getByTestId(`tree-row-${join(project, 'readme.md')}`)
@@ -318,7 +262,7 @@ test('浅色下文件搜索、失败提示、折叠窄条与键盘焦点清楚�
     await expect(projectHit).toBeVisible({ timeout: 20_000 })
     await expect(projectHit.locator('.file-row__note')).toHaveText('目录')
     const note = await styleOf(projectHit.locator('.file-row__note'))
-    expect(contrast(note.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(note.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
     await panel.getByTestId('files-search-close').click()
     await expect(panel.getByTestId('files-search-bar')).toHaveCount(0)
 
@@ -331,19 +275,21 @@ test('浅色下文件搜索、失败提示、折叠窄条与键盘焦点清楚�
     await expect(errorBar).toBeVisible({ timeout: 10_000 })
     const errorStyle = await styleOf(errorBar)
     expect(errorStyle.color).toBe('rgb(168, 66, 55)')
-    expect(contrast(errorStyle.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(errorStyle.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
 
     // 树行悬停用低透明度墨色，键盘焦点用浅色强调环。
     const readmeRow = panel.getByTestId(`tree-row-${join(project, 'readme.md')}`)
     await readmeRow.hover()
     await expect.poll(async () => (await styleOf(readmeRow)).backgroundColor).toBe('rgba(28, 43, 41, 0.04)')
-    const focusedRow = await focusByKeyboard(page, readmeRow)
+    await focusByKeyboard(page, readmeRow)
+    const focusedRow = await styleOf(readmeRow)
     expect(focusedRow).toMatchObject({
       focusVisible: true,
       outlineStyle: 'solid',
       outlineColor: 'rgb(20, 115, 95)',
     })
-    const focusedOp = await focusByKeyboard(page, panel.getByTestId('files-new-file'))
+    await focusByKeyboard(page, panel.getByTestId('files-new-file'))
+    const focusedOp = await styleOf(panel.getByTestId('files-new-file'))
     expect(focusedOp).toMatchObject({
       focusVisible: true,
       outlineStyle: 'solid',
@@ -358,7 +304,7 @@ test('浅色下文件搜索、失败提示、折叠窄条与键盘焦点清楚�
     expect((await styleOf(strip)).backgroundColor).toBe('rgb(241, 245, 243)')
     const stripLabel = await styleOf(strip.locator('.files-strip__label'))
     expect(stripLabel.color).toBe('rgb(91, 110, 106)')
-    expect(contrast(stripLabel.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(stripLabel.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
     const expand = strip.getByTestId('files-expand')
     expect((await styleOf(expand)).color).toBe('rgb(91, 110, 106)')
     await expand.hover()
@@ -378,7 +324,7 @@ test('浅色下空目录提示与可见滚动条不再透出深色', async () =>
   const home = await mkdtemp(join(tmpdir(), 'cmdpower-theme-files-empty-home-'))
   let app: ElectronApplication | undefined
   try {
-    app = await launch(userData, home)
+    app = await launchThemeApp(userData, { home })
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
     const panel = page.locator(PANEL)
@@ -389,7 +335,7 @@ test('浅色下空目录提示与可见滚动条不再透出深色', async () =>
     expect((await styleOf(page.locator('.file-pane'))).backgroundColor).toBe('rgb(241, 245, 243)')
     const emptyStyle = await styleOf(empty)
     expect(emptyStyle.color).toBe('rgb(91, 110, 106)')
-    expect(contrast(emptyStyle.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(emptyStyle.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
 
     // 真实溢出后，自定义滚动条轨道透明、滑块使用浅色墨色而不是白色叠层。
     for (let index = 0; index < 40; index += 1) {
@@ -435,9 +381,11 @@ test('浅色下远端文件面板的当前目录与传输状态条跟随纸灰�
       ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
       'utf8',
     )
-    app = await launch(userData, userData, {
-      CMDPOWER_TEST_DOWNLOAD_DIR: downloadDir,
-      CMDPOWER_TEST_TRANSFER_DELAY_MS: '5000',
+    app = await launchThemeApp(userData, {
+      env: {
+        CMDPOWER_TEST_DOWNLOAD_DIR: downloadDir,
+        CMDPOWER_TEST_TRANSFER_DELAY_MS: '5000',
+      },
     })
     const page = await app.firstWindow()
     await page.getByRole('button', { name: '主机' }).click()
@@ -461,7 +409,7 @@ test('浅色下远端文件面板的当前目录与传输状态条跟随纸灰�
     await expect(cwdRow).toContainText('data')
     const cwdName = await styleOf(cwdRow.locator('.file-row__name'))
     expect(cwdName.color).toBe('rgb(14, 101, 84)')
-    expect(contrast(cwdName.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(cwdName.color, 'rgb(241, 245, 243)')).toBeGreaterThanOrEqual(4.5)
     expect(await cwdRow.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('rgb(15, 93, 77)')
 
     // 真实下载进行中出现操作状态条：纸灰底上使用淡强调洗色与可读墨色。
@@ -494,9 +442,9 @@ test('浅色下远端文件面板的当前目录与传输状态条跟随纸灰�
     }
     expect(transferStyle.backgroundColor).toBe('rgba(20, 115, 95, 0.1)')
     const transferSurface = composite(transferStyle.backgroundColor, 'rgb(241, 245, 243)')
-    expect(contrast(transferStyle.color, transferSurface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(transferStyle.color, transferSurface)).toBeGreaterThanOrEqual(4.5)
     expect(transferStyle.cancelBorder).toBe('rgb(120, 140, 136)')
-    expect(contrast(transferStyle.cancelColor, transferSurface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(transferStyle.cancelColor, transferSurface)).toBeGreaterThanOrEqual(4.5)
   } finally {
     await app?.close()
     await server.close()
