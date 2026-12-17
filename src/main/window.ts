@@ -1,9 +1,7 @@
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC, type IpcResult, type WindowMaximizedEvent } from '../shared/ipc'
-
-/** 设计 D7：窗口首帧前的底色，与 `--bg-window` 同值，避免启动时闪白或闪黑。 */
-const WINDOW_BACKGROUND = '#0b0f14'
+import { currentWindowTheme, windowBackground } from './window-theme'
 
 /**
  * 任务栏与 Alt+Tab 用的窗口图标。打包态不带 icon 时 Windows 取的是 exe 内嵌图标（构建期已注入），
@@ -27,7 +25,7 @@ export function createMainWindow({ preload, load }: MainWindowOptions): BrowserW
     minHeight: 640,
     show: false,
     title: 'cmdpower',
-    backgroundColor: WINDOW_BACKGROUND,
+    backgroundColor: windowBackground(currentWindowTheme()),
     icon: WINDOW_ICON,
     autoHideMenuBar: true,
     // Windows / Linux 直接去掉系统边框；macOS 用 hidden 隐藏标题文字，保留系统窗口手势。
@@ -74,6 +72,12 @@ export function registerWindowIpc(): () => void {
   const windowOf = (event: Electron.IpcMainInvokeEvent): BrowserWindow | null =>
     BrowserWindow.fromWebContents(event.sender)
 
+  // preload 在页面脚本之前同步询问首帧主题；纯读值，不返回任何能力。
+  const onStartupTheme = (event: Electron.IpcMainEvent): void => {
+    event.returnValue = currentWindowTheme()
+  }
+  ipcMain.on(IPC.startupTheme, onStartupTheme)
+
   ipcMain.handle(IPC.windowMinimize, (event): IpcResult<null> => {
     const window = windowOf(event)
     if (!window) return NO_WINDOW
@@ -107,5 +111,6 @@ export function registerWindowIpc(): () => void {
     ipcMain.removeHandler(IPC.windowToggleMaximize)
     ipcMain.removeHandler(IPC.windowClose)
     ipcMain.removeHandler(IPC.windowIsMaximized)
+    ipcMain.removeListener(IPC.startupTheme, onStartupTheme)
   }
 }

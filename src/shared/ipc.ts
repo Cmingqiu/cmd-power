@@ -21,6 +21,7 @@ export const IPC = {
   knownHostsRemove: 'knownhosts:remove',
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',
+  startupTheme: 'theme:startup',
   clipboardRead: 'clipboard:read',
   clipboardWrite: 'clipboard:write',
   sessionOpen: 'session:open',
