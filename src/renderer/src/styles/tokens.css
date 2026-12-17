@@ -39,6 +39,8 @@
   --ink-5: #4d5763;
   --ink-link: #9ecbff;
   --ink-symlink: #c9a3ff;
+  /* 淡强调底与渐变浮层上的小号辅助文字：深色沿用 ink-4，浅色加深以保证 ≥4.5:1。 */
+  --ink-aux: #6a7784;
   --on-accent: #061512;
   --on-danger: #ffffff;
 
@@ -91,6 +93,10 @@
   --overlay-pressed: rgba(255, 255, 255, 0.09);
   --overlay-disabled: rgba(255, 255, 255, 0.04);
   --terminal-tools-opacity: 0.75;
+  /* 可读性相关的不透明度角色：浅色下不靠压淡强调色来变柔和。 */
+  --hint-ghost-opacity: 0.85;
+  --splitter-active-opacity: 0.5;
+  --rail-resize-active-opacity: 0.6;
   --selected-row-bg: linear-gradient(90deg, rgba(63, 191, 154, 0.19), rgba(63, 191, 154, 0.06) 58%, rgba(63, 191, 154, 0.02));
   --selected-border: rgba(63, 191, 154, 0.18);
   --selected-ink: #eafaf4;
@@ -155,6 +161,7 @@
   --ink-5: #71817d;
   --ink-link: #1f5f8a;
   --ink-symlink: #6d4c9e;
+  --ink-aux: #4d605d;
   --on-accent: #ffffff;
 
   --accent: #14735f;
@@ -194,6 +201,9 @@
   --overlay-pressed: rgba(28, 43, 41, 0.1);
   --overlay-disabled: rgba(28, 43, 41, 0.04);
   --terminal-tools-opacity: 1;
+  --hint-ghost-opacity: 1;
+  --splitter-active-opacity: 1;
+  --rail-resize-active-opacity: 1;
   --selected-row-bg: linear-gradient(90deg, rgba(20, 115, 95, 0.16), rgba(20, 115, 95, 0.07) 58%, rgba(20, 115, 95, 0.02));
   --selected-border: rgba(20, 115, 95, 0.32);
   --selected-ink: #0e6554;

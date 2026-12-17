@@ -83,6 +83,14 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
+/** 强调线带透明度时先与背后的表面合成，再算实际落到屏幕上的对比度。 */
+function compositeRatio(foreground: string, background: string, opacity: number): number {
+  const top = rgbOf(foreground)
+  const bottom = rgbOf(background)
+  const mixed = top.map((channel, index) => Math.round(channel * opacity + (bottom[index] ?? 0) * (1 - opacity)))
+  return contrastRatio(`rgb(${mixed[0]}, ${mixed[1]}, ${mixed[2]})`, background)
+}
+
 async function readRailState(page: Page) {
   return await page.evaluate(() => {
     const pick = (selector: string, properties: string[], pseudo?: string) => {
@@ -268,7 +276,10 @@ test('浅色会话栏：键盘焦点、重命名输入、滚动条与宽度分�
     await expect
       .poll(() => styleValue(resize, 'background-color', '::after'))
       .toBe('rgb(20, 115, 95)')
-    await expect.poll(() => styleValue(resize, 'opacity', '::after')).toBe('0.6')
+    await expect.poll(() => styleValue(resize, 'opacity', '::after')).toBe('1')
+    expect(
+      compositeRatio(await styleValue(resize, 'background-color', '::after'), railBg, Number(await styleValue(resize, 'opacity', '::after'))),
+    ).toBeGreaterThanOrEqual(3)
 
     // 文字与小号辅助文字在雾青表面上的对比度底线。
     for (const locator of [page.locator('.group__name'), page.locator('.tab:not(.is-active) .tab__name')]) {

@@ -72,7 +72,7 @@
   font-family: var(--font-ui);
   font-size: var(--ui-text-9);
   letter-spacing: 0.05em;
-  color: var(--ink-4);
+  color: var(--ink-aux);
 }
 
 .completion-popover__foot {

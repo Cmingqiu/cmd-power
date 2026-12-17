@@ -41,7 +41,11 @@ export default function KnownHostsDialog({ onClose }: { onClose: () => void }) {
         连接时用这些记录核对服务器公钥。删除后该主机下次连接会重新要求确认指纹；公钥不一致时不会自动放行。
       </p>
 
-      {error && <div className="file-panel__error">{error}</div>}
+      {error && (
+        <div className="host-form__error" role="alert">
+          {error}
+        </div>
+      )}
       {entries === null && <div className="host-list__empty">加载中…</div>}
       {entries?.length === 0 && (
         <div className="host-list__empty">还没有记录。首次连接并信任一台服务器后会写在这里。</div>

@@ -209,7 +209,7 @@ test('设置弹框：外观与输入提示控件在浅色下使用浅色表面�
     await expect.poll(async () => css(close, 'background-color')).toBe('rgb(168, 66, 55)')
     expect(await css(close, 'color')).toBe('rgb(255, 255, 255)')
     await page.mouse.move(4, 4)
-    expect(await css(esc, 'color')).toBe('rgb(91, 110, 106)')
+    expect(await css(esc, 'color')).toBe('rgb(77, 96, 93)')
     expect(await css(esc, 'border-top-color')).toBe('rgb(195, 208, 204)')
     expect(await css(esc, 'background-color')).toBe('rgba(28, 43, 41, 0.04)')
     expect(await css(esc, 'box-shadow')).toContain('rgba(28, 43, 41, 0.1)')
@@ -656,11 +656,12 @@ test('补全浮层：深色基线保留，设置中切到浅色时已打开浮�
     expect(await css(firstRow, 'background-color')).toBe('rgba(20, 115, 95, 0.1)')
     expect(await css(firstRow, 'color')).toBe('rgb(14, 101, 84)')
     expect(await css(firstRow, 'box-shadow')).toContain('rgba(20, 115, 95, 0.32)')
-    const selectedBackground = over(parseColor(await css(firstRow, 'background-color')), parseColor('rgb(252, 253, 252)'))
+    // 选中行可能落在浮层渐变最暗的一端：用最不利的背景色核对文字对比度。
+    const selectedBackground = over(parseColor(await css(firstRow, 'background-color')), parseColor('rgb(243, 247, 245)'))
     expect(contrast(parseColor(await css(firstRow, 'color')), selectedBackground)).toBeGreaterThanOrEqual(4.5)
     expect(await css(match, 'color')).toBe('rgb(14, 101, 84)')
     expect(contrast(parseColor(await css(match, 'color')), selectedBackground)).toBeGreaterThanOrEqual(4.5)
-    expect(await css(source, 'color')).toBe('rgb(91, 110, 106)')
+    expect(await css(source, 'color')).toBe('rgb(77, 96, 93)')
     expect(contrast(parseColor(await css(source, 'color')), selectedBackground)).toBeGreaterThanOrEqual(4.5)
 
     expect(await css(foot, 'border-top-color')).toBe('rgb(215, 225, 222)')
@@ -688,7 +689,8 @@ test('补全浮层：深色基线保留，设置中切到浅色时已打开浮�
     await expect(ghost).toBeVisible({ timeout: 10_000 })
     await expect(ghost).toHaveText('que-hint')
     expect(await css(ghost, 'color')).toBe('rgb(77, 96, 93)')
-    expect(await css(ghost, 'opacity')).toBe('0.85')
+    // 浅色下虚影不再额外压透明度：深墨色直接落在画布上，实际渲染达到 4.5:1。
+    expect(await css(ghost, 'opacity')).toBe('1')
     expectReadable(await css(ghost, 'color'), 'rgb(247, 248, 250)')
   } finally {
     await app.close()
