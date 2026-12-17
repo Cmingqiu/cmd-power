@@ -6,6 +6,7 @@ import { launchThemeApp, openSettings, selectTheme, windowBackground } from '../
 
 const DARK_WINDOW_BACKGROUND = '#0b0f14'
 const LIGHT_WINDOW_BACKGROUND = '#f7f8fa'
+const PROBE_FRAME_COUNT = 5
 
 /**
  * 在页面任何业务脚本之前安装观察器：记录 data-theme 首次出现/变化的顺序、
@@ -17,6 +18,7 @@ const THEME_PROBE = `(() => {
     firstFrameTheme: 'unset',
     domContentLoadedTheme: 'unset',
     loadTheme: 'unset',
+    framesObserved: 0,
     cspViolations: [],
     errors: [],
   }
@@ -48,7 +50,8 @@ const THEME_PROBE = `(() => {
   const frame = () => {
     record()
     if (probe.firstFrameTheme === 'unset') probe.firstFrameTheme = read()
-    if (++frames < 5) requestAnimationFrame(frame)
+    probe.framesObserved = ++frames
+    if (frames < ${PROBE_FRAME_COUNT}) requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
 })()`
@@ -58,8 +61,17 @@ type ThemeProbe = {
   firstFrameTheme: string | null | 'unset'
   domContentLoadedTheme: string | null | 'unset'
   loadTheme: string | null | 'unset'
+  framesObserved: number
   cspViolations: string[]
   errors: string[]
+}
+
+async function readThemeProbe(page: Page): Promise<ThemeProbe> {
+  const probe = await page.evaluate(
+    () => (window as unknown as { __themeStartupProbe?: ThemeProbe }).__themeStartupProbe,
+  )
+  if (!probe) throw new Error('首帧主题探针尚未安装')
+  return probe
 }
 
 function watchCsp(page: Page): string[] {
@@ -82,9 +94,11 @@ async function reloadAndProbe(page: Page, expectedTheme: 'dark' | 'light'): Prom
   await page.addInitScript({ content: THEME_PROBE })
   await page.reload()
   await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
-  const probe = await page.evaluate(
-    () => (window as unknown as { __themeStartupProbe?: ThemeProbe }).__themeStartupProbe as ThemeProbe,
-  )
+  // connected 状态可能早于首个 rAF；等探针跑完整个观察窗口，避免把尚未采样误判为首帧无主题。
+  await expect
+    .poll(async () => (await readThemeProbe(page)).framesObserved, { timeout: 10_000 })
+    .toBe(PROBE_FRAME_COUNT)
+  const probe = await readThemeProbe(page)
   expect(probe.firstFrameTheme).toBe(expectedTheme)
   expect(probe.domContentLoadedTheme).toBe(expectedTheme)
   expect(probe.loadTheme).toBe(expectedTheme)
