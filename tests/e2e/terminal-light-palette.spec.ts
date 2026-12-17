@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { launchThemeApp, readTokens, selectTheme } from '../helpers/theme-harness'
 
 const DARK_PALETTE = {
   background: '#0b0f14',
@@ -56,19 +57,6 @@ const SELECTION_LIGHT = 'rgb(203, 220, 238)'
 const SEARCH_BACKGROUND = 'rgb(255, 212, 0)'
 const SEARCH_FOREGROUND = 'rgb(17, 19, 24)'
 
-async function launch(userData: string): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: userData,
-      HOME: userData,
-    },
-  })
-}
-
 function activeRows(page: Page) {
   return page.locator('.terminal-layer--active .xterm-rows')
 }
@@ -84,23 +72,11 @@ function readTerminalTheme(page: Page): Promise<Record<string, string | undefine
   })
 }
 
-function readTokens(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(() => {
-    const style = getComputedStyle(document.documentElement)
-    return Object.fromEntries(
-      ['--err', '--ok', '--warn', '--accent', '--bg-window'].map((name) => [name, style.getPropertyValue(name).trim().toLowerCase()]),
-    )
-  })
-}
+const THEME_TOKENS = ['--err', '--ok', '--warn', '--accent', '--bg-window'] as const
 
-async function selectTheme(page: Page, theme: 'dark' | 'light'): Promise<void> {
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  if ((await dialog.count()) === 0) await page.getByRole('button', { name: '设置' }).click()
-  await dialog.getByRole('tab', { name: '外观' }).click()
-  await dialog.getByLabel('应用主题').selectOption(theme)
-  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-  await dialog.getByRole('button', { name: '关闭' }).click()
-  await expect(dialog).toHaveCount(0)
+async function readThemeTokens(page: Page): Promise<Record<string, string>> {
+  const tokens = await readTokens(page, THEME_TOKENS)
+  return Object.fromEntries(Object.entries(tokens).map(([name, value]) => [name, value.toLowerCase()]))
 }
 
 async function sendToLatestPort(page: Page, text: string): Promise<void> {
@@ -171,7 +147,7 @@ function hasTerminalSelection(page: Page): Promise<boolean> {
 test('浅色终端色板在真实窗口中生效，语义色与界面令牌一致且深色基线不变', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-terminal-light-palette-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -180,7 +156,7 @@ test('浅色终端色板在真实窗口中生效，语义色与界面令牌一�
     const dark = await readTerminalTheme(page)
     expect(pickPalette(dark, DARK_PALETTE)).toEqual(DARK_PALETTE)
     expect(dark.selectionForeground).toBeUndefined()
-    const darkTokens = await readTokens(page)
+    const darkTokens = await readThemeTokens(page)
     expect(darkTokens).toEqual({
       '--err': '#e2837a',
       '--ok': '#6fcf9f',
@@ -194,12 +170,12 @@ test('浅色终端色板在真实窗口中生效，语义色与界面令牌一�
     expect(dark.cursor).toBe(darkTokens['--accent'])
     expect(dark.background).toBe(darkTokens['--bg-window'])
 
-    await selectTheme(page, 'light')
+    await selectTheme(page, 'light', { close: true })
     await expect.poll(async () => (await readTerminalTheme(page)).background, { timeout: 10_000 }).toBe('#f7f8fa')
     const light = await readTerminalTheme(page)
     expect(pickPalette(light, LIGHT_PALETTE)).toEqual(LIGHT_PALETTE)
     expect(light.selectionForeground).toBeUndefined()
-    const lightTokens = await readTokens(page)
+    const lightTokens = await readThemeTokens(page)
     expect(lightTokens).toEqual({
       '--err': '#a84237',
       '--ok': '#166f50',
@@ -213,7 +189,7 @@ test('浅色终端色板在真实窗口中生效，语义色与界面令牌一�
     expect(light.cursor).toBe(lightTokens['--accent'])
     expect(light.background).toBe(lightTokens['--bg-window'])
 
-    await selectTheme(page, 'dark')
+    await selectTheme(page, 'dark', { close: true })
     await expect.poll(async () => (await readTerminalTheme(page)).background, { timeout: 10_000 }).toBe('#0b0f14')
     expect(pickPalette(await readTerminalTheme(page), DARK_PALETTE)).toEqual(DARK_PALETTE)
   } finally {
@@ -225,11 +201,11 @@ test('浅色终端色板在真实窗口中生效，语义色与界面令牌一�
 test('浅色文本选择、当前输入行与搜索高亮按真实渲染生效，搜索只改选区色', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-terminal-light-render-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
-    await selectTheme(page, 'light')
+    await selectTheme(page, 'light', { close: true })
     await expect.poll(async () => (await readTerminalTheme(page)).background, { timeout: 10_000 }).toBe('#f7f8fa')
 
     await sendToLatestPort(page, 'echo light-search-needle\r')

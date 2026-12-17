@@ -1,38 +1,16 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { startTestSshServer } from '../fixtures/ssh-server'
 import { VirtualFs } from '../fixtures/virtual-fs'
-
-async function launch(userData: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
-  return await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      CMDPOWER_USER_DATA: userData,
-      CMDPOWER_NO_WEBGL: '1',
-      USERPROFILE: userData,
-      HOME: userData,
-      ...extraEnv,
-    },
-  })
-}
-
-async function openSettings(page: Page) {
-  await page.getByRole('button', { name: '设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '设置' })
-  await expect(dialog).toBeVisible()
-  return dialog
-}
-
-async function selectTheme(page: Page, theme: 'dark' | 'light') {
-  const settings = await openSettings(page)
-  await settings.getByRole('tab', { name: '外观' }).click()
-  await settings.getByLabel('应用主题').selectOption(theme)
-  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-  return settings
-}
+import {
+  compositeContrast,
+  contrastRatio,
+  focusByKeyboard,
+  launchThemeApp,
+  selectTheme,
+} from '../helpers/theme-harness'
 
 async function createLocalSession(page: Page): Promise<void> {
   await page.getByTestId('rail-new').click()
@@ -54,41 +32,6 @@ function styleOf(locator: Locator, properties: readonly string[], pseudo?: strin
 
 async function styleValue(locator: Locator, property: string, pseudo?: string): Promise<string> {
   return (await styleOf(locator, [property], pseudo))[property] ?? ''
-}
-
-async function focusByKeyboard(page: Page, locator: Locator): Promise<void> {
-  await locator.focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Shift+Tab')
-  await expect(locator).toBeFocused()
-}
-
-function rgbOf(color: string): [number, number, number] {
-  const match = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color.trim())
-  if (!match) throw new Error(`不是 rgb 颜色：${color}`)
-  return [Number(match[1]), Number(match[2]), Number(match[3])]
-}
-
-function luminanceOf(color: string): number {
-  const [r, g, b] = rgbOf(color).map((channel) => {
-    const normalized = channel / 255
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
-}
-
-function contrastRatio(foreground: string, background: string): number {
-  const lighter = Math.max(luminanceOf(foreground), luminanceOf(background))
-  const darker = Math.min(luminanceOf(foreground), luminanceOf(background))
-  return (lighter + 0.05) / (darker + 0.05)
-}
-
-/** 强调线带透明度时先与背后的表面合成，再算实际落到屏幕上的对比度。 */
-function compositeRatio(foreground: string, background: string, opacity: number): number {
-  const top = rgbOf(foreground)
-  const bottom = rgbOf(background)
-  const mixed = top.map((channel, index) => Math.round(channel * opacity + (bottom[index] ?? 0) * (1 - opacity)))
-  return contrastRatio(`rgb(${mixed[0]}, ${mixed[1]}, ${mixed[2]})`, background)
 }
 
 async function readRailState(page: Page) {
@@ -152,7 +95,7 @@ const LIGHT_RAIL_STATE = {
 test('浅色会话栏：雾青表面、分组与会话行、选中与悬停即时跟随，切回深色恢复基线', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-rail-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -245,7 +188,7 @@ test('浅色会话栏：雾青表面、分组与会话行、选中与悬停即�
 test('浅色会话栏：键盘焦点、重命名输入、滚动条与宽度分隔条清楚可读', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-rail-states-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -278,7 +221,7 @@ test('浅色会话栏：键盘焦点、重命名输入、滚动条与宽度分�
       .toBe('rgb(20, 115, 95)')
     await expect.poll(() => styleValue(resize, 'opacity', '::after')).toBe('1')
     expect(
-      compositeRatio(await styleValue(resize, 'background-color', '::after'), railBg, Number(await styleValue(resize, 'opacity', '::after'))),
+      compositeContrast(await styleValue(resize, 'background-color', '::after'), railBg, Number(await styleValue(resize, 'opacity', '::after'))),
     ).toBeGreaterThanOrEqual(3)
 
     // 文字与小号辅助文字在雾青表面上的对比度底线。
@@ -324,7 +267,7 @@ test('浅色会话栏的连接状态点：连接中、已连接、失败与已�
       ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
       'utf8',
     )
-    const app = await launch(userData)
+    const app = await launchThemeApp(userData)
     try {
       const page = await app.firstWindow()
       await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -454,7 +397,7 @@ const LIGHT_STATUS_PALETTE = {
 test('浅色状态栏：青石表面、分隔线、图标、标签、数值与正常/警告/危险阈值跟随主题', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-statusbar-'))
-  const app = await launch(userData, { CMDPOWER_TEST_METRICS: '1' })
+  const app = await launchThemeApp(userData, { env: { CMDPOWER_TEST_METRICS: '1' } })
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
@@ -566,7 +509,7 @@ async function readBrandLockup(page: Page) {
 test('品牌锁版：浅色只把 cmdpower 字标换成深墨到深青绿渐变，图形标保持原色且无深色底板', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-brand-'))
-  const app = await launch(userData)
+  const app = await launchThemeApp(userData)
   try {
     const page = await app.firstWindow()
     await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })

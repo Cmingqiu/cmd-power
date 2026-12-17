@@ -22,6 +22,7 @@
   color-scheme: dark;
 
   /* ---- surfaces ---- */
+  /* --bg-window 与主进程窗口底色、终端背景同源；CSS 不能 import TS，改动时同步 src/shared/theme.ts。 */
   --bg-window: #0b0f14;
   --bg-rail: rgba(18, 23, 29, 0.6);
   --bg-files: rgba(18, 23, 29, 0.6);
@@ -67,11 +68,7 @@
   --ok-wash: rgba(111, 207, 159, 0.1);
   --warn-wash: rgba(221, 177, 110, 0.08);
   --err-wash: rgba(226, 131, 122, 0.08);
-  --info-wash: rgba(127, 192, 218, 0.1);
-  --ok-border: rgba(111, 207, 159, 0.25);
-  --warn-border: rgba(221, 177, 110, 0.25);
   --err-border: rgba(226, 131, 122, 0.25);
-  --info-border: rgba(127, 192, 218, 0.25);
   --danger-active-bg: #c96f68;
 
   /* ---- session dots ---- */
@@ -91,7 +88,6 @@
   --overlay-hover: rgba(255, 255, 255, 0.05);
   --overlay-hover-strong: rgba(255, 255, 255, 0.06);
   --overlay-pressed: rgba(255, 255, 255, 0.09);
-  --overlay-disabled: rgba(255, 255, 255, 0.04);
   --terminal-tools-opacity: 0.75;
   /* 可读性相关的不透明度角色：浅色下不靠压淡强调色来变柔和。 */
   --hint-ghost-opacity: 0.85;
@@ -139,6 +135,7 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
+  /* 同上：与 APP_WINDOW_BACKGROUND.light 同步。 */
   --bg-window: #f7f8fa;
   --bg-rail: #edf2f1;
   --bg-files: #f1f5f3;
@@ -184,11 +181,7 @@
   --ok-wash: rgba(22, 111, 80, 0.1);
   --warn-wash: rgba(130, 84, 16, 0.1);
   --err-wash: rgba(168, 66, 55, 0.09);
-  --info-wash: rgba(43, 101, 128, 0.1);
-  --ok-border: rgba(22, 111, 80, 0.3);
-  --warn-border: rgba(130, 84, 16, 0.35);
   --err-border: rgba(168, 66, 55, 0.35);
-  --info-border: rgba(43, 101, 128, 0.3);
   --danger-active-bg: #8e332b;
 
   --dot-connected: #166f50;
@@ -199,7 +192,6 @@
   --overlay-hover: rgba(28, 43, 41, 0.06);
   --overlay-hover-strong: rgba(28, 43, 41, 0.08);
   --overlay-pressed: rgba(28, 43, 41, 0.1);
-  --overlay-disabled: rgba(28, 43, 41, 0.04);
   --terminal-tools-opacity: 1;
   --hint-ghost-opacity: 1;
   --splitter-active-opacity: 1;

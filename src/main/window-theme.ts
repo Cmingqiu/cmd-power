@@ -1,16 +1,12 @@
 import type { BrowserWindow } from 'electron'
 import type { AppTheme } from '../shared/ipc'
-
-/** 设计 D7：窗口首帧前的底色，与渲染进程 `--bg-window` 同值，避免启动时闪白或闪黑。 */
-const WINDOW_BACKGROUND: Record<AppTheme, string> = {
-  dark: '#0b0f14',
-  light: '#f7f8fa',
-}
+import { APP_WINDOW_BACKGROUND } from '../shared/theme'
 
 let activeTheme: AppTheme = 'dark'
 
+/** 设计 D7：窗口首帧前的底色，与渲染进程 `--bg-window` 同值，避免启动时闪白或闪黑。 */
 export function windowBackground(theme: AppTheme): string {
-  return WINDOW_BACKGROUND[theme]
+  return APP_WINDOW_BACKGROUND[theme]
 }
 
 /** 主进程持有的最新应用主题：建窗、preload 首帧与运行中切换都从这里取。 */
