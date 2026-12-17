@@ -80,13 +80,17 @@
 
 ### Requirement: 设计令牌与字体
 
-界面 SHALL 以深色设计令牌渲染（背景接近黑蓝灰，强调色为低饱和翡翠青 #3FBF9A）；界面文字 SHALL 使用 Inter，终端 SHALL 使用 JetBrains Mono；两款字体 MUST 随应用打包并在缺失时回退到系统等宽/无衬线字体。界面 MUST NOT 以蓝紫作为主色。
+界面 SHALL 以应用主题驱动的语义设计令牌渲染，默认深色（背景接近黑蓝灰，强调色为低饱和翡翠青 #3FBF9A），浅色为「冷雾纸面」（画布 `#F7F8FA`、雾青侧栏 `#EDF2F1`、纸灰文件区 `#F1F5F3`、青石状态栏 `#EBF0EE`、深墨 `#1C2B29`、深翡翠强调 `#14735F`）；根元素的 `data-theme` 同时驱动颜色令牌与原生 `color-scheme`，弹框、菜单等 portal 共用同一来源。界面文字 SHALL 使用 Inter，终端 SHALL 使用 JetBrains Mono；两款字体 MUST 随应用打包并在缺失时回退到系统等宽/无衬线字体。界面 MUST NOT 以蓝紫作为主色。
 
 #### Scenario: 强调色非蓝紫
 - **WHEN** 用户查看选中会话、当前文件、运行状态等强调元素
 - **THEN** 强调使用翡翠青色系
 
+#### Scenario: 浅色应用主题即时生效
+- **WHEN** 用户在设置「外观」中把「应用主题」切到浅色
+- **THEN** 根元素 `data-theme` 与计算后的 `color-scheme` 立即变为浅色，画布、上下文栏、终端宿主留白与终端画布一起变浅且色值一致，无需刷新
+- **AND** 切回深色恢复深色基线
+
 #### Scenario: 未安装字体时仍正确渲染
 - **WHEN** 应用在未安装 Inter 与 JetBrains Mono 的机器上启动
 - **THEN** 界面与终端分别用打包字体渲染，不出现排版错位
-

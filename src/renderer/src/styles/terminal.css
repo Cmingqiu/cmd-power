@@ -1,7 +1,5 @@
 /* ============ terminal（终端区） ============
-   终端容器、输入行高亮与品牌水印、虚影覆盖层与终端工具条。
-   T18 把原先留在 styles.css 的终端规则整体迁入这里；旧变量（--text-dim / --border /
-   --bg-dialog / --danger）仍定义在 styles.css 的 :root，值未改，迁移只换落点、不改外观。 */
+   终端容器、输入行高亮与品牌水印、虚影覆盖层与终端工具条。界面表面与墨色只消费语义令牌。 */
 
 .terminal-pane {
   position: relative;
@@ -33,7 +31,7 @@
   z-index: 2;
   pointer-events: none;
   white-space: pre;
-  color: var(--text-dim);
+  color: var(--ink-3);
   opacity: 0.85;
 }
 
@@ -81,7 +79,7 @@
 /* 工具条贴着终端上缘：全局外扩焦点框会被 .terminal-pane 的 overflow: hidden 裁掉，
    这里改成内缩焦点框，键盘聚焦时四边都可见。 */
 .terminal-tools button:focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -90,8 +88,8 @@
   gap: 4px;
   align-items: center;
   padding: 2px 6px;
-  background: var(--bg-dialog);
-  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
 
@@ -107,7 +105,7 @@
 }
 
 .terminal-search__empty {
-  color: var(--danger);
+  color: var(--err);
   font-size: var(--ui-text-11);
 }
 
@@ -117,7 +115,7 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  color: var(--text-dim);
+  color: var(--ink-3);
   font-size: var(--ui-text-13);
 }
 

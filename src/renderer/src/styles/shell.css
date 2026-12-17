@@ -51,7 +51,7 @@
 /* 会话级条带：断线/失败时的状态说明与重连入口；详情文本过长时省略，不推开按钮。 */
 .banner--session {
   color: var(--ink-2);
-  background: rgba(221, 177, 110, 0.08);
+  background: var(--warn-wash);
 }
 
 .banner--session .banner__text {

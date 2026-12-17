@@ -188,7 +188,7 @@ async function readStripWidth(page: Page): Promise<number> {
   return width
 }
 
-test('终端外观的尺寸大小滑块驱动三档界面缩放并持久化', async () => {
+test('外观的尺寸大小滑块驱动三档界面缩放并持久化', async () => {
   test.setTimeout(240_000)
   const home = await prepareHome()
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-ui-size-data-'))
@@ -209,7 +209,7 @@ test('终端外观的尺寸大小滑块驱动三档界面缩放并持久化', as
     await page.getByRole('button', { name: '设置' }).click()
     const dialog = page.getByRole('dialog', { name: '设置' })
     await expect(dialog).toBeVisible()
-    await dialog.getByRole('tab', { name: '终端外观' }).click()
+    await dialog.getByRole('tab', { name: '外观' }).click()
     const slider = dialog.getByRole('slider', { name: '尺寸大小' })
     await expect(slider).toBeVisible()
     const value = dialog.getByTestId('ui-size-value')
@@ -218,11 +218,11 @@ test('终端外观的尺寸大小滑块驱动三档界面缩放并持久化', as
     await expect(value).toHaveText('小')
     await expect(dialog.locator('.ui-size__scale')).toHaveText('小中大')
 
-    // 它排在「配色主题」之后、「回滚行数上限」之前，且占满设置网格的一整行。
+    // 它排在「应用主题」之后、「回滚行数上限」之前，且占满设置网格的一整行。
     const order = await dialog.locator('.settings-grid > *').evaluateAll((elements) =>
       elements.map((element) => (element.textContent ?? '').replace(/\s+/g, '')),
     )
-    const themeAt = order.findIndex((text) => text.startsWith('配色主题'))
+    const themeAt = order.findIndex((text) => text.startsWith('应用主题'))
     const sizeAt = order.findIndex((text) => text.startsWith('尺寸大小'))
     const scrollbackAt = order.findIndex((text) => text.startsWith('回滚行数上限'))
     expect(themeAt).toBeGreaterThanOrEqual(0)
@@ -272,7 +272,7 @@ test('终端外观的尺寸大小滑块驱动三档界面缩放并持久化', as
     await expect(page.locator('html')).toHaveAttribute('data-ui-size', 'large')
     await page.getByRole('button', { name: '设置' }).click()
     const reopened = page.getByRole('dialog', { name: '设置' })
-    await reopened.getByRole('tab', { name: '终端外观' }).click()
+    await reopened.getByRole('tab', { name: '外观' }).click()
     const reopenedSlider = reopened.getByRole('slider', { name: '尺寸大小' })
     await expect(reopenedSlider).toHaveValue('2')
     await expect(reopenedSlider).toHaveAttribute('aria-valuetext', '大')

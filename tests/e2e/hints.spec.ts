@@ -94,8 +94,8 @@ async function expectGhostAlignedWithInputRow(page: Page): Promise<void> {
   expect(Math.abs(geometry.ghostHeight - geometry.rowHeight)).toBeLessThanOrEqual(1)
   expect(Math.abs(geometry.lineHeight - geometry.rowHeight)).toBeLessThanOrEqual(1)
   expect(Math.abs(ghostCenter - rowCenter)).toBeLessThanOrEqual(1)
-  // 颜色与透明度保持改动前的现有样式（.hint-ghost 的 --text-dim / 0.85）。
-  expect(geometry.color).toBe('rgb(125, 133, 143)')
+  // 虚影消费弱化墨色令牌 --ink-3，透明度保持 0.85。
+  expect(geometry.color).toBe('rgb(139, 151, 165)')
   expect(geometry.opacity).toBe('0.85')
 }
 

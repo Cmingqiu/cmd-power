@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-side);
+  background: var(--bg-rail);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
   backdrop-filter: blur(22px) saturate(1.15);
   border-right: 1px solid var(--line);
