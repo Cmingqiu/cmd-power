@@ -270,7 +270,7 @@
 .file-row__size {
   margin-left: auto;
   flex: none;
-  color: var(--ink-4);
+  color: var(--ink-aux);
   font-size: var(--ui-text-10-5);
   font-variant-numeric: tabular-nums;
 }
@@ -295,7 +295,7 @@
 
 .file-row .file-row__note {
   flex: none;
-  color: var(--ink-4);
+  color: var(--ink-aux);
   font-size: var(--ui-text-10-5);
 }
 

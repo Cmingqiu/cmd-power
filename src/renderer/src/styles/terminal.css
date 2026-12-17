@@ -32,7 +32,7 @@
   pointer-events: none;
   white-space: pre;
   color: var(--ink-3);
-  opacity: 0.85;
+  opacity: var(--hint-ghost-opacity);
 }
 
 .hint-ghost__measure {

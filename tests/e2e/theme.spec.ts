@@ -334,6 +334,7 @@ const REQUIRED_TOKENS = [
   '--ink-3',
   '--ink-4',
   '--ink-5',
+  '--ink-aux',
   '--on-accent',
   '--on-danger',
   '--accent',
@@ -367,6 +368,9 @@ const REQUIRED_TOKENS = [
   '--overlay-hover-strong',
   '--overlay-pressed',
   '--overlay-disabled',
+  '--hint-ghost-opacity',
+  '--splitter-active-opacity',
+  '--rail-resize-active-opacity',
   '--selected-border',
   '--selected-ink',
   '--selected-indicator',
@@ -423,6 +427,10 @@ test('深浅语义令牌成对完整，浅色正文、控件边界与状态色�
     expect(dark['--ink']?.toLowerCase()).toBe('#e4ecf2')
     expect(dark['--accent']?.toLowerCase()).toBe('#3fbf9a')
     expect(dark['--control-border']?.toLowerCase()).toBe('#24282f')
+    expect(dark['--ink-aux']?.toLowerCase()).toBe('#6a7784')
+    expect(dark['--hint-ghost-opacity']).toBe('0.85')
+    expect(dark['--splitter-active-opacity']).toBe('0.5')
+    expect(dark['--rail-resize-active-opacity']).toBe('0.6')
 
     const settings = await openSettings(page)
     await settings.getByRole('tab', { name: '外观' }).click()
@@ -441,6 +449,10 @@ test('深浅语义令牌成对完整，浅色正文、控件边界与状态色�
     expect(light['--ink-3']?.toLowerCase()).toBe('#4d605d')
     expect(light['--ink-4']?.toLowerCase()).toBe('#5b6e6a')
     expect(light['--ink-5']?.toLowerCase()).toBe('#71817d')
+    expect(light['--ink-aux']?.toLowerCase()).toBe('#4d605d')
+    expect(light['--hint-ghost-opacity']).toBe('1')
+    expect(light['--splitter-active-opacity']).toBe('1')
+    expect(light['--rail-resize-active-opacity']).toBe('1')
     expect(light['--accent']?.toLowerCase()).toBe('#14735f')
     expect(light['--accent-d']?.toLowerCase()).toBe('#0f5d4d')
     expect(light['--accent-l']?.toLowerCase()).toBe('#0e6554')
@@ -456,7 +468,7 @@ test('深浅语义令牌成对完整，浅色正文、控件边界与状态色�
     expect(light['--shadow-float']?.toLowerCase()).not.toContain('0.85')
 
     const surfaces = ['--bg-window', '--bg-rail', '--bg-files', '--bg-status', '--bg-raised'] as const
-    for (const ink of ['--ink', '--ink-2', '--ink-3', '--ink-4'] as const) {
+    for (const ink of ['--ink', '--ink-2', '--ink-3', '--ink-4', '--ink-aux'] as const) {
       for (const surface of surfaces) {
         expect(
           tokenContrast(light[ink] ?? '', light[surface] ?? ''),
