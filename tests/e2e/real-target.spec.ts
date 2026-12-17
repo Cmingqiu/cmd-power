@@ -230,6 +230,7 @@ test('真实 Linux：中文、vim/htop 全屏、OSC 7 跟随、大目录', async
     // —— 登录脚本里的 OSC 7 钩子：新标签连接后 cd 驱动文件面板跟随 ——
     await page.getByRole('button', { name: '设置' }).click()
     const settings = page.getByRole('dialog', { name: '设置' })
+    await settings.getByRole('tab', { name: '初始化命令' }).click()
     await settings.getByLabel('初始化命令主机').selectOption({ label: 'real-target' })
     await settings.getByRole('button', { name: '填入 OSC 7 钩子模板' }).click()
     const initBox = settings.getByRole('textbox', { name: '初始化命令' })

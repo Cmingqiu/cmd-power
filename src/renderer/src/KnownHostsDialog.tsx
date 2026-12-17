@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { KnownHostDto } from '../../shared/ipc'
+import DialogShell from './DialogShell'
 import { api } from './api'
 import { ConfirmDialog } from './dialogs'
 import { describeFailure } from './error-text'
@@ -35,54 +36,46 @@ export default function KnownHostsDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="dialog-backdrop" role="dialog" aria-label="已知主机">
-      <div className="dialog">
-        <header className="dialog__header">
-          <h2>已知主机</h2>
-          <button type="button" onClick={onClose}>
-            关闭
-          </button>
-        </header>
-        <p className="dialog__hint">
-          连接时用这些记录核对服务器公钥。删除后该主机下次连接会重新要求确认指纹；公钥不一致时不会自动放行。
-        </p>
+    <DialogShell title="已知主机" onClose={onClose}>
+      <p className="dialog__hint">
+        连接时用这些记录核对服务器公钥。删除后该主机下次连接会重新要求确认指纹；公钥不一致时不会自动放行。
+      </p>
 
-        {error && <div className="file-panel__error">{error}</div>}
-        {entries === null && <div className="host-list__empty">加载中…</div>}
-        {entries?.length === 0 && (
-          <div className="host-list__empty">还没有记录。首次连接并信任一台服务器后会写在这里。</div>
-        )}
-        {entries && entries.length > 0 && (
-          <ul className="host-list">
-            {entries.map((entry) => (
-              <li key={entry.host} className="host-list__item">
-                <div className="host-list__connect known-hosts__entry">
-                  <strong>{entry.host}</strong>
-                  <span>{entry.keyType}</span>
-                  <span className="known-hosts__fingerprint">{entry.fingerprint}</span>
-                </div>
-                <button type="button" className="host-list__remove" onClick={() => setPending(entry)}>
-                  删除
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+      {error && <div className="file-panel__error">{error}</div>}
+      {entries === null && <div className="host-list__empty">加载中…</div>}
+      {entries?.length === 0 && (
+        <div className="host-list__empty">还没有记录。首次连接并信任一台服务器后会写在这里。</div>
+      )}
+      {entries && entries.length > 0 && (
+        <ul className="host-list">
+          {entries.map((entry) => (
+            <li key={entry.host} className="host-list__item">
+              <div className="host-list__connect known-hosts__entry">
+                <strong>{entry.host}</strong>
+                <span>{entry.keyType}</span>
+                <span className="known-hosts__fingerprint">{entry.fingerprint}</span>
+              </div>
+              <button type="button" className="host-list__remove" onClick={() => setPending(entry)}>
+                删除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
-        {pending && (
-          <ConfirmDialog
-            title="删除已知主机"
-            message={`将删除 ${pending.host} 的公钥记录（${pending.fingerprint}）。下次连接这台主机会重新要求确认指纹。`}
-            confirmText="删除"
-            onCancel={() => setPending(null)}
-            onConfirm={() => {
-              const target = pending
-              setPending(null)
-              void remove(target.host)
-            }}
-          />
-        )}
-      </div>
-    </div>
+      {pending && (
+        <ConfirmDialog
+          title="删除已知主机"
+          message={`将删除 ${pending.host} 的公钥记录（${pending.fingerprint}）。下次连接这台主机会重新要求确认指纹。`}
+          confirmText="删除"
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            const target = pending
+            setPending(null)
+            void remove(target.host)
+          }}
+        />
+      )}
+    </DialogShell>
   )
 }

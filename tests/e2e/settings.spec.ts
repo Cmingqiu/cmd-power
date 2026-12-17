@@ -141,6 +141,7 @@ test('设置持久化、热生效、提示开关、搜索与登录脚本', async
     // —— 字号热生效：字号变大后可见列数减少 ——
     const beforeSize = await page.evaluate(() => (window as unknown as { __termSize?: { cols: number } }).__termSize)
     settings = await openSettings(page)
+    await settings.getByRole('tab', { name: '终端外观' }).click()
     const fontSize = settings.getByLabel('字号')
     await fontSize.fill('20')
     await fontSize.blur()
@@ -155,6 +156,7 @@ test('设置持久化、热生效、提示开关、搜索与登录脚本', async
     settings = await openSettings(page)
     await settings.getByLabel('用户片段（每行一条，可作为补全候选）').fill('docker compose up -d')
     await settings.getByLabel('用户片段（每行一条，可作为补全候选）').blur()
+    await settings.getByRole('tab', { name: '初始化命令' }).click()
     await settings.getByRole('button', { name: '填入 OSC 7 钩子模板' }).click()
     const init = settings.getByRole('textbox', { name: '初始化命令' })
     await expect(init).toHaveValue(/PROMPT_COMMAND/)
@@ -225,8 +227,9 @@ test('设置持久化、热生效、提示开关、搜索与登录脚本', async
   try {
     const page = await app.firstWindow()
     const settings = await openSettings(page)
-    await expect(settings.getByLabel('字号')).toHaveValue('20')
     await expect(settings.getByLabel('用户片段（每行一条，可作为补全候选）')).toHaveValue('docker compose up -d')
+    await settings.getByRole('tab', { name: '终端外观' }).click()
+    await expect(settings.getByLabel('字号')).toHaveValue('20')
   } finally {
     await app.close()
   }

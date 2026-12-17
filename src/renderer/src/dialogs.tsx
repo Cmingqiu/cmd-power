@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useId, useState } from 'react'
 import type { AddHostInput, HostKeyPromptPayload, HostSummary } from '../../shared/ipc'
+import DialogShell from './DialogShell'
 import { describeFailure } from './error-text'
 
 export function HostsDialog(props: {
@@ -76,22 +76,21 @@ export function HostsDialog(props: {
   }
 
   return (
-    <div className="dialog-backdrop" role="dialog" aria-label="主机管理">
-      <div className="dialog">
-        <header className="dialog__header">
-          <h2>主机</h2>
-          <div className="dialog__actions">
-            <button type="button" onClick={() => props.onLocal(group)}>
-              本地终端
-            </button>
-            <button type="button" onClick={props.onKnownHosts}>
-              已知主机
-            </button>
-            <button type="button" onClick={props.onClose}>
-              关闭
-            </button>
-          </div>
-        </header>
+    <DialogShell
+      title="主机"
+      ariaLabel="主机管理"
+      onClose={props.onClose}
+      headerActions={
+        <>
+          <button type="button" onClick={() => props.onLocal(group)}>
+            本地终端
+          </button>
+          <button type="button" onClick={props.onKnownHosts}>
+            已知主机
+          </button>
+        </>
+      }
+    >
 
         <div className="host-form__row">
           <label className="host-form__grow">
@@ -230,8 +229,7 @@ export function HostsDialog(props: {
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </DialogShell>
   )
 }
 
@@ -240,16 +238,12 @@ export function HostKeyDialog(props: {
   onAnswer: (accepted: boolean) => void
 }) {
   return (
-    <div className="dialog-backdrop" role="dialog" aria-label="确认服务器指纹">
-      <div className="dialog dialog--narrow">
-        <h2>未知服务器</h2>
-        <p>
-          首次连接 <code>{props.prompt.pattern}</code>，请核对指纹：
-        </p>
-        <p className="fingerprint">
-          {props.prompt.keyType} {props.prompt.fingerprint}
-        </p>
-        <p className="dialog__hint">确认后会写入 known_hosts；指纹变化将被直接阻断。</p>
+    <DialogShell
+      title="未知服务器"
+      ariaLabel="确认服务器指纹"
+      narrow
+      onClose={() => props.onAnswer(false)}
+      footer={
         <div className="dialog__actions">
           <button type="button" onClick={() => props.onAnswer(false)}>
             取消
@@ -258,8 +252,16 @@ export function HostKeyDialog(props: {
             信任并继续
           </button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <p>
+        首次连接 <code>{props.prompt.pattern}</code>，请核对指纹：
+      </p>
+      <p className="fingerprint">
+        {props.prompt.keyType} {props.prompt.fingerprint}
+      </p>
+      <p className="dialog__hint">确认后会写入 known_hosts；指纹变化将被直接阻断。</p>
+    </DialogShell>
   )
 }
 
@@ -269,39 +271,45 @@ export function PasswordDialog(props: {
   onCancel: () => void
 }) {
   const [password, setPassword] = useState('')
+  const formId = useId()
   return (
-    <div className="dialog-backdrop" role="dialog" aria-label="输入密码">
-      <div className="dialog dialog--narrow">
-        <h2>需要凭据</h2>
-        <p>
-          <strong>{props.hostName}</strong> 没有保存密码，请输入本次连接使用的密码。
-        </p>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            props.onSubmit(password)
-          }}
-        >
-          <label className="host-form__grow">
-            密码
-            <input
-              type="password"
-              autoFocus
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-          <div className="dialog__actions">
-            <button type="button" onClick={props.onCancel}>
-              取消
-            </button>
-            <button type="submit" className="primary">
-              连接
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <DialogShell
+      title="需要凭据"
+      ariaLabel="输入密码"
+      narrow
+      onClose={props.onCancel}
+      footer={
+        <div className="dialog__actions">
+          <button type="button" onClick={props.onCancel}>
+            取消
+          </button>
+          <button type="submit" form={formId} className="primary">
+            连接
+          </button>
+        </div>
+      }
+    >
+      <p>
+        <strong>{props.hostName}</strong> 没有保存密码，请输入本次连接使用的密码。
+      </p>
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault()
+          props.onSubmit(password)
+        }}
+      >
+        <label className="host-form__grow">
+          密码
+          <input
+            type="password"
+            autoFocus
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+      </form>
+    </DialogShell>
   )
 }
 
@@ -314,34 +322,36 @@ export function PromptDialog(props: {
   onCancel: () => void
 }) {
   const [value, setValue] = useState(props.initialValue ?? '')
-  // 模态层挂到 body：调用方可能位于带 backdrop-filter/transform 的容器内，
-  // 那会为 position: fixed 后代创建包含块和层叠上下文，把弹框裁进容器并压到其它区域之下。
-  return createPortal(
-    <div className="dialog-backdrop" role="dialog" aria-label={props.title}>
-      <div className="dialog dialog--narrow">
-        <h2>{props.title}</h2>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            props.onSubmit(value)
-          }}
-        >
-          <label className="host-form__grow">
-            {props.label}
-            <input autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
-          </label>
-          <div className="dialog__actions">
-            <button type="button" onClick={props.onCancel}>
-              取消
-            </button>
-            <button type="submit" className="primary">
-              {props.confirmText}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>,
-    document.body,
+  const formId = useId()
+  return (
+    <DialogShell
+      title={props.title}
+      narrow
+      onClose={props.onCancel}
+      footer={
+        <div className="dialog__actions">
+          <button type="button" onClick={props.onCancel}>
+            取消
+          </button>
+          <button type="submit" form={formId} className="primary">
+            {props.confirmText}
+          </button>
+        </div>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault()
+          props.onSubmit(value)
+        }}
+      >
+        <label className="host-form__grow">
+          {props.label}
+          <input autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
+        </label>
+      </form>
+    </DialogShell>
   )
 }
 
@@ -353,10 +363,11 @@ export function ConfirmDialog(props: {
   onCancel: () => void
 }) {
   return (
-    <div className="dialog-backdrop" role="dialog" aria-label={props.title}>
-      <div className="dialog dialog--narrow">
-        <h2>{props.title}</h2>
-        <p>{props.message}</p>
+    <DialogShell
+      title={props.title}
+      narrow
+      onClose={props.onCancel}
+      footer={
         <div className="dialog__actions">
           <button type="button" onClick={props.onCancel}>
             取消
@@ -365,8 +376,10 @@ export function ConfirmDialog(props: {
             {props.confirmText}
           </button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <p>{props.message}</p>
+    </DialogShell>
   )
 }
 
@@ -376,10 +389,11 @@ export function ConflictDialog(props: {
   onCancel: () => void
 }) {
   return (
-    <div className="dialog-backdrop" role="dialog" aria-label="同名文件">
-      <div className="dialog dialog--narrow">
-        <h2>目标目录已有同名文件</h2>
-        <p className="dialog__hint">{props.names.join('、')}</p>
+    <DialogShell
+      title="目标目录已有同名文件"
+      narrow
+      onClose={props.onCancel}
+      footer={
         <div className="dialog__actions">
           <button type="button" onClick={props.onCancel}>
             取消
@@ -394,7 +408,9 @@ export function ConflictDialog(props: {
             覆盖
           </button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <p className="dialog__hint">{props.names.join('、')}</p>
+    </DialogShell>
   )
 }

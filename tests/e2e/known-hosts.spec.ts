@@ -110,10 +110,19 @@ test('已知主机：公钥变化时阻断、删除记录后重新确认并写�
     await knownAfterBlock.getByRole('button', { name: '删除' }).first().click()
     const confirm = page.getByRole('dialog', { name: '删除已知主机' })
     await expect(confirm).toContainText('[127.0.0.1]:')
+
+    // 嵌套确认只关最上层：Esc 取消确认后，已知主机列表仍在。
+    await page.keyboard.press('Escape')
+    await expect(confirm).toBeHidden()
+    await expect(knownAfterBlock).toBeVisible()
+
+    await knownAfterBlock.getByRole('button', { name: '删除' }).first().click()
+    await expect(confirm).toBeVisible()
     await confirm.getByRole('button', { name: '删除' }).click()
     await expect(knownAfterBlock.getByText('还没有记录')).toBeVisible({ timeout: 10_000 })
     expect((await readFile(knownHostsFile, 'utf8')).trim()).toBe('')
-    await knownAfterBlock.getByRole('button', { name: '关闭' }).click()
+    await page.keyboard.press('Escape')
+    await expect(knownAfterBlock).toBeHidden()
 
     // —— 再次连接：重新展示指纹，确认后写入新记录 ——
     await page.getByRole('button', { name: '重连' }).click()

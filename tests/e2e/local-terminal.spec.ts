@@ -120,6 +120,7 @@ test('启动即有本地终端：能执行命令、显示本机文件面板，�
     // —— 设置里指定 cmd.exe 后，新开的本地标签状态栏显示实际 shell 名 ——
     await page.getByRole('button', { name: '设置' }).click()
     const settingsDialog = page.getByRole('dialog', { name: '设置' })
+    await settingsDialog.getByRole('tab', { name: '本地终端' }).click()
     await expect(settingsDialog.getByRole('heading', { name: '本地终端' })).toBeVisible()
     await settingsDialog.getByLabel('本地 shell 路径').fill('cmd.exe')
     await waitForSetting(userData, 'localShell', 'cmd.exe')

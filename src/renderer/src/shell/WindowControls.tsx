@@ -70,10 +70,17 @@ export default function WindowControls() {
         title="关闭"
         onClick={() => void api.window.close().catch(() => {})}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M7 7l10 10M17 7L7 17" />
-        </svg>
+        <CloseIcon />
       </button>
     </div>
+  )
+}
+
+/** 窗口关闭键与弹框关闭键共用的图形，只改按钮容器，不改线形。 */
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M7 7l10 10M17 7L7 17" />
+    </svg>
   )
 }

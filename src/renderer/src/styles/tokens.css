@@ -64,6 +64,11 @@
   --bg-rail: var(--bg-side);
   --bg-files: var(--bg-side);
   --r-window: var(--radius-window);
-  --r-modal: 12px;
+  --r-modal: 16px;
   --r-ctl: 8px;
+
+  /* ---- elevation ---- */
+  --shadow-float:
+    0 36px 90px -24px rgba(0, 0, 0, 0.85),
+    0 12px 30px rgba(0, 0, 0, 0.38);
 }

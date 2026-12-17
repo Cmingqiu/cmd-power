@@ -1,9 +1,19 @@
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import type { AppSettings, HostSummary, SettingsPatch } from '../../shared/ipc'
+import DialogShell from './DialogShell'
 import { api } from './api'
 import { LOCAL_HOST_ID } from './tabs'
 
 const OSC7_TEMPLATE = `PROMPT_COMMAND='printf "\\033]7;file://%s%s\\033\\\\" "$HOSTNAME" "$PWD"'`
+
+type SettingsCategory = 'hints' | 'appearance' | 'local' | 'init'
+
+const SETTINGS_CATEGORIES: { id: SettingsCategory; label: string }[] = [
+  { id: 'hints', label: '输入提示' },
+  { id: 'appearance', label: '终端外观' },
+  { id: 'local', label: '本地终端' },
+  { id: 'init', label: '初始化命令' },
+]
 
 type Props = {
   settings: AppSettings
@@ -17,11 +27,18 @@ type Props = {
 
 export default function SettingsDialog(props: Props) {
   const { settings } = props
+  const [category, setCategory] = useState<SettingsCategory>('hints')
   const [snippetDraft, setSnippetDraft] = useState(settings.snippets.join('\n'))
   const [initHostId, setInitHostId] = useState(props.hosts[0]?.id ?? '')
   const [initDraft, setInitDraft] = useState(settings.initCommands[props.hosts[0]?.id ?? ''] ?? '')
   const [clearHostId, setClearHostId] = useState(props.hosts[0]?.id ?? '')
   const [copied, setCopied] = useState(false)
+  const tabRefs = useRef<Record<SettingsCategory, HTMLButtonElement | null>>({
+    hints: null,
+    appearance: null,
+    local: null,
+    init: null,
+  })
 
   const saveSnippets = (): void => {
     props.onChange({
@@ -33,263 +50,340 @@ export default function SettingsDialog(props: Props) {
   }
 
   const saveInitCommand = (): void => {
+    if (!initHostId) return
     const next = { ...settings.initCommands }
     if (initDraft.trim()) next[initHostId] = initDraft
     else delete next[initHostId]
     props.onChange({ initCommands: next })
   }
 
-  return (
-    <div className="dialog-backdrop" role="dialog" aria-label="设置">
-      <div className="dialog">
-        <header className="dialog__header">
-          <h2>设置</h2>
-          <div className="dialog__actions">
-            <button type="button" onClick={props.onKnownHosts}>
-              已知主机
-            </button>
-            <button type="button" onClick={props.onClose}>
-              关闭
-            </button>
-          </div>
-        </header>
+  // 切类和关闭会卸载当前面板，不能只依赖失焦事件上报草稿。
+  const commitDrafts = (): void => {
+    saveSnippets()
+    saveInitCommand()
+  }
 
-        <section className="settings-section" aria-label="输入提示">
-          <h3>输入提示</h3>
-          <div className="settings-grid">
-            <label className="settings-check">
-              <input
-                type="checkbox"
-                checked={settings.hintsEnabled}
-                onChange={(event) => props.onChange({ hintsEnabled: event.target.checked })}
-              />
-              启用输入提示
-            </label>
-            <label>
-              接受键
-              <select
-                value={settings.acceptKey}
-                onChange={(event) => props.onChange({ acceptKey: event.target.value as AppSettings['acceptKey'] })}
-              >
-                <option value="tab">Tab</option>
-                <option value="right-arrow">右方向键</option>
-                <option value="ctrl-space">Ctrl+Space</option>
-                <option value="off">关闭（只提示不补全）</option>
-              </select>
-            </label>
-            <label>
-              候选数量上限
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={settings.candidateLimit}
-                onChange={(event) => props.onChange({ candidateLimit: Number(event.target.value) || 20 })}
-              />
-            </label>
-            <label className="settings-check">
-              <input
-                type="checkbox"
-                checked={settings.historyPaused}
-                onChange={(event) => props.onChange({ historyPaused: event.target.checked })}
-              />
-              暂停记录命令历史
-            </label>
-          </div>
+  const selectCategory = (next: SettingsCategory): void => {
+    if (next === category) return
+    commitDrafts()
+    setCategory(next)
+  }
 
-          <label className="settings-wide">
-            用户片段（每行一条，可作为补全候选）
-            <textarea
-              rows={3}
-              value={snippetDraft}
-              onChange={(event) => setSnippetDraft(event.target.value)}
-              onBlur={saveSnippets}
-            />
-          </label>
+  const requestClose = (): void => {
+    commitDrafts()
+    props.onClose()
+  }
 
-          <div className="settings-row">
-            <button type="button" onClick={props.onClearHistory}>
-              清空全部历史
-            </button>
-            <select value={clearHostId} onChange={(event) => setClearHostId(event.target.value)} aria-label="按主机清空">
-              {props.hosts.map((host) => (
-                <option key={host.id} value={host.id}>
-                  {host.name}
-                </option>
-              ))}
-              {/* 本地终端的命令历史也挂在伪主机 id 上，保留它的清空入口。 */}
-              <option value={LOCAL_HOST_ID}>本地终端</option>
-            </select>
-            <button type="button" onClick={() => props.onClearHostHistory(clearHostId)}>
-              清空该主机历史
-            </button>
-          </div>
-        </section>
+  const openKnownHosts = (): void => {
+    commitDrafts()
+    props.onKnownHosts()
+  }
 
-        <section className="settings-section" aria-label="终端外观">
-          <h3>终端外观</h3>
-          <div className="settings-grid">
-            <label className="settings-wide">
-              字体族
-              <input
-                value={settings.fontFamily}
-                onChange={(event) => props.onChange({ fontFamily: event.target.value })}
-              />
-            </label>
-            <label>
-              字号
-              <input
-                type="number"
-                min={8}
-                max={40}
-                value={settings.fontSize}
-                onChange={(event) => props.onChange({ fontSize: Number(event.target.value) || 13 })}
-              />
-            </label>
-            <label>
-              行高
-              <input
-                type="number"
-                step="0.1"
-                min={0.8}
-                max={3}
-                value={settings.lineHeight}
-                onChange={(event) => props.onChange({ lineHeight: Number(event.target.value) || 1.2 })}
-              />
-            </label>
-            <label>
-              光标样式
-              <select
-                value={settings.cursorStyle}
-                onChange={(event) => props.onChange({ cursorStyle: event.target.value as AppSettings['cursorStyle'] })}
-              >
-                <option value="block">方块</option>
-                <option value="underline">下划线</option>
-                <option value="bar">竖线</option>
-              </select>
-            </label>
-            <label>
-              配色主题
-              <select
-                value={settings.theme}
-                onChange={(event) => props.onChange({ theme: event.target.value as AppSettings['theme'] })}
-              >
-                <option value="dark">深色</option>
-                <option value="light">浅色</option>
-              </select>
-            </label>
-            <label>
-              回滚行数上限
-              <input
-                type="number"
-                min={1000}
-                max={200000}
-                value={settings.scrollback}
-                onChange={(event) => props.onChange({ scrollback: Number(event.target.value) || 5000 })}
-              />
-            </label>
-            <label>
-              粘贴换行策略
-              <select
-                value={settings.pasteNewline}
-                onChange={(event) =>
-                  props.onChange({ pasteNewline: event.target.value as AppSettings['pasteNewline'] })
-                }
-              >
-                <option value="keep">保留</option>
-                <option value="strip">去除末尾换行</option>
-              </select>
-            </label>
-            <label className="settings-check">
-              <input
-                type="checkbox"
-                checked={settings.followEnabled}
-                onChange={(event) => props.onChange({ followEnabled: event.target.checked })}
-              />
-              文件面板跟随终端目录
-            </label>
-            <label className="settings-check">
-              <input
-                type="checkbox"
-                checked={settings.watermarkEnabled}
-                onChange={(event) => props.onChange({ watermarkEnabled: event.target.checked })}
-              />
-              显示终端水印
-            </label>
-          </div>
-        </section>
+  const onCategoryKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    let nextIndex: number | undefined
+    if (event.key === 'ArrowDown') nextIndex = (index + 1) % SETTINGS_CATEGORIES.length
+    else if (event.key === 'ArrowUp') nextIndex = (index - 1 + SETTINGS_CATEGORIES.length) % SETTINGS_CATEGORIES.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = SETTINGS_CATEGORIES.length - 1
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    const next = SETTINGS_CATEGORIES[nextIndex]
+    if (!next) return
+    selectCategory(next.id)
+    tabRefs.current[next.id]?.focus()
+  }
 
-        <section className="settings-section" aria-label="本地终端">
-          <h3>本地终端</h3>
-          <div className="settings-grid">
-            <label className="settings-wide">
-              本地 shell 路径（留空自动探测 pwsh → powershell → cmd）
-              <input
-                aria-label="本地 shell 路径"
-                value={settings.localShell}
-                placeholder="C:\Program Files\PowerShell\7\pwsh.exe"
-                onChange={(event) => props.onChange({ localShell: event.target.value })}
-              />
-            </label>
-            <label className="settings-wide">
-              本地 shell 参数（空格分隔，支持双引号）
-              <input
-                aria-label="本地 shell 参数"
-                value={settings.localShellArgs}
-                placeholder="-NoLogo"
-                onChange={(event) => props.onChange({ localShellArgs: event.target.value })}
-              />
-            </label>
-          </div>
-        </section>
-
-        <section className="settings-section" aria-label="每主机初始化命令">
-          <h3>每主机初始化命令（下次连接生效）</h3>
-          <div className="settings-row">
-            <select
-              value={initHostId}
-              onChange={(event) => {
-                setInitHostId(event.target.value)
-                setInitDraft(settings.initCommands[event.target.value] ?? '')
-              }}
-              aria-label="初始化命令主机"
-            >
-              {props.hosts.map((host) => (
-                <option key={host.id} value={host.id}>
-                  {host.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => {
-                setInitDraft(OSC7_TEMPLATE)
-              }}
-            >
-              填入 OSC 7 钩子模板
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setInitDraft(OSC7_TEMPLATE)
-                void api.clipboard.write(OSC7_TEMPLATE)
-                setCopied(true)
-              }}
-            >
-              复制模板
-            </button>
-            {copied && <span className="dialog__hint">已复制</span>}
-          </div>
-          <textarea
-            aria-label="初始化命令"
-            rows={2}
-            value={initDraft}
-            onChange={(event) => setInitDraft(event.target.value)}
-            onBlur={saveInitCommand}
-            placeholder={OSC7_TEMPLATE}
+  const hintsSection = (
+    <section className="settings-section" aria-label="输入提示">
+      <h3>输入提示</h3>
+      <div className="settings-grid">
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={settings.hintsEnabled}
+            onChange={(event) => props.onChange({ hintsEnabled: event.target.checked })}
           />
-        </section>
+          启用输入提示
+        </label>
+        <label>
+          接受键
+          <select
+            value={settings.acceptKey}
+            onChange={(event) => props.onChange({ acceptKey: event.target.value as AppSettings['acceptKey'] })}
+          >
+            <option value="tab">Tab</option>
+            <option value="right-arrow">右方向键</option>
+            <option value="ctrl-space">Ctrl+Space</option>
+            <option value="off">关闭（只提示不补全）</option>
+          </select>
+        </label>
+        <label>
+          候选数量上限
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={settings.candidateLimit}
+            onChange={(event) => props.onChange({ candidateLimit: Number(event.target.value) || 20 })}
+          />
+        </label>
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={settings.historyPaused}
+            onChange={(event) => props.onChange({ historyPaused: event.target.checked })}
+          />
+          暂停记录命令历史
+        </label>
       </div>
-    </div>
+
+      <label className="settings-wide">
+        用户片段（每行一条，可作为补全候选）
+        <textarea
+          rows={3}
+          value={snippetDraft}
+          onChange={(event) => setSnippetDraft(event.target.value)}
+          onBlur={saveSnippets}
+        />
+      </label>
+
+      <div className="settings-row">
+        <button type="button" onClick={props.onClearHistory}>
+          清空全部历史
+        </button>
+        <select value={clearHostId} onChange={(event) => setClearHostId(event.target.value)} aria-label="按主机清空">
+          {props.hosts.map((host) => (
+            <option key={host.id} value={host.id}>
+              {host.name}
+            </option>
+          ))}
+          {/* 本地终端的命令历史也挂在伪主机 id 上，保留它的清空入口。 */}
+          <option value={LOCAL_HOST_ID}>本地终端</option>
+        </select>
+        <button type="button" onClick={() => props.onClearHostHistory(clearHostId)}>
+          清空该主机历史
+        </button>
+      </div>
+    </section>
+  )
+
+  const appearanceSection = (
+    <section className="settings-section" aria-label="终端外观">
+      <h3>终端外观</h3>
+      <div className="settings-grid">
+        <label className="settings-wide">
+          字体族
+          <input
+            value={settings.fontFamily}
+            onChange={(event) => props.onChange({ fontFamily: event.target.value })}
+          />
+        </label>
+        <label>
+          字号
+          <input
+            type="number"
+            min={8}
+            max={40}
+            value={settings.fontSize}
+            onChange={(event) => props.onChange({ fontSize: Number(event.target.value) || 13 })}
+          />
+        </label>
+        <label>
+          行高
+          <input
+            type="number"
+            step="0.1"
+            min={0.8}
+            max={3}
+            value={settings.lineHeight}
+            onChange={(event) => props.onChange({ lineHeight: Number(event.target.value) || 1.2 })}
+          />
+        </label>
+        <label>
+          光标样式
+          <select
+            value={settings.cursorStyle}
+            onChange={(event) => props.onChange({ cursorStyle: event.target.value as AppSettings['cursorStyle'] })}
+          >
+            <option value="block">方块</option>
+            <option value="underline">下划线</option>
+            <option value="bar">竖线</option>
+          </select>
+        </label>
+        <label>
+          配色主题
+          <select
+            value={settings.theme}
+            onChange={(event) => props.onChange({ theme: event.target.value as AppSettings['theme'] })}
+          >
+            <option value="dark">深色</option>
+            <option value="light">浅色</option>
+          </select>
+        </label>
+        <label>
+          回滚行数上限
+          <input
+            type="number"
+            min={1000}
+            max={200000}
+            value={settings.scrollback}
+            onChange={(event) => props.onChange({ scrollback: Number(event.target.value) || 5000 })}
+          />
+        </label>
+        <label>
+          粘贴换行策略
+          <select
+            value={settings.pasteNewline}
+            onChange={(event) =>
+              props.onChange({ pasteNewline: event.target.value as AppSettings['pasteNewline'] })
+            }
+          >
+            <option value="keep">保留</option>
+            <option value="strip">去除末尾换行</option>
+          </select>
+        </label>
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={settings.followEnabled}
+            onChange={(event) => props.onChange({ followEnabled: event.target.checked })}
+          />
+          文件面板跟随终端目录
+        </label>
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={settings.watermarkEnabled}
+            onChange={(event) => props.onChange({ watermarkEnabled: event.target.checked })}
+          />
+          显示终端水印
+        </label>
+      </div>
+    </section>
+  )
+
+  const localSection = (
+    <section className="settings-section" aria-label="本地终端">
+      <h3>本地终端</h3>
+      <div className="settings-grid">
+        <label className="settings-wide">
+          本地 shell 路径（留空自动探测 pwsh → powershell → cmd）
+          <input
+            aria-label="本地 shell 路径"
+            value={settings.localShell}
+            placeholder="C:\Program Files\PowerShell\7\pwsh.exe"
+            onChange={(event) => props.onChange({ localShell: event.target.value })}
+          />
+        </label>
+        <label className="settings-wide">
+          本地 shell 参数（空格分隔，支持双引号）
+          <input
+            aria-label="本地 shell 参数"
+            value={settings.localShellArgs}
+            placeholder="-NoLogo"
+            onChange={(event) => props.onChange({ localShellArgs: event.target.value })}
+          />
+        </label>
+      </div>
+    </section>
+  )
+
+  const initSection = (
+    <section className="settings-section" aria-label="每主机初始化命令">
+      <h3>每主机初始化命令（下次连接生效）</h3>
+      <div className="settings-row">
+        <select
+          value={initHostId}
+          onChange={(event) => {
+            setInitHostId(event.target.value)
+            setInitDraft(settings.initCommands[event.target.value] ?? '')
+          }}
+          aria-label="初始化命令主机"
+        >
+          {props.hosts.map((host) => (
+            <option key={host.id} value={host.id}>
+              {host.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => {
+            setInitDraft(OSC7_TEMPLATE)
+          }}
+        >
+          填入 OSC 7 钩子模板
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setInitDraft(OSC7_TEMPLATE)
+            void api.clipboard.write(OSC7_TEMPLATE)
+            setCopied(true)
+          }}
+        >
+          复制模板
+        </button>
+        {copied && <span className="dialog__hint">已复制</span>}
+      </div>
+      <textarea
+        aria-label="初始化命令"
+        rows={2}
+        value={initDraft}
+        onChange={(event) => setInitDraft(event.target.value)}
+        onBlur={saveInitCommand}
+        placeholder={OSC7_TEMPLATE}
+      />
+    </section>
+  )
+
+  return (
+    <DialogShell
+      title="设置"
+      className="dialog--settings"
+      bodyClassName="dialog__body--nav"
+      onClose={requestClose}
+      headerActions={
+        <button type="button" onClick={openKnownHosts}>
+          已知主机
+        </button>
+      }
+    >
+      <div className="settings-layout">
+        <div className="settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+          {SETTINGS_CATEGORIES.map((item, index) => (
+            <button
+              key={item.id}
+              ref={(element) => {
+                tabRefs.current[item.id] = element
+              }}
+              type="button"
+              role="tab"
+              id={`settings-tab-${item.id}`}
+              className="settings-nav__item"
+              aria-selected={category === item.id}
+              aria-controls={`settings-panel-${item.id}`}
+              tabIndex={category === item.id ? 0 : -1}
+              onClick={() => selectCategory(item.id)}
+              onKeyDown={(event) => onCategoryKeyDown(event, index)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div
+          key={category}
+          className="settings-panel"
+          role="tabpanel"
+          id={`settings-panel-${category}`}
+          aria-labelledby={`settings-tab-${category}`}
+        >
+          {category === 'hints' && hintsSection}
+          {category === 'appearance' && appearanceSection}
+          {category === 'local' && localSection}
+          {category === 'init' && initSection}
+        </div>
+      </div>
+    </DialogShell>
   )
 }

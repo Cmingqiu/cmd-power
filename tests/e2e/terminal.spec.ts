@@ -254,6 +254,7 @@ test('终端主题：语义 ANSI 色、青绿光标与搜索期选区覆盖', as
     // —— 浅色主题热生效：语义三色换同色相更深变体（浅底可读），光标深青绿，背景变浅 ——
     await page.getByRole('button', { name: '设置' }).click()
     const dialog = page.getByRole('dialog', { name: '设置' })
+    await dialog.getByRole('tab', { name: '终端外观' }).click()
     await dialog.getByLabel('配色主题').selectOption('light')
     await expect.poll(async () => (await readTheme()).background, { timeout: 10_000 }).toBe('#f7f8fa')
     const light = await readTheme()
