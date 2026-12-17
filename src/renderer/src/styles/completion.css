@@ -10,14 +10,14 @@
   overflow: hidden;
   padding: 5px;
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(22, 28, 35, 0.94), rgba(15, 20, 26, 0.94));
+  background: var(--bg-raised-gradient);
   -webkit-backdrop-filter: blur(20px) saturate(1.2);
   backdrop-filter: blur(20px) saturate(1.2);
   box-shadow:
-    0 18px 44px -12px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(255, 255, 255, 0.075),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  color: #aebbc8;
+    var(--shadow-float),
+    0 0 0 1px var(--glass-border),
+    inset 0 1px 0 var(--highlight-inset);
+  color: var(--ink-2);
   user-select: none;
 }
 
@@ -41,17 +41,17 @@
   font-family: var(--font-mono);
   font-size: var(--ui-text-12);
   letter-spacing: -0.01em;
-  color: #aebbc8;
+  color: var(--ink-2);
 }
 
 .completion-popover__row:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--overlay-hover-soft);
 }
 
 .completion-popover__row.is-selected {
-  background: rgba(63, 191, 154, 0.13);
-  color: #eaf6f1;
-  box-shadow: inset 0 0 0 1px rgba(63, 191, 154, 0.2);
+  background: var(--accent-wash);
+  color: var(--selected-ink);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 
 .completion-popover__text {
@@ -64,7 +64,7 @@
 
 .completion-popover__match {
   background: transparent;
-  color: var(--accent-l, #72d8bc);
+  color: var(--accent-l);
 }
 
 .completion-popover__source {
@@ -72,7 +72,7 @@
   font-family: var(--font-ui);
   font-size: var(--ui-text-9);
   letter-spacing: 0.05em;
-  color: var(--ink-5, #4d5763);
+  color: var(--ink-4);
 }
 
 .completion-popover__foot {
@@ -82,11 +82,11 @@
   flex: none;
   margin-top: 4px;
   padding: 7px 9px 3px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--line);
   font-family: var(--font-ui);
   font-size: var(--ui-text-10-5);
   letter-spacing: 0.015em;
-  color: var(--ink-4, #6a7784);
+  color: var(--ink-4);
 }
 
 .completion-popover__foot span {
@@ -105,7 +105,7 @@
   border-radius: 4px;
   font-family: var(--font-mono);
   font-size: var(--ui-text-9);
-  color: #68737f;
-  background: rgba(255, 255, 255, 0.055);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  color: var(--ink-4);
+  background: var(--overlay-hover);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
