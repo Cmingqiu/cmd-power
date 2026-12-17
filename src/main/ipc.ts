@@ -63,6 +63,7 @@ import { SftpError } from './ssh/sftp'
 import type { HostsStore } from './store/hosts'
 import type { HistoryStore } from './store/history'
 import type { SettingsStore } from './store/settings'
+import { applyWindowTheme } from './window-theme'
 
 export type IpcDependencies = {
   hosts: HostsStore
@@ -465,7 +466,9 @@ export function registerIpc(deps: IpcDependencies): {
   ipcMain.handle(IPC.settingsUpdate, async (_event, raw: unknown): Promise<IpcResult<AppSettings>> => {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return failure('E_BAD_INPUT', '参数不合法')
     // 字段级校验与回落由 SettingsStore 的 normalize 负责：手改坏的配置不会让应用起不来。
-    return ok(await deps.settings.update(raw as SettingsPatch))
+    const updated = await deps.settings.update(raw as SettingsPatch)
+    applyWindowTheme(deps.getWindow(), updated.theme)
+    return ok(updated)
   })
 
   ipcMain.handle(IPC.sessionOpen, async (_event, raw: unknown): Promise<IpcResult<SessionOpenResult>> => {
