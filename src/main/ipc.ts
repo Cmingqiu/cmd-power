@@ -30,6 +30,7 @@ import {
   type LocalEntryDto,
   type LocalFsHomeDirResult,
   type LocalFsRemoveInput,
+  type MetricsTarget,
   type RemoveHostResult,
   type SessionOpenInput,
   type SessionOpenLocalInput,
@@ -167,7 +168,10 @@ const gitStatusSchema = z
     message: '远端 git 查询缺少会话',
   })
 
-const metricsTargetSchema = z.object({ sessionId: z.string().nullable() })
+const metricsTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('local') }),
+  z.strictObject({ kind: z.literal('ssh'), hostId: z.string().min(1), sessionId: z.string().min(1).nullable() }),
+])
 
 function ok<T>(value: T): IpcResult<T> {
   return { ok: true, value }
@@ -210,8 +214,8 @@ export function registerIpc(deps: IpcDependencies): {
       deps.getWindow()?.webContents.send(IPC.sessionCwd, { sessionId, path })
     },
   })
-  // 活动会话由渲染层推送；本地会话与无会话为 null，此时不探测网络（设计 D6）。
-  let metricsTarget: string | null = null
+  // 采样目标由渲染层推送：本地/无会话为 local，SSH 页签带 hostId 与连接后的 sessionId。
+  let metricsTarget: MetricsTarget = { kind: 'local' }
   const metrics = createMetrics({
     send: (update) => deps.getWindow()?.webContents.send(IPC.metricsUpdate, update),
     getTarget: () => metricsTarget,
@@ -780,8 +784,8 @@ export function registerIpc(deps: IpcDependencies): {
   ipcMain.handle(IPC.metricsSetTarget, (_event, raw: unknown): IpcResult<null> => {
     const parsed = metricsTargetSchema.safeParse(raw)
     if (!parsed.success) return failure('E_BAD_INPUT', parsed.error.issues[0]?.message ?? '参数不合法')
-    metricsTarget = parsed.data.sessionId
-    // 目标变化时立即清掉旧会话的 RTT 并按当前快照推送（切到本地必须马上显示 —）；不采样、不探测。
+    metricsTarget = parsed.data
+    // 目标变化时按来源清空或恢复读数并推送（切到本地恢复本机值、切到 SSH 先显示 —）；不采样、不探测。
     metrics.setTarget(metricsTarget)
     return ok(null)
   })
@@ -807,4 +811,3 @@ export function knownHostsPath(): string {
 export function hostPatternFor(host: string, port: number): string {
   return hostPattern(host, port)
 }
-

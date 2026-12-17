@@ -4,8 +4,10 @@ import {
   formatMetric,
   levelOf,
   memoryPercent,
+  sameMetricSource,
   type MetricKind,
   type MetricLevel,
+  type MetricSource,
   type SystemMetrics,
 } from '../../../shared/metrics'
 import { api } from '../api'
@@ -58,20 +60,45 @@ function metricView(kind: MetricKind, metrics: SystemMetrics): MetricView {
   return { text, level: empty ? 'ok' : levelOf(kind, raw), empty }
 }
 
+type StatusBarProps = {
+  /** 当前活动页签对应的来源；来自其它来源（在途旧更新）会被忽略。 */
+  source: MetricSource
+  /** SSH 目标地址；本地时为空，提示为「来自本机」。 */
+  hostLabel?: string
+  /** SSH 连接中 / 断开 / 失败时为 false：三项一律显示 —，不回落本机值。 */
+  live: boolean
+}
+
 /**
  * 状态栏：只显示网络延迟、CPU 占用、内存占用三项真实指标，右对齐；左侧不渲染内容。
- * 主进程采样后经 `metrics:update` 推送，本地/无会话时网络项由主进程给 null，渲染为中性 —。
+ * 主进程采样后经 `metrics:update` 推送；只接受当前活动页签来源的更新，再按阈值着色。
  */
-export default function StatusBar() {
+export default function StatusBar({ source, hostLabel, live }: StatusBarProps) {
   const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS)
+  const sourceKind = source.kind
+  const sourceHostId = source.kind === 'ssh' ? source.hostId : null
 
-  useEffect(() => api.metrics.onUpdate(setMetrics), [])
+  // 只收当前来源的更新：切来源瞬间仍可能收到上一来源的在途推送，直接丢弃而不是覆盖已有读数。
+  useEffect(
+    () =>
+      api.metrics.onUpdate((next) => {
+        const matches =
+          next.source.kind === sourceKind &&
+          (sourceKind === 'local' || (next.source.kind === 'ssh' && next.source.hostId === sourceHostId))
+        if (!matches) return
+        setMetrics(next)
+      }),
+    [sourceKind, sourceHostId],
+  )
+
+  const usable = live && sameMetricSource(metrics.source, source) ? metrics : EMPTY_METRICS
+  const sourceTitle = hostLabel ? `来自 ${hostLabel} 的整机指标` : '来自本机的整机指标'
 
   return (
     <footer className="statusbar" data-testid="statusbar" aria-label="系统指标">
       <div className="statusbar__right">
         {ITEMS.map(({ kind, label }, index) => {
-          const view = metricView(kind, metrics)
+          const view = metricView(kind, usable)
           return (
             <Fragment key={kind}>
               {index > 0 && <span className="metric-sep" aria-hidden="true" />}
@@ -83,6 +110,7 @@ export default function StatusBar() {
                   data-testid={`metric-${kind}`}
                   data-level={view.level}
                   data-empty={view.empty ? 'true' : 'false'}
+                  title={kind === 'network' ? undefined : sourceTitle}
                 >
                   {view.text}
                 </b>

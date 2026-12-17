@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import type { MetricKind, MetricLevel, SystemMetrics } from '../../src/shared/metrics'
+import type { MetricKind, MetricLevel, MetricSource, SystemMetrics } from '../../src/shared/metrics'
 import { startTestSshServer, type TestServer } from '../fixtures/ssh-server'
 import { VirtualFs } from '../fixtures/virtual-fs'
 
@@ -30,14 +30,31 @@ async function createUserData(prefix: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), prefix))
 }
 
-/** 从主进程给渲染进程推一条 metrics:update，模拟采样器的输出。 */
-async function pushMetrics(app: ElectronApplication, payload: SystemMetrics): Promise<void> {
+type MetricValues = Omit<SystemMetrics, 'source'>
+
+/** 从主进程给渲染进程推一条 metrics:update，模拟采样器的输出；默认本机来源。 */
+async function pushMetrics(
+  app: ElectronApplication,
+  values: MetricValues,
+  source: MetricSource = { kind: 'local' },
+): Promise<void> {
   await app.evaluate(({ BrowserWindow }, metrics) => {
     const win = BrowserWindow.getAllWindows()[0]
     if (!win) throw new Error('没有 BrowserWindow')
     win.webContents.send('metrics:update', metrics)
-  }, payload)
+  }, { source, ...values })
 }
+
+/** 夹具 SSH 服务器为 `cat /proc/stat /proc/meminfo` 返回的远端 Linux 样本：每轮 +50%。 */
+const sampleProc = (sample: number): string =>
+  [
+    `cpu  ${sample * 100} 0 0 ${sample * 100} 0 0 0 0 0 0`,
+    'cpu0 0 0 0 0 0 0 0 0 0 0',
+    'intr 1',
+    'MemTotal:       16777216 kB',
+    'MemFree:        14680064 kB',
+    'MemAvailable:   12582912 kB',
+  ].join('\n')
 
 /** 取设计令牌在当前页面解析出的实际 rgb 值，断言真实着色而不是 CSS 源文本。 */
 async function tokenColor(page: Page, token: string): Promise<string> {
@@ -351,7 +368,7 @@ test('刷新不抖动：两位数变三位数时三项的位置与宽度保持�
   }
 })
 
-test('切换会话：setTarget 跟随活动会话（SSH 传 id、本地传 null），失败静默', async () => {
+test('切换会话：setTarget 跟随活动页签（SSH 传 hostId + sessionId、本地传 local），失败静默', async () => {
   test.setTimeout(180_000)
   const server: TestServer = await startTestSshServer({ sftp: new VirtualFs({ '/etc': 'dir' }) })
   const userData = await createUserData('cmdpower-metrics-target-')
@@ -370,16 +387,17 @@ test('切换会话：setTarget 跟随活动会话（SSH 传 id、本地传 null�
 
       // 主进程监听 metrics:setTarget，记录目标并固定返回失败：同时验证「吞错不弹窗」。
       await app.evaluate(({ ipcMain }) => {
-        const state = globalThis as { __metricTargets?: (string | null)[] }
+        const state = globalThis as { __metricTargets?: unknown[] }
         state.__metricTargets = []
         ipcMain.removeHandler('metrics:setTarget')
-        ipcMain.handle('metrics:setTarget', (_event, target: { sessionId?: string | null } | null) => {
-          state.__metricTargets?.push(target?.sessionId ?? null)
+        ipcMain.handle('metrics:setTarget', (_event, target: unknown) => {
+          state.__metricTargets?.push(target)
           return { ok: false, code: 'E_TEST_METRICS_TARGET', message: '模拟 setTarget 失败' }
         })
       })
-      const targets = (): Promise<(string | null)[]> =>
-        app.evaluate(() => (globalThis as { __metricTargets?: (string | null)[] }).__metricTargets ?? [])
+      type RecordedTarget = { kind: string; hostId?: string; sessionId?: string | null }
+      const targets = (): Promise<RecordedTarget[]> =>
+        app.evaluate(() => (globalThis as { __metricTargets?: unknown[] }).__metricTargets ?? []) as Promise<RecordedTarget[]>
 
       // —— 打开一台已连接 SSH 会话：先以 null 进 connecting，连接后传该会话 id ——
       await page.getByRole('button', { name: '主机' }).click()
@@ -402,24 +420,36 @@ test('切换会话：setTarget 跟随活动会话（SSH 传 id、本地传 null�
         .poll(
           async () => {
             const last = (await targets()).at(-1)
-            return typeof last === 'string' && last.length > 0
+            return last?.kind === 'ssh' && typeof last.sessionId === 'string' && last.sessionId.length > 0
           },
           { timeout: 20_000 },
         )
         .toBe(true)
       const sshTarget = (await targets()).at(-1)
-      expect(sshTarget).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+      expect(sshTarget).toMatchObject({ kind: 'ssh', hostId: 'ssh-config:imported-box' })
+      expect(sshTarget?.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+      // 连接建立前的 connecting 阶段也应上报同一 hostId + sessionId:null（渲染层此时显示 —）。
+      expect(
+        (await targets()).some(
+          (target) => target.kind === 'ssh' && target.hostId === 'ssh-config:imported-box' && target.sessionId === null,
+        ),
+      ).toBe(true)
 
-      // —— 切回本地会话：目标变回 null，不把本地会话 id 传出去 ——
+      // —— 切回本地会话：目标变回 local，不把本地会话 id 传出去 ——
       await page.getByRole('tab', { name: '本地终端', exact: true }).click()
       await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
-      await expect.poll(async () => (await targets()).at(-1), { timeout: 20_000 }).toBeNull()
+      await expect.poll(async () => (await targets()).at(-1)?.kind, { timeout: 20_000 }).toBe('local')
 
       const recorded = await targets()
-      expect(recorded.at(-1)).toBeNull()
-      const ids = recorded.filter((target): target is string => target !== null)
-      expect(ids.length).toBeGreaterThan(0)
-      expect(ids.every((id) => id === sshTarget)).toBe(true)
+      expect(recorded.at(-1)).toEqual({ kind: 'local' })
+      const sshTargets = recorded.filter((target) => target.kind === 'ssh')
+      expect(sshTargets.length).toBeGreaterThan(0)
+      expect(sshTargets.every((target) => target.hostId === 'ssh-config:imported-box')).toBe(true)
+      const sessionIds = sshTargets
+        .map((target) => target.sessionId)
+        .filter((id): id is string => typeof id === 'string')
+      expect(sessionIds.length).toBeGreaterThan(0)
+      expect(sessionIds.every((id) => id === sshTarget?.sessionId)).toBe(true)
 
       // setTarget 被主进程拒绝：不弹错误条、不弹窗，状态栏仍渲染（注入事件照常生效）。
       expect(await page.locator('.banner--error').count()).toBe(0)
@@ -436,10 +466,10 @@ test('切换会话：setTarget 跟随活动会话（SSH 传 id、本地传 null�
   }
 })
 
-test('真实采样：SSH 会话显示真实 RTT（ok），切回本地立即清为中性 —', async () => {
+test('SSH 页签：CPU/内存归属提示、忽略旧来源的更新，切换先清为 —', async () => {
   test.setTimeout(180_000)
   const server: TestServer = await startTestSshServer({ sftp: new VirtualFs({ '/etc': 'dir' }) })
-  const userData = await createUserData('cmdpower-metrics-real-')
+  const userData = await createUserData('cmdpower-metrics-source-')
   try {
     await mkdir(join(userData, '.ssh'), { recursive: true })
     await writeFile(
@@ -447,21 +477,24 @@ test('真实采样：SSH 会话显示真实 RTT（ok），切回本地立即清�
       ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
       'utf8',
     )
-    // 不设 CMDPOWER_TEST_METRICS：真实采样器启动，RTT 走 sessions.exec 的 echo 往返。
-    const app = await launch(userData, { testMetrics: false })
+    const app = await launch(userData)
     try {
       const page = await app.firstWindow()
-      const network = page.getByTestId('metric-network')
       await expect(page.getByTestId('statusbar')).toBeVisible({ timeout: 20_000 })
-      await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
       await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+      const cpu = page.getByTestId('metric-cpu')
+      const memory = page.getByTestId('metric-memory')
+      const network = page.getByTestId('metric-network')
 
-      // 本地会话：主进程不探测网络，网络项是中性 —，不会出现伪造的毫秒数。
-      await expect(network).toHaveText('—', { timeout: 10_000 })
-      await expect(network).toHaveAttribute('data-level', 'ok')
-      await expect(network).toHaveAttribute('data-empty', 'true')
+      // 本地：归属提示在本机；Network 不加归属提示。
+      await expect(cpu).toHaveAttribute('title', '来自本机的整机指标')
+      await expect(memory).toHaveAttribute('title', '来自本机的整机指标')
+      expect(await network.getAttribute('title')).toBeNull()
+      await pushMetrics(app, { cpu: 12, memoryUsed: 4.8, memoryTotal: 16, rtt: null })
+      await expectMetric(page, 'cpu', { text: '12%', level: 'ok', empty: false })
+      await expect(memory).toHaveText('4.8 / 16 GB')
 
-      // 连上 SSH 会话：渲染层 setTarget 到该会话，采样器下一轮用 exec 探测 RTT。
+      // 打开并连上一台 SSH 主机；CMDPOWER_TEST_METRICS=1 下主进程只处理 setTarget，不自动采样。
       await page.getByRole('button', { name: '主机' }).click()
       const hostsDialog = page.getByRole('dialog', { name: '主机管理' })
       await hostsDialog.getByRole('button', { name: /imported-box/ }).click()
@@ -478,21 +511,143 @@ test('真实采样：SSH 会话显示真实 RTT（ok），切回本地立即清�
       await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByTestId('ctxbar-name')).toHaveText('imported-box', { timeout: 20_000 })
 
-      // 真实 RTT：环回几毫秒（<50ms → ok），不是注入的假值。
+      // 切到 SSH 页签：旧本机读数立即不再显示，归属提示换成目标地址。
+      await expect(cpu).toHaveText('—', { timeout: 3_000 })
+      await expect(memory).toHaveText('—')
+      await expect(cpu).toHaveAttribute('data-empty', 'true')
+      await expect(cpu).toHaveAttribute('title', '来自 127.0.0.1 的整机指标')
+      await expect(memory).toHaveAttribute('title', '来自 127.0.0.1 的整机指标')
+
+      // 主进程仍发来本机来源的在途更新：必须忽略。
+      await pushMetrics(app, { cpu: 99, memoryUsed: 15.9, memoryTotal: 16, rtt: 5 })
+      await expect(cpu).toHaveText('—')
+      await expect(memory).toHaveText('—')
+      await expect(network).toHaveText('—')
+
+      // 当前 SSH 来源的更新照常显示与着色。
+      const remote: MetricSource = { kind: 'ssh', hostId: 'ssh-config:imported-box' }
+      await pushMetrics(app, { cpu: 37, memoryUsed: 4.8, memoryTotal: 16, rtt: 24 }, remote)
+      await expectMetric(page, 'cpu', { text: '37%', level: 'ok', empty: false })
+      await expect(memory).toHaveText('4.8 / 16 GB')
+      await expect(network).toHaveText('24 ms')
+
+      // 再发本机来源：仍被忽略。
+      await pushMetrics(app, { cpu: 99, memoryUsed: 15.9, memoryTotal: 16, rtt: 5 })
+      await expect(cpu).toHaveText('37%')
+      await expect(memory).toHaveText('4.8 / 16 GB')
+
+      // 切回本地：SSH 来源的旧值立即消失；本机来源更新重新被接受。
+      await page.getByRole('tab', { name: '本地终端', exact: true }).click()
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
+      await expect(cpu).toHaveText('—', { timeout: 3_000 })
+      await expect(memory).toHaveText('—')
+      await expect(cpu).toHaveAttribute('title', '来自本机的整机指标')
+      await pushMetrics(app, { cpu: 21, memoryUsed: 8.1, memoryTotal: 16, rtt: null })
+      await expectMetric(page, 'cpu', { text: '21%', level: 'ok', empty: false })
+      await expect(memory).toHaveText('8.1 / 16 GB')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await server.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('真实采样：SSH 显示远端服务器整机 CPU/内存与 RTT，切回本地恢复本机值', async () => {
+  test.setTimeout(180_000)
+  const remoteCommands: string[] = []
+  let samples = 0
+  const server: TestServer = await startTestSshServer({
+    sftp: new VirtualFs({ '/etc': 'dir' }),
+    exec: (command) => {
+      remoteCommands.push(command)
+      if (command === 'echo') return { stdout: 'echo\n', code: 0 }
+      if (command === 'cat /proc/stat /proc/meminfo') {
+        samples += 1
+        return { stdout: sampleProc(samples), code: 0 }
+      }
+      return { stdout: '', code: 1 }
+    },
+  })
+  const userData = await createUserData('cmdpower-metrics-real-')
+  try {
+    await mkdir(join(userData, '.ssh'), { recursive: true })
+    await writeFile(
+      join(userData, '.ssh', 'config'),
+      ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
+      'utf8',
+    )
+    // 不设 CMDPOWER_TEST_METRICS：真实采样器启动，CPU/内存与 RTT 都走 sessions.exec。
+    const app = await launch(userData, { testMetrics: false })
+    try {
+      const page = await app.firstWindow()
+      const network = page.getByTestId('metric-network')
+      const cpu = page.getByTestId('metric-cpu')
+      const memory = page.getByTestId('metric-memory')
+      await expect(page.getByTestId('statusbar')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
+      await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+
+      // 本地会话：主进程不探测网络；CPU/内存是本机值，总内存不是夹具的 16 GB。
+      await expect(network).toHaveText('—', { timeout: 10_000 })
+      await expect(network).toHaveAttribute('data-level', 'ok')
+      await expect(network).toHaveAttribute('data-empty', 'true')
+      await expect(memory).toHaveText(/^[\d.]+ \/ [\d.]+ GB$/, { timeout: 10_000 })
+      await expect(cpu).toHaveText(/^\d+%$/, { timeout: 10_000 })
+      const localMemory = (await memory.textContent()) ?? ''
+      const localTotal = localMemory.split(' / ')[1] ?? ''
+      expect(localTotal).not.toBe('16 GB')
+      await expect(memory).toHaveAttribute('title', '来自本机的整机指标')
+
+      // 连上 SSH 会话：采样器下一轮在既有连接上读 /proc，显示远端整机值。
+      await page.getByRole('button', { name: '主机' }).click()
+      const hostsDialog = page.getByRole('dialog', { name: '主机管理' })
+      await hostsDialog.getByRole('button', { name: /imported-box/ }).click()
+      const passwordDialog = page.getByRole('dialog', { name: '输入密码' })
+      await expect(passwordDialog).toBeVisible({ timeout: 10_000 })
+      await passwordDialog.getByLabel('密码').fill('test-password')
+      await passwordDialog.getByRole('button', { name: '连接' }).click()
+      const hostKeyDialog = page.getByRole('dialog', { name: '确认服务器指纹' })
+      const promptVisible = await hostKeyDialog
+        .waitFor({ state: 'visible', timeout: 8_000 })
+        .then(() => true)
+        .catch(() => false)
+      if (promptVisible) await hostKeyDialog.getByRole('button', { name: '信任并继续' }).click()
+      await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('ctxbar-name')).toHaveText('imported-box', { timeout: 20_000 })
+
+      // 远端整机值：内存 4.0/16 GB（本机 31.7 一类总量不可能匹配），CPU 差分 50%。
+      await expect(memory).toHaveText('4.0 / 16 GB', { timeout: 20_000 })
+      await expect(cpu).toHaveText('50%', { timeout: 20_000 })
+      await expect(memory).toHaveAttribute('title', '来自 127.0.0.1 的整机指标')
+      await expect(cpu).toHaveAttribute('title', '来自 127.0.0.1 的整机指标')
+      await expect(memory).toHaveAttribute('data-empty', 'false')
+
+      // 真实 RTT 照常（环回 <50ms → ok）。
       await expect(network).toHaveText(/^\d+ ms$/, { timeout: 20_000 })
       await expect(network).toHaveAttribute('data-level', 'ok')
       await expect(network).toHaveAttribute('data-empty', 'false')
+      expect(remoteCommands).toContain('cat /proc/stat /proc/meminfo')
+      expect(remoteCommands).toContain('echo')
 
-      // 切回本地：setTarget(null) 立即清掉旧会话 RTT，不用等下一轮 2s 采样/5s 探测。
+      // 切回本地：旧 RTT 与远端 CPU/内存立即消失，恢复本机值（不再显示夹具的 16 GB）。
       await page.getByRole('tab', { name: '本地终端', exact: true }).click()
       await expect(page.getByTestId('ctxbar-name')).toHaveText('本地终端', { timeout: 20_000 })
       await expect(network).toHaveText('—', { timeout: 3_000 })
-      await expect(network).toHaveAttribute('data-level', 'ok')
       await expect(network).toHaveAttribute('data-empty', 'true')
+      await expect(memory).toHaveAttribute('title', '来自本机的整机指标')
+      await expect
+        .poll(async () => ((await memory.textContent()) ?? '').endsWith(`/ ${localTotal}`), { timeout: 5_000 })
+        .toBe(true)
+      await expect(memory).not.toHaveText('4.0 / 16 GB')
+      await expect(cpu).toHaveText(/^\d+%$/, { timeout: 5_000 })
 
-      // 切回 SSH：目标切回后下一轮探测重新给出真实 RTT，证明上一步是清旧值而非采样停摆。
+      // 切回 SSH：重新显示远端整机值（重新建 CPU 基线后再出 50%）与 RTT。
       await page.getByRole('tab', { name: /imported-box$/ }).click()
       await expect(page.getByTestId('ctxbar-name')).toHaveText('imported-box', { timeout: 20_000 })
+      await expect(memory).toHaveText('4.0 / 16 GB', { timeout: 20_000 })
+      await expect(cpu).toHaveText('50%', { timeout: 20_000 })
       await expect(network).toHaveText(/^\d+ ms$/, { timeout: 20_000 })
       await expect(network).toHaveAttribute('data-level', 'ok')
     } finally {

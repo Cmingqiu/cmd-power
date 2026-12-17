@@ -10,6 +10,8 @@ import {
   type HistoryEntryDto,
   type HostKeyPromptPayload,
   type HostSummary,
+  type MetricSource,
+  type MetricsTarget,
   type SettingsPatch,
 } from '../../shared/ipc'
 import { api } from './api'
@@ -175,16 +177,33 @@ export default function App() {
   useEffect(() => api.onHostKeyPrompt(setHostKey), [])
 
   /**
-   * 状态栏指标目标跟随活动会话：已连接的 SSH 会话传它自己的 sessionId 测 RTT，
-   * 本地/无会话传 null。写入失败静默——指标取不到只显示 —，不打断会话操作。
+   * 状态栏指标目标跟随活动页签：已连接的 SSH 传 hostId + sessionId；
+   * SSH 连接中/断开/失败传 hostId + sessionId:null（显示 —，不回落本机）；本地/无会话传 local。
+   * 写入失败静默——指标取不到只显示 —，不打断会话操作。
    */
   const activeKind = active?.kind
   const activeStatus = active?.status
   const activeSessionId = active?.sessionId
+  const activeHostId = active?.host.id
   useEffect(() => {
-    const sessionId = activeKind === 'ssh' && activeStatus === 'connected' && activeSessionId ? activeSessionId : null
-    void api.metrics.setTarget({ sessionId }).catch(() => {})
-  }, [activeKind, activeStatus, activeSessionId])
+    const target: MetricsTarget =
+      activeKind === 'ssh' && activeHostId
+        ? {
+            kind: 'ssh',
+            hostId: activeHostId,
+            sessionId: activeStatus === 'connected' && activeSessionId ? activeSessionId : null,
+          }
+        : { kind: 'local' }
+    void api.metrics.setTarget(target).catch(() => {})
+  }, [activeKind, activeStatus, activeSessionId, activeHostId])
+
+  /** 状态栏的期望来源、归属提示文字与是否可显示数值（SSH 未连接时一律 —）。 */
+  const metricSource: MetricSource =
+    activeKind === 'ssh' && activeHostId ? { kind: 'ssh', hostId: activeHostId } : { kind: 'local' }
+  const metricHostLabel = activeKind === 'ssh' ? active?.host.host : undefined
+  const metricLive = activeKind !== 'ssh' || activeStatus === 'connected'
+  /** 来源一变就重挂状态栏，丢掉旧来源留下的读数状态（同主机多页签 key 不变，读数连续）。 */
+  const metricSourceKey = metricSource.kind === 'ssh' ? `ssh:${metricSource.hostId}` : 'local'
 
   /**
    * 本地会话的面板根：优先用会话启动目录（OSC 7 缺位时的降级来源），拿不到再问家目录。
@@ -471,7 +490,14 @@ export default function App() {
             )}
           </>
         }
-        statusbar={<StatusBar />}
+        statusbar={
+          <StatusBar
+            key={metricSourceKey}
+            source={metricSource}
+            hostLabel={metricHostLabel}
+            live={metricLive}
+          />
+        }
         workspaceRef={workspaceRef}
         workspaceStyle={workspaceStyle}
       >
@@ -670,4 +696,3 @@ export default function App() {
     </>
   )
 }
-

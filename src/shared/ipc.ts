@@ -2,7 +2,7 @@
 
 import type { SystemMetrics } from './metrics'
 
-export type { SystemMetrics } from './metrics'
+export type { MetricSource, MetricsTarget, SystemMetrics } from './metrics'
 
 export const IPC = {
   appInfo: 'app:info',
@@ -60,9 +60,6 @@ export const IPC = {
 
 /** 终端数据面的端口通道名（main → preload → 渲染进程主世界）。 */
 export const TERMINAL_PORT_CHANNEL = 'cmdpower:terminal-port'
-
-/** 状态栏指标的采样目标：当前活动会话；本地会话与无会话时为 null（不探测网络）。 */
-export type MetricsTarget = { sessionId: string | null }
 
 /** `metrics:update` 事件的载荷。 */
 export type MetricsUpdateEvent = SystemMetrics
