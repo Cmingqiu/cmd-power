@@ -81,6 +81,7 @@
   --overlay-hover-strong: rgba(255, 255, 255, 0.06);
   --overlay-pressed: rgba(255, 255, 255, 0.09);
   --overlay-disabled: rgba(255, 255, 255, 0.04);
+  --terminal-tools-opacity: 0.75;
   --selected-border: rgba(63, 191, 154, 0.18);
   --selected-ink: #eafaf4;
   --selected-indicator: linear-gradient(180deg, #8be9cf, #3fbf9a);
@@ -175,6 +176,7 @@
   --overlay-hover-strong: rgba(28, 43, 41, 0.08);
   --overlay-pressed: rgba(28, 43, 41, 0.1);
   --overlay-disabled: rgba(28, 43, 41, 0.04);
+  --terminal-tools-opacity: 1;
   --selected-border: rgba(20, 115, 95, 0.32);
   --selected-ink: #0e6554;
   --selected-indicator: linear-gradient(180deg, #1a816b, #0f5d4d);
