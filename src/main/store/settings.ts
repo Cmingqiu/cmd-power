@@ -10,7 +10,7 @@ import {
   type PasteNewlinePolicy,
   type SettingsPatch,
   type TerminalCursorStyle,
-  type TerminalTheme,
+  type AppTheme,
   type UiSize,
 } from '../../shared/ipc'
 import { JsonStore } from './json-store'
@@ -24,7 +24,7 @@ const SCHEMA_VERSION = 1
 const ACCEPT_KEYS: readonly AcceptKeySetting[] = ['tab', 'right-arrow', 'ctrl-space', 'off']
 const PASTE_POLICIES: readonly PasteNewlinePolicy[] = ['keep', 'strip']
 const CURSOR_STYLES: readonly TerminalCursorStyle[] = ['block', 'underline', 'bar']
-const THEMES: readonly TerminalTheme[] = ['dark', 'light']
+const THEMES: readonly AppTheme[] = ['dark', 'light']
 const UI_SIZES: readonly UiSize[] = ['small', 'medium', 'large']
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {

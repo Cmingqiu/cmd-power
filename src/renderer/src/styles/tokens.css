@@ -19,13 +19,18 @@
 }
 
 :root {
+  color-scheme: dark;
+
   /* ---- surfaces ---- */
+  /* --bg-window 与主进程窗口底色、终端背景同源；CSS 不能 import TS，改动时同步 src/shared/theme.ts。 */
   --bg-window: #0b0f14;
-  --bg-center: rgba(8, 11, 15, 0.55);
-  --bg-side: rgba(18, 23, 29, 0.6);
+  --bg-rail: rgba(18, 23, 29, 0.6);
+  --bg-files: rgba(18, 23, 29, 0.6);
   --bg-status: rgba(9, 12, 16, 0.72);
-  --line: rgba(255, 255, 255, 0.055);
-  --line-strong: rgba(255, 255, 255, 0.085);
+  --bg-raised: #171a21;
+  --bg-field: #0f1218;
+  --bg-inset: rgba(5, 9, 13, 0.32);
+  --bg-raised-gradient: linear-gradient(180deg, rgba(22, 28, 35, 0.96), rgba(15, 20, 26, 0.96));
 
   /* ---- ink ---- */
   --ink: #e4ecf2;
@@ -33,16 +38,77 @@
   --ink-3: #8b97a5;
   --ink-4: #6a7784;
   --ink-5: #4d5763;
+  --ink-link: #9ecbff;
+  --ink-symlink: #c9a3ff;
+  /* 淡强调底与渐变浮层上的小号辅助文字：深色沿用 ink-4，浅色加深以保证 ≥4.5:1。 */
+  --ink-aux: #6a7784;
+  --on-accent: #061512;
+  --on-danger: #ffffff;
 
   /* ---- accent ---- */
   --accent: #3fbf9a;
   --accent-d: #23866f;
   --accent-l: #72d8bc;
   --accent-wash: rgba(63, 191, 154, 0.12);
+  --accent-wash-strong: rgba(63, 191, 154, 0.18);
+  --accent-border: rgba(63, 191, 154, 0.28);
+  --accent-fill: linear-gradient(180deg, #5bd1b0, #3fbf9a);
+  --accent-fill-hover: linear-gradient(180deg, #6ad9ba, #4acba7);
+  --accent-fill-border: rgba(114, 216, 188, 0.55);
+
+  /* ---- brand wordmark（图形标保持原色，不走令牌） ---- */
+  --brand-word-from: #ffffff;
+  --brand-word-to: #c6d4ff;
+
+  /* ---- status ---- */
   --ok: #6fcf9f;
   --warn: #ddb16e;
   --err: #e2837a;
   --info: #7fc0da;
+  --ok-wash: rgba(111, 207, 159, 0.1);
+  --warn-wash: rgba(221, 177, 110, 0.08);
+  --err-wash: rgba(226, 131, 122, 0.08);
+  --err-border: rgba(226, 131, 122, 0.25);
+  --danger-active-bg: #c96f68;
+
+  /* ---- session dots ---- */
+  --dot-connected: #438a76;
+  --dot-closed: #4c5867;
+  --dot-failed: #d9726a;
+
+  /* ---- boundaries ---- */
+  --line: rgba(255, 255, 255, 0.055);
+  --line-strong: rgba(255, 255, 255, 0.085);
+  --control-border: #24282f;
+  --control-border-hover: rgba(255, 255, 255, 0.16);
+  --glass-border: rgba(255, 255, 255, 0.1);
+
+  /* ---- interaction / selection / focus ---- */
+  --overlay-hover-soft: rgba(255, 255, 255, 0.035);
+  --overlay-hover: rgba(255, 255, 255, 0.05);
+  --overlay-hover-strong: rgba(255, 255, 255, 0.06);
+  --overlay-pressed: rgba(255, 255, 255, 0.09);
+  --terminal-tools-opacity: 0.75;
+  /* 可读性相关的不透明度角色：浅色下不靠压淡强调色来变柔和。 */
+  --hint-ghost-opacity: 0.85;
+  --splitter-active-opacity: 0.5;
+  --rail-resize-active-opacity: 0.6;
+  --selected-row-bg: linear-gradient(90deg, rgba(63, 191, 154, 0.19), rgba(63, 191, 154, 0.06) 58%, rgba(63, 191, 154, 0.02));
+  --selected-border: rgba(63, 191, 154, 0.18);
+  --selected-ink: #eafaf4;
+  --selected-indicator: linear-gradient(180deg, #8be9cf, #3fbf9a);
+  --focus-ring: var(--accent);
+  --focus-glow: rgba(63, 191, 154, 0.16);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
+
+  /* ---- masks / elevation ---- */
+  --scrim: rgba(4, 8, 12, 0.66);
+  --highlight-inset: rgba(255, 255, 255, 0.06);
+  --shadow-inset-key: rgba(0, 0, 0, 0.2);
+  --shadow-float:
+    0 36px 90px -24px rgba(0, 0, 0, 0.85),
+    0 12px 30px rgba(0, 0, 0, 0.38);
 
   /* ---- radii ---- */
   --radius-window: 16px;
@@ -61,16 +127,89 @@
   --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Segoe UI Symbol', monospace;
 
   /* ---- 计划接口名（brief/brainstorm 用词）；值只在本文件出现一次 ---- */
-  --bg-rail: var(--bg-side);
-  --bg-files: var(--bg-side);
   --r-window: var(--radius-window);
   --r-modal: 16px;
   --r-ctl: 8px;
+}
 
-  /* ---- elevation ---- */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* 同上：与 APP_WINDOW_BACKGROUND.light 同步。 */
+  --bg-window: #f7f8fa;
+  --bg-rail: #edf2f1;
+  --bg-files: #f1f5f3;
+  --bg-status: #ebf0ee;
+  --bg-raised: #fcfdfc;
+  --bg-field: #fcfdfc;
+  --bg-inset: #f1f5f3;
+  --bg-raised-gradient: linear-gradient(180deg, #fcfdfc, #f3f7f5);
+
+  --line: #d7e1de;
+  --line-strong: #c3d0cc;
+  --control-border: #788c88;
+  --control-border-hover: #5b6e6a;
+  --glass-border: #c3d0cc;
+
+  --ink: #1c2b29;
+  --ink-2: #354744;
+  --ink-3: #4d605d;
+  --ink-4: #5b6e6a;
+  --ink-5: #71817d;
+  --ink-link: #1f5f8a;
+  --ink-symlink: #6d4c9e;
+  --ink-aux: #4d605d;
+  --on-accent: #ffffff;
+
+  --accent: #14735f;
+  --accent-d: #0f5d4d;
+  --accent-l: #0e6554;
+  --accent-wash: rgba(20, 115, 95, 0.1);
+  --accent-wash-strong: rgba(20, 115, 95, 0.16);
+  --accent-border: rgba(20, 115, 95, 0.35);
+  --accent-fill: linear-gradient(180deg, #1a816b, #14735f);
+  --accent-fill-hover: linear-gradient(180deg, #1e8b74, #177a65);
+  --accent-fill-border: rgba(20, 115, 95, 0.8);
+
+  --brand-word-from: #1c2b29;
+  --brand-word-to: #0f5d4d;
+
+  --ok: #166f50;
+  --warn: #825410;
+  --err: #a84237;
+  --info: #2b6580;
+  --ok-wash: rgba(22, 111, 80, 0.1);
+  --warn-wash: rgba(130, 84, 16, 0.1);
+  --err-wash: rgba(168, 66, 55, 0.09);
+  --err-border: rgba(168, 66, 55, 0.35);
+  --danger-active-bg: #8e332b;
+
+  --dot-connected: #166f50;
+  --dot-closed: #71817d;
+  --dot-failed: #a84237;
+
+  --overlay-hover-soft: rgba(28, 43, 41, 0.04);
+  --overlay-hover: rgba(28, 43, 41, 0.06);
+  --overlay-hover-strong: rgba(28, 43, 41, 0.08);
+  --overlay-pressed: rgba(28, 43, 41, 0.1);
+  --terminal-tools-opacity: 1;
+  --hint-ghost-opacity: 1;
+  --splitter-active-opacity: 1;
+  --rail-resize-active-opacity: 1;
+  --selected-row-bg: linear-gradient(90deg, rgba(20, 115, 95, 0.16), rgba(20, 115, 95, 0.07) 58%, rgba(20, 115, 95, 0.02));
+  --selected-border: rgba(20, 115, 95, 0.32);
+  --selected-ink: #0e6554;
+  --selected-indicator: linear-gradient(180deg, #1a816b, #0f5d4d);
+  --focus-glow: rgba(20, 115, 95, 0.18);
+  --scrollbar-thumb: rgba(28, 43, 41, 0.22);
+  --scrollbar-thumb-hover: rgba(28, 43, 41, 0.35);
+
+  --scrim: rgba(28, 43, 41, 0.32);
+  --highlight-inset: rgba(255, 255, 255, 0.72);
+  --shadow-inset-key: rgba(28, 43, 41, 0.1);
   --shadow-float:
-    0 36px 90px -24px rgba(0, 0, 0, 0.85),
-    0 12px 30px rgba(0, 0, 0, 0.38);
+    0 24px 64px -24px rgba(28, 43, 41, 0.22),
+    0 8px 24px rgba(28, 43, 41, 0.1);
 }
 
 /* ---- 尺寸大小（小 = 现状；html[data-ui-size] 由 App 的 settings.uiSize 写入） ----

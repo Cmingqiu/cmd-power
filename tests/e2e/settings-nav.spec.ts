@@ -41,7 +41,7 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     const tablist = dialog.getByRole('tablist', { name: '设置分类' })
     await expect(tablist).toBeVisible()
     const hints = dialog.getByRole('tab', { name: '输入提示' })
-    const appearance = dialog.getByRole('tab', { name: '终端外观' })
+    const appearance = dialog.getByRole('tab', { name: '外观' })
     const local = dialog.getByRole('tab', { name: '本地终端' })
     const init = dialog.getByRole('tab', { name: '初始化命令' })
 
@@ -123,8 +123,8 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     await expect(switchSnippets).toHaveValue('close-draft-line')
     await switchSnippets.fill('switch-draft-line')
     await expect(switchSnippets).toBeFocused()
-    await dialog.getByRole('tab', { name: '终端外观' }).dispatchEvent('click')
-    await expect(dialog.getByRole('tab', { name: '终端外观' })).toHaveAttribute('aria-selected', 'true')
+    await dialog.getByRole('tab', { name: '外观' }).dispatchEvent('click')
+    await expect(dialog.getByRole('tab', { name: '外观' })).toHaveAttribute('aria-selected', 'true')
     await dialog.getByRole('tab', { name: '输入提示' }).click()
     await expect(dialog.getByLabel('用户片段（每行一条，可作为补全候选）')).toHaveValue('switch-draft-line')
 

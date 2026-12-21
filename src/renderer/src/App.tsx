@@ -89,7 +89,11 @@ export default function App() {
   const [hostKey, setHostKey] = useState<HostKeyPromptPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryEntryDto[]>([])
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS)
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_APP_SETTINGS,
+    // preload 已按已保存主题写好根属性；首屏沿用它，避免用出厂深色覆盖后再跳浅色。
+    theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+  }))
   const [settingsOpen, setSettingsOpen] = useState(false)
   const workspaceRef = useRef<HTMLElement>(null)
   const [panelWidth, setPanelWidth] = useState(FILE_PANEL_DEFAULT_WIDTH)
@@ -162,6 +166,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.uiSize = settings.uiSize
   }, [settings.uiSize])
+
+  // 根元素是应用主题的唯一入口：普通界面与 body 下的 portal 共用同一套语义令牌。
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings.theme
+  }, [settings.theme])
 
   // 面板上限依赖工作区宽度：侧栏收起、窗口缩放都会改变它，统一交给观察者。
   useEffect(() => {

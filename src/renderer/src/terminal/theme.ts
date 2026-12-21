@@ -1,5 +1,6 @@
 import type { ITheme } from '@xterm/xterm'
 import type { AppSettings } from '../../../shared/ipc'
+import { APP_WINDOW_BACKGROUND } from '../../../shared/theme'
 
 /** 深色语义色与界面令牌同值：--err / --ok / --warn，成功/警告/错误输出与界面一致。 */
 const ERR = '#e2837a'
@@ -7,17 +8,18 @@ const OK = '#6fcf9f'
 const WARN = '#ddb16e'
 
 /**
- * 终端主题（深/浅）。深色 red/green/yellow 取界面语义令牌；浅色底上同样三色直接沿用会只有
- * 约 2:1 对比，改用同色相的更深变体（在 #f7f8fa 上 ≥4:1）。其余 ANSI 色取低饱和克制色，
- * bright* 是各自 base 的稍亮变体。光标用青绿（深色取强调色，浅色取对比足够的深青绿）。
- * 深色背景必须保持 --bg-window #0b0f14，否则上下文栏与终端之间会出现分带。
+ * 应用主题对应的终端深/浅色板。red/green/yellow 在深浅两套中分别取对应应用主题的界面语义令牌
+ * （--err / --ok / --warn），成功/警告/错误输出与界面一致。浅色其余 ANSI 也用同色相的更深值，
+ * 让全部浅色 ANSI 在浅色画布上达到正文级可读（≥4.5:1）；bright* 保留各自 base 的色相并稍亮。
+ * 光标用青绿（两套均等于对应应用主题的 --accent）。浅色文本选择用柔和冷蓝，当前行用冷色实色；
+ * 深色对应值保持原样。终端背景必须始终等于 --bg-window，否则上下文栏与终端之间会出现分带。
  */
 export const TERMINAL_THEMES: Record<AppSettings['theme'], ITheme> = {
   dark: {
-    background: '#0b0f14',
+    background: APP_WINDOW_BACKGROUND.dark,
     foreground: '#d8dce3',
     cursor: '#3fbf9a',
-    cursorAccent: '#0b0f14',
+    cursorAccent: APP_WINDOW_BACKGROUND.dark,
     selectionBackground: '#2a3a52',
     black: '#3a4350',
     red: ERR,
@@ -37,27 +39,27 @@ export const TERMINAL_THEMES: Record<AppSettings['theme'], ITheme> = {
     brightWhite: '#e4ecf2',
   },
   light: {
-    background: '#f7f8fa',
+    background: APP_WINDOW_BACKGROUND.light,
     foreground: '#1f2328',
-    cursor: '#23866f',
-    cursorAccent: '#f7f8fa',
-    selectionBackground: '#cfe0ff',
+    cursor: '#14735f',
+    cursorAccent: APP_WINDOW_BACKGROUND.light,
+    selectionBackground: '#cbdcee',
     black: '#1f2328',
-    red: '#c0524a',
-    green: '#1f8a63',
-    yellow: '#946616',
-    blue: '#5f86a8',
-    magenta: '#927aa5',
-    cyan: '#4f8ea6',
-    white: '#6a7784',
-    brightBlack: '#4d5763',
-    brightRed: '#d46a60',
-    brightGreen: '#2f9f74',
-    brightYellow: '#a97a26',
-    brightBlue: '#83a7c5',
-    brightMagenta: '#b29bbf',
-    brightCyan: '#7fb6c9',
-    brightWhite: '#8b97a5',
+    red: '#a84237',
+    green: '#166f50',
+    yellow: '#825410',
+    blue: '#26587f',
+    magenta: '#7a4489',
+    cyan: '#17657a',
+    white: '#5a6671',
+    brightBlack: '#3f4c57',
+    brightRed: '#b84f45',
+    brightGreen: '#237a59',
+    brightYellow: '#93651c',
+    brightBlue: '#3a7098',
+    brightMagenta: '#93569f',
+    brightCyan: '#22788d',
+    brightWhite: '#65727d',
   },
 }
 
@@ -78,10 +80,10 @@ export const themeFor = (theme: AppSettings['theme'], searching: boolean): IThem
 /**
  * 当前输入行的整行底色。xterm 6 的 decoration 只接受 #RRGGBB，不能写 rgba，
  * 所以把设计稿的半透明叠层预乘成终端底色上的实色：
- * 深色 rgba(255,255,255,.028) 叠在 #0b0f14 上 ≈ #12161b；
- * 浅色 rgba(0,0,0,.028) 叠在 #f7f8fa 上 ≈ #f0f1f3。
+ * 深色 rgba(255,255,255,.028) 叠在深色画布上 ≈ #12161b；
+ * 浅色改用更清楚的冷色实色 #eaf0f5（与浅色画布、文本选择 #cbdcee 均可区分）。
  */
 export const ACTIVE_LINE_BG: Record<AppSettings['theme'], string> = {
   dark: '#12161b',
-  light: '#f0f1f3',
+  light: '#eaf0f5',
 }

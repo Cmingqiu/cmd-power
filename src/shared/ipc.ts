@@ -21,6 +21,7 @@ export const IPC = {
   knownHostsRemove: 'knownhosts:remove',
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',
+  startupTheme: 'theme:startup',
   clipboardRead: 'clipboard:read',
   clipboardWrite: 'clipboard:write',
   sessionOpen: 'session:open',
@@ -256,7 +257,8 @@ export type KnownHostDto = {
 export type AcceptKeySetting = 'tab' | 'right-arrow' | 'ctrl-space' | 'off'
 export type PasteNewlinePolicy = 'keep' | 'strip'
 export type TerminalCursorStyle = 'block' | 'underline' | 'bar'
-export type TerminalTheme = 'dark' | 'light'
+/** 应用主题：同时决定工作台外壳与终端配色，仍是唯一的主题字段。 */
+export type AppTheme = 'dark' | 'light'
 /** 界面尺寸档位：只缩放外壳的界面文字与图标，终端字符仍由 fontSize 控制。 */
 export type UiSize = 'small' | 'medium' | 'large'
 
@@ -273,7 +275,7 @@ export type AppSettings = {
   fontSize: number
   lineHeight: number
   cursorStyle: TerminalCursorStyle
-  theme: TerminalTheme
+  theme: AppTheme
   /** 界面尺寸档位；出厂默认小档，即原有尺寸。 */
   uiSize: UiSize
   /** 用户片段：每行一条补全命令。 */

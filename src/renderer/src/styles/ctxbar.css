@@ -28,7 +28,7 @@
   font-size: var(--ui-text-13);
   font-weight: 550;
   letter-spacing: -0.004em;
-  color: #eaf2f8;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -38,7 +38,7 @@
   width: 1px;
   height: 14px;
   flex: none;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--line-strong);
 }
 
 .ctxbar__path {
@@ -46,7 +46,7 @@
   font-family: var(--font-mono);
   font-size: var(--ui-text-11-5);
   letter-spacing: -0.01em;
-  color: #76828f;
+  color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -65,8 +65,8 @@
   flex: none;
   padding: 0 8px 0 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.055);
+  background: var(--overlay-hover-soft);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink-3);
   font-family: var(--font-mono);
   font-size: var(--ui-text-10-5);
@@ -105,7 +105,7 @@
   height: 13px;
   flex: none;
   margin: 0 6px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--line-strong);
 }
 
 /* ---- 窗口三键 ----
@@ -148,25 +148,25 @@
 
 .wincontrols__btn:hover {
   color: var(--ink-2);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--overlay-hover-strong);
 }
 
 .wincontrols__btn:active {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--overlay-pressed);
 }
 
 .wincontrols__btn:focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
 .wincontrols__btn--close:hover {
-  color: #fff;
+  color: var(--on-danger);
   background: var(--err);
 }
 
 .wincontrols__btn--close:active {
-  background: #c96f68;
+  background: var(--danger-active-bg);
 }
 
 .state {

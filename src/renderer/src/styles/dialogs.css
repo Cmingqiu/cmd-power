@@ -9,7 +9,7 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(4, 8, 12, 0.66);
+  background: var(--scrim);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   animation: dialog-scrim-in 0.12s ease-out;
@@ -23,14 +23,14 @@
   max-height: 86vh;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--glass-border);
   border-radius: var(--r-modal);
-  background: linear-gradient(180deg, rgba(21, 29, 36, 0.95) 0%, rgba(13, 19, 25, 0.95) 100%);
+  background: var(--bg-raised-gradient);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   backdrop-filter: blur(24px) saturate(1.1);
   box-shadow:
     var(--shadow-float),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    inset 0 1px 0 var(--highlight-inset);
   color: var(--ink);
   font-family: var(--font-ui);
   animation: dialog-panel-in 0.15s cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -73,8 +73,8 @@
   gap: 16px;
   min-height: round(nearest, 56px * var(--ui-scale), 1px);
   padding: 12px 14px 12px 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.008));
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--overlay-hover-soft), transparent);
 }
 
 .dialog__header h2 {
@@ -108,9 +108,9 @@
   flex: none;
   height: round(nearest, 28px * var(--ui-scale), 1px);
   padding: 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--control-border);
   border-radius: var(--r-ctl);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--overlay-hover-soft);
   color: var(--ink-2);
   font-size: var(--ui-text-12);
   font-weight: 500;
@@ -118,8 +118,8 @@
 }
 
 .dialog .dialog__header .dialog__header-actions button:hover:not(:disabled) {
-  border-color: rgba(63, 191, 154, 0.35);
-  background: rgba(63, 191, 154, 0.1);
+  border-color: var(--accent-border);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
@@ -129,11 +129,11 @@
   justify-content: center;
   height: round(nearest, 20px * var(--ui-scale), 1px);
   padding: 0 5px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  border: 1px solid var(--line-strong);
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2);
-  color: var(--ink-4);
+  background: var(--overlay-hover-soft);
+  box-shadow: inset 0 -1px 0 var(--shadow-inset-key);
+  color: var(--ink-aux);
   font-family: var(--font-mono);
   font-size: var(--ui-text-10);
   font-weight: 500;
@@ -178,8 +178,8 @@
   justify-content: flex-end;
   align-items: center;
   padding: 14px 24px;
-  border-top: 1px solid rgba(255, 255, 255, 0.065);
-  background: rgba(5, 9, 13, 0.24);
+  border-top: 1px solid var(--line);
+  background: var(--bg-inset);
 }
 
 .dialog__actions {
@@ -222,9 +222,9 @@
   margin: 0 0 14px;
   padding: 10px 12px;
   overflow-wrap: anywhere;
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-ctl);
-  background: rgba(5, 9, 13, 0.5);
+  background: var(--bg-inset);
   color: var(--ink-2);
   font-family: var(--font-mono);
   font-size: var(--ui-text-11-5);
@@ -239,9 +239,9 @@
   width: 100%;
   min-height: round(nearest, 34px * var(--ui-scale), 1px);
   padding: 6px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--control-border);
   border-radius: var(--r-ctl);
-  background: rgba(5, 9, 13, 0.58);
+  background: var(--bg-field);
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: var(--ui-text-12-5);
@@ -267,15 +267,15 @@
 .dialog input:not([type='checkbox']):hover,
 .dialog select:hover,
 .dialog textarea:hover {
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: var(--control-border-hover);
 }
 
 .dialog input:not([type='checkbox']):focus,
 .dialog select:focus,
 .dialog textarea:focus {
-  border-color: rgba(63, 191, 154, 0.75);
+  border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 2px rgba(63, 191, 154, 0.16);
+  box-shadow: 0 0 0 2px var(--focus-glow);
 }
 
 .dialog input[type='checkbox'] {
@@ -293,10 +293,10 @@
   justify-content: center;
   height: round(nearest, 32px * var(--ui-scale), 1px);
   padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--control-border);
   border-radius: var(--r-ctl);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: linear-gradient(180deg, var(--overlay-hover-strong), var(--overlay-hover-soft));
+  box-shadow: inset 0 1px 0 var(--highlight-inset);
   color: var(--ink-2);
   font-size: var(--ui-text-12-5);
   font-weight: 500;
@@ -309,17 +309,17 @@
 }
 
 .dialog button:not(.wincontrols__btn):hover:not(:disabled) {
-  border-color: rgba(63, 191, 154, 0.4);
-  background: rgba(63, 191, 154, 0.1);
+  border-color: var(--accent-border);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
 .dialog button:not(.wincontrols__btn):active:not(:disabled) {
-  background: rgba(63, 191, 154, 0.16);
+  background: var(--accent-wash-strong);
 }
 
 .dialog button:not(.wincontrols__btn):focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -329,19 +329,19 @@
 }
 
 .dialog button.primary:not(.wincontrols__btn) {
-  border-color: rgba(114, 216, 188, 0.55);
-  background: linear-gradient(180deg, #5bd1b0, #3fbf9a);
+  border-color: var(--accent-fill-border);
+  background: var(--accent-fill);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 4px 14px -6px rgba(63, 191, 154, 0.55);
-  color: #061512;
+    inset 0 1px 0 var(--highlight-inset),
+    0 4px 14px -6px var(--focus-glow);
+  color: var(--on-accent);
   font-weight: 650;
 }
 
 .dialog button.primary:not(.wincontrols__btn):hover:not(:disabled) {
-  border-color: rgba(114, 216, 188, 0.8);
-  background: linear-gradient(180deg, #6ad9ba, #4acba7);
-  color: #03110d;
+  border-color: var(--accent-l);
+  background: var(--accent-fill-hover);
+  color: var(--on-accent);
 }
 
 /* ---- 主机与已知主机 ---- */
@@ -387,9 +387,9 @@
 .host-form__error {
   margin-top: 2px;
   padding: 8px 10px;
-  border: 1px solid rgba(226, 131, 122, 0.25);
+  border: 1px solid var(--err-border);
   border-radius: var(--r-ctl);
-  background: rgba(226, 131, 122, 0.08);
+  background: var(--err-wash);
   color: var(--err);
   font-size: var(--ui-text-12);
 }
@@ -402,16 +402,16 @@
   margin: 0 0 16px;
   padding: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
-  background: rgba(5, 9, 13, 0.32);
+  background: var(--bg-inset);
   list-style: none;
 }
 
 .host-list__item {
   display: flex;
   align-items: stretch;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  border-bottom: 1px solid var(--line);
 }
 
 .host-list__item:last-child {
@@ -438,7 +438,7 @@
 
 .dialog button.host-list__connect:hover:not(:disabled) {
   border: 0;
-  background: rgba(63, 191, 154, 0.075);
+  background: var(--accent-wash);
 }
 
 .dialog button.host-list__connect strong {
@@ -467,7 +467,7 @@
   min-width: 58px;
   padding: 0 14px;
   border: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.055);
+  border-left: 1px solid var(--line);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -477,15 +477,15 @@
 
 .dialog button.host-list__remove:hover:not(:disabled) {
   border: 0;
-  border-left: 1px solid rgba(226, 131, 122, 0.18);
-  background: rgba(226, 131, 122, 0.1);
+  border-left: 1px solid var(--err-border);
+  background: var(--err-wash);
   color: var(--err);
 }
 
 /* 列表整体裁切圆角，内缩焦点框避免被裁掉。 */
 .dialog button.host-list__connect:focus-visible,
 .dialog button.host-list__remove:focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -520,8 +520,8 @@
   gap: 3px;
   padding: 16px 10px;
   overflow: hidden;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(4, 8, 12, 0.2);
+  border-right: 1px solid var(--line);
+  background: var(--bg-inset);
 }
 
 .dialog .settings-nav .settings-nav__item {
@@ -551,21 +551,21 @@
   width: 2px;
   height: 16px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #8be9cf, #3fbf9a);
+  background: var(--selected-indicator);
   opacity: 0;
   transform: translateY(-50%);
 }
 
 .dialog .settings-nav .settings-nav__item:hover:not(:disabled) {
   border: 0;
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--overlay-hover-soft);
   color: var(--ink-2);
 }
 
 .dialog .settings-nav .settings-nav__item[aria-selected='true'] {
   background: var(--accent-wash);
-  box-shadow: inset 0 0 0 1px rgba(63, 191, 154, 0.12);
-  color: #eaf6f1;
+  box-shadow: inset 0 0 0 1px var(--selected-border);
+  color: var(--selected-ink);
 }
 
 .dialog .settings-nav .settings-nav__item[aria-selected='true']::before {
@@ -687,7 +687,7 @@
 .dialog input.ui-size__range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--control-border);
 }
 
 .dialog input.ui-size__range::-webkit-slider-thumb {
@@ -713,7 +713,7 @@
 }
 
 .dialog input.ui-size__range:focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: 4px;
   border-radius: 999px;
 }
