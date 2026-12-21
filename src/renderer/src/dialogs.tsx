@@ -3,6 +3,8 @@ import type { AddHostInput, HostKeyPromptPayload, HostSummary } from '../../shar
 import DialogShell from './DialogShell'
 import { describeFailure } from './error-text'
 
+const DEFAULT_SSH_USERNAME = 'root'
+
 export function HostsDialog(props: {
   hosts: HostSummary[]
   onAdd: (input: AddHostInput) => Promise<void>
@@ -42,8 +44,9 @@ export function HostsDialog(props: {
   }
 
   const submit = async (): Promise<void> => {
-    if (!host.trim() || !username.trim()) {
-      setFailure('请填写地址和用户')
+    const targetHost = host.trim()
+    if (!targetHost) {
+      setFailure('请填写地址')
       return
     }
     if (authKind === 'privateKey' && !privateKeyPath.trim()) {
@@ -58,10 +61,10 @@ export function HostsDialog(props: {
           ? { kind: 'password', password, remember }
           : { kind: 'privateKey', privateKeyPath, remember }
       await props.onAdd({
-        name: name.trim() || host.trim(),
-        host: host.trim(),
+        name: name.trim() || targetHost,
+        host: targetHost,
         port: Number(port) || 22,
-        username: username.trim(),
+        username: username.trim() || DEFAULT_SSH_USERNAME,
         auth,
       })
       setHost('')
@@ -175,11 +178,15 @@ export function HostsDialog(props: {
             </label>
             <label>
               端口
-              <input value={port} onChange={(event) => setPort(event.target.value)} inputMode="numeric" />
+              <input value={port} onChange={(event) => setPort(event.target.value)} inputMode="numeric" placeholder="22" />
             </label>
             <label>
               用户
-              <input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="root" />
+              <input
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder={DEFAULT_SSH_USERNAME}
+              />
             </label>
           </div>
 
