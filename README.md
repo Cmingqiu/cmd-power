@@ -17,7 +17,7 @@ pnpm install
 pnpm dev            # 开发态，改代码即时热更新
 ```
 
-首次 `pnpm install` 需要下载 Electron 运行时；国内网络建议设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（本机已按此安装过）。本地终端依赖 `node-pty`：npm tarball 自带 win32 预编译（N-API），安装期不编译、不需要 VS Build Tools；`pnpm-workspace.yaml` 里显式 `allowBuilds: node-pty: false`，安装脚本不跑属预期。
+首次 `pnpm install` 需要下载 Electron 运行时；国内网络建议设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（node node_modules/electron/install.js）。本地终端依赖 `node-pty`：npm tarball 自带 win32 预编译（N-API），安装期不编译、不需要 VS Build Tools；`pnpm-workspace.yaml` 里显式 `allowBuilds: node-pty: false`，安装脚本不跑属预期。
 
 ## 连接主机
 
@@ -72,6 +72,7 @@ pnpm dev            # 开发态，改代码即时热更新
   ```
 
   没配置时面板显示「跟随不可用」，不会轮询或猜目录。
+
 - 断线时面板提示断开并丢弃过期读取，重连后按断开前的展开链恢复。
 
 ## 设置
