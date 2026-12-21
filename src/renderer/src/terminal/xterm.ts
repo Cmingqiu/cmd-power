@@ -3,9 +3,13 @@ import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type IDecoration, type IMarker } from '@xterm/xterm'
-import type { AppSettings } from '../../../shared/ipc'
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '../../../shared/ipc'
 import { ACTIVE_LINE_BG, TERMINAL_THEMES, themeFor } from './theme'
 import '@xterm/xterm/css/xterm.css'
+
+/** 空字体族允许留在设置输入框中，但渲染终端时必须使用有效的默认字体栈。 */
+const effectiveFontFamily = (fontFamily: string): string =>
+  fontFamily.trim() || DEFAULT_APP_SETTINGS.fontFamily
 
 export type TerminalBundle = {
   term: Terminal
@@ -27,7 +31,7 @@ export type TerminalBundle = {
 
 export function createTerminal(host: HTMLElement, settings: AppSettings): TerminalBundle {
   const term = new Terminal({
-    fontFamily: settings.fontFamily,
+    fontFamily: effectiveFontFamily(settings.fontFamily),
     fontSize: settings.fontSize,
     lineHeight: settings.lineHeight,
     cursorStyle: settings.cursorStyle,
@@ -135,7 +139,7 @@ export function createTerminal(host: HTMLElement, settings: AppSettings): Termin
 
   const applySettings = (next: AppSettings): void => {
     current = next
-    term.options.fontFamily = next.fontFamily
+    term.options.fontFamily = effectiveFontFamily(next.fontFamily)
     term.options.fontSize = next.fontSize
     term.options.lineHeight = next.lineHeight
     term.options.cursorStyle = next.cursorStyle

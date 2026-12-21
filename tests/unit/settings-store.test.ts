@@ -107,6 +107,27 @@ describe('SettingsStore', () => {
     }
   })
 
+  it('字体族清空或仅含空白时原样保留，非字符串才回落默认值', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      for (const fontFamily of ['', '   ']) {
+        expect((await store.update({ fontFamily })).fontFamily).toBe(fontFamily)
+        expect((await new SettingsStore(directory).read()).fontFamily).toBe(fontFamily)
+      }
+
+      await store.update({ fontFamily: '', fontSize: 17 })
+      const afterOtherPatch = await new SettingsStore(directory).read()
+      expect(afterOtherPatch.fontFamily).toBe('')
+      expect(afterOtherPatch.fontSize).toBe(17)
+
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, fontFamily: 42 }), 'utf8')
+      expect((await new SettingsStore(directory).read()).fontFamily).toBe(DEFAULT_SETTINGS.fontFamily)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('更新只合并给定字段，并原样保存片段与按主机初始化命令', async () => {
     const directory = await tempDir()
     try {

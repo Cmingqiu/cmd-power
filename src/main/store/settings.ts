@@ -89,10 +89,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     pasteNewline: pick(value.pasteNewline, PASTE_POLICIES, DEFAULT_SETTINGS.pasteNewline),
     followEnabled: bool(value.followEnabled, DEFAULT_SETTINGS.followEnabled),
     historyPaused: bool(value.historyPaused, DEFAULT_SETTINGS.historyPaused),
-    fontFamily:
-      typeof value.fontFamily === 'string' && value.fontFamily.trim().length > 0
-        ? value.fontFamily
-        : DEFAULT_SETTINGS.fontFamily,
+    // 正在清空或重敲的字体族要保留原文；终端渲染层负责把空白值落到默认字体栈。
+    fontFamily: text(value.fontFamily, DEFAULT_SETTINGS.fontFamily),
     fontSize: integer(value.fontSize, DEFAULT_SETTINGS.fontSize, 8, 40),
     lineHeight: decimal(value.lineHeight, DEFAULT_SETTINGS.lineHeight, 0.8, 3),
     cursorStyle: pick(value.cursorStyle, CURSOR_STYLES, DEFAULT_SETTINGS.cursorStyle),

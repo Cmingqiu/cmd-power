@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppSettings, HostSummary, SettingsPatch, UiSize } from '../../shared/ipc'
 import DialogShell from './DialogShell'
 import { api } from './api'
@@ -34,6 +34,10 @@ type Props = {
 export default function SettingsDialog(props: Props) {
   const { settings } = props
   const [category, setCategory] = useState<SettingsCategory>('hints')
+  const [fontFamilyDraft, setFontFamilyDraft] = useState(settings.fontFamily)
+  const fontFamilyComposingRef = useRef(false)
+  const fontFamilyDirtyRef = useRef(false)
+  const committedFontFamilyRef = useRef(settings.fontFamily)
   const [snippetDraft, setSnippetDraft] = useState(settings.snippets.join('\n'))
   const [initHostId, setInitHostId] = useState(props.hosts[0]?.id ?? '')
   const [initDraft, setInitDraft] = useState(settings.initCommands[props.hosts[0]?.id ?? ''] ?? '')
@@ -50,6 +54,21 @@ export default function SettingsDialog(props: Props) {
     local: null,
     init: null,
   })
+
+  const commitFontFamily = (fontFamily: string): void => {
+    if (fontFamily === committedFontFamilyRef.current) return
+    committedFontFamilyRef.current = fontFamily
+    props.onChange({ fontFamily })
+  }
+
+  useEffect(() => {
+    if (!fontFamilyDirtyRef.current) {
+      setFontFamilyDraft(settings.fontFamily)
+      committedFontFamilyRef.current = settings.fontFamily
+    } else if (settings.fontFamily === committedFontFamilyRef.current && !fontFamilyComposingRef.current) {
+      fontFamilyDirtyRef.current = false
+    }
+  }, [settings.fontFamily])
 
   const saveSnippets = (): void => {
     props.onChange({
@@ -185,8 +204,25 @@ export default function SettingsDialog(props: Props) {
         <label className="settings-wide">
           字体族
           <input
-            value={settings.fontFamily}
-            onChange={(event) => props.onChange({ fontFamily: event.target.value })}
+            value={fontFamilyDraft}
+            onCompositionStart={() => {
+              fontFamilyComposingRef.current = true
+              fontFamilyDirtyRef.current = true
+            }}
+            onChange={(event) => {
+              const fontFamily = event.target.value
+              fontFamilyDirtyRef.current = true
+              setFontFamilyDraft(fontFamily)
+              // 组合期间只更新本地草稿；异步设置回包不能反过来覆盖输入法正在替换的文本。
+              if (!fontFamilyComposingRef.current) commitFontFamily(fontFamily)
+            }}
+            onCompositionEnd={(event) => {
+              fontFamilyComposingRef.current = false
+              fontFamilyDirtyRef.current = true
+              const fontFamily = event.currentTarget.value
+              setFontFamilyDraft(fontFamily)
+              commitFontFamily(fontFamily)
+            }}
           />
         </label>
         <label>
