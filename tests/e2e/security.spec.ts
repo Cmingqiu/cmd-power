@@ -135,6 +135,21 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
     // 新增文件文档通道仍走参数校验，不暴露任意调用能力。
     const invalidRead = await page.evaluate(() => window.cmdpower.readDocument('', ''))
     expect(invalidRead).toEqual({ ok: false, code: 'E_BAD_INPUT', message: '参数不合法' })
+    const invalidLocalRead = await page.evaluate(() => window.cmdpower.localFs.readDocument(''))
+    expect(invalidLocalRead).toEqual({ ok: false, code: 'E_BAD_INPUT', message: '参数不合法' })
+    const invalidSave = await page.evaluate(() =>
+      window.cmdpower.saveText({ sessionId: '', path: '', text: 'x', format: { bom: false, eol: 'lf' } }),
+    )
+    expect(invalidSave).toEqual({ ok: false, code: 'E_BAD_INPUT', message: '参数不合法' })
+    const oversizedSave = await page.evaluate(() =>
+      window.cmdpower.saveText({
+        sessionId: 'not-a-session',
+        path: '/x',
+        text: 'a'.repeat(1024 * 1024 + 1),
+        format: { bom: false, eol: 'lf' },
+      }),
+    )
+    expect(oversizedSave).toMatchObject({ ok: false, code: 'E_DOCUMENT_TOO_LARGE' })
   } finally {
     await app.close()
   }

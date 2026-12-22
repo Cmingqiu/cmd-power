@@ -11,6 +11,8 @@ type DialogShellProps = {
   bodyClassName?: string
   headerActions?: ReactNode
   footer?: ReactNode
+  /** 保存进行中等不能离开的流程里禁用头部关闭键；Esc 仍由调用方按同一状态拒绝。 */
+  closeDisabled?: boolean
   onClose: () => void
   children: ReactNode
 }
@@ -50,7 +52,7 @@ function removeLayer(entry: Layer): void {
  * 挂到 body：磨砂与 fixed 遮罩不能被带 backdrop-filter 的侧栏包含块裁住。
  */
 export default function DialogShell(props: DialogShellProps) {
-  const { title, ariaLabel, narrow, className, bodyClassName, headerActions, footer, onClose, children } = props
+  const { title, ariaLabel, narrow, className, bodyClassName, headerActions, footer, closeDisabled, onClose, children } = props
   const backdropRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
 
@@ -88,6 +90,7 @@ export default function DialogShell(props: DialogShellProps) {
               type="button"
               className="wincontrols__btn wincontrols__btn--close dialog__close"
               aria-label="关闭"
+              disabled={closeDisabled}
               onClick={onClose}
             >
               <CloseIcon />

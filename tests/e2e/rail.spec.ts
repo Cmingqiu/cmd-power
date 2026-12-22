@@ -534,12 +534,21 @@ test('会话栏宽度：拖动夹在 220–320、落盘、重启恢复，折叠�
 test('会话栏整栏收起时在顶部显示无字品牌标，展开后仍是完整品牌锁版', async () => {
   test.setTimeout(120_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-rail-brand-'))
-  const app = await launch(userData)
+  let app = await launch(userData)
   try {
     const page = await app.firstWindow()
     const lockup = page.getByTestId('brand-lockup')
     await expect(lockup).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('.rail-column')).toContainText('cmdpower')
+
+    // 只折叠分组时整栏仍展开，品牌锁版不切换。
+    const localGroup = page.getByTestId('group-Local')
+    await localGroup.click()
+    await expect(localGroup).toHaveAttribute('aria-expanded', 'false')
+    await expect(lockup).toBeVisible()
+    await expect(page.getByRole('img', { name: 'cmdpower' })).toHaveCount(1)
+    await localGroup.click()
+    await expect(localGroup).toHaveAttribute('aria-expanded', 'true')
 
     await page.getByRole('button', { name: '收起会话栏' }).click()
     await expect(rail(page)).toBeHidden()
@@ -549,7 +558,6 @@ test('会话栏整栏收起时在顶部显示无字品牌标，展开后仍是�
     const mark = page.getByRole('img', { name: 'cmdpower' })
     await expect(mark).toBeVisible()
     await expect(mark.locator('text')).toHaveCount(0)
-    await expect(mark).toHaveAttribute('data-testid', 'rail-brand-mark')
     await expect
       .poll(() => page.locator('.rail-column').evaluate((element) => (element as HTMLElement).innerText))
       .not.toContain('cmdpower')
@@ -570,8 +578,29 @@ test('会话栏整栏收起时在顶部显示无字品牌标，展开后仍是�
     await page.getByRole('button', { name: '展开会话栏' }).click()
     await expect(rail(page)).toBeVisible()
     await expect(lockup).toBeVisible()
-    await expect(page.getByTestId('rail-brand-mark')).toHaveCount(0)
+    await expect(page.locator('.rail__collapsed-head')).toHaveCount(0)
     await expect(page.locator('.rail-column')).toContainText('cmdpower')
+
+    // 快捷键重新收起后无字品牌标仍在，且收起状态落盘用于重启验证。
+    await page.keyboard.press('Control+Shift+B')
+    await expect(rail(page)).toBeHidden()
+    await expect(mark).toBeVisible()
+    await expect.poll(async () => (await savedSettings(userData)).sidebarCollapsed, { timeout: 10_000 }).toBe(true)
+  } finally {
+    await app.close()
+  }
+
+  app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    await expect(rail(page)).toBeHidden({ timeout: 20_000 })
+    await expect(page.getByTestId('brand-lockup')).toBeHidden()
+    const mark = page.getByRole('img', { name: 'cmdpower' })
+    await expect(mark).toBeVisible()
+    await expect(mark.locator('text')).toHaveCount(0)
+    await page.getByRole('button', { name: '展开会话栏' }).click()
+    await expect(page.getByTestId('brand-lockup')).toBeVisible()
+    await expect(page.locator('.rail__collapsed-head')).toHaveCount(0)
   } finally {
     await app.close()
     await rm(userData, { recursive: true, force: true })

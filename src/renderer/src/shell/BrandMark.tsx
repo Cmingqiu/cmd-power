@@ -17,7 +17,6 @@ export default function BrandMark({ label, idPrefix = 'brand-mark', crop = false
       aria-hidden={label ? undefined : true}
       role={label ? 'img' : undefined}
       aria-label={label}
-      data-testid={label ? 'rail-brand-mark' : undefined}
       focusable="false"
     >
       <defs>

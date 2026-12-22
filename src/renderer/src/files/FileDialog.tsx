@@ -6,7 +6,7 @@ import type { FileSource, TreeEntry } from './source'
 
 type Props = {
   file: TreeEntry
-  /** 读取与保存都通过打开文件的面板数据源；重渲染不重置正在编辑的正文。 */
+  /** 读取与保存都锁定在打开时的面板数据源，重连后的新会话不能接收这份草稿。 */
   source: FileSource | undefined
   onClose: () => void
   onSaved?: () => void
@@ -28,10 +28,6 @@ export default function FileDialog({ file, source, onClose, onSaved }: Props) {
   const [saveError, setSaveError] = useState<string>()
   const [savedNotice, setSavedNotice] = useState(false)
   const [discardAction, setDiscardAction] = useState<DiscardAction | null>(null)
-
-  useEffect(() => {
-    sourceRef.current = source
-  }, [source])
 
   useEffect(() => {
     let active = true
@@ -131,53 +127,59 @@ export default function FileDialog({ file, source, onClose, onSaved }: Props) {
     }
   }
 
-  let footer: React.ReactNode
+  let footerActions: React.ReactNode
   if (loadError) {
-    footer = (
-      <div className="dialog__actions">
+    footerActions = (
+      <>
         <button type="button" aria-label="关闭文件" onClick={onClose}>
           关闭
         </button>
         <button type="button" className="primary" onClick={retry}>
           重试
         </button>
-      </div>
+      </>
     )
   } else if (doc?.kind === 'text' && mode === 'edit') {
-    footer = (
-      <div className="dialog__actions">
+    footerActions = (
+      <>
         <button type="button" onClick={requestPreview} disabled={saving}>
           返回预览
         </button>
         <button type="button" className="primary" onClick={() => void save()} disabled={!dirty || saving}>
           {saving ? '保存中…' : '保存'}
         </button>
-      </div>
+      </>
     )
   } else if (doc?.kind === 'text') {
-    footer = (
-      <div className="dialog__actions">
+    footerActions = (
+      <>
         <button type="button" aria-label="关闭文件" onClick={requestClose}>
           关闭
         </button>
         <button type="button" className="primary" onClick={startEdit}>
           编辑
         </button>
-      </div>
+      </>
     )
   } else {
-    footer = (
-      <div className="dialog__actions">
+    footerActions = (
+      <>
         <button type="button" aria-label="关闭文件" onClick={requestClose}>
           关闭
         </button>
-      </div>
+      </>
     )
   }
 
   return (
     <>
-      <DialogShell title={file.name} className="dialog--file" onClose={requestClose} footer={footer}>
+      <DialogShell
+        title={file.name}
+        className="dialog--file"
+        closeDisabled={saving}
+        onClose={requestClose}
+        footer={<div className="dialog__actions">{footerActions}</div>}
+      >
         <div className="file-dialog">
           <div className="file-dialog__path" title={file.path}>
             {file.path}
@@ -202,11 +204,15 @@ export default function FileDialog({ file, source, onClose, onSaved }: Props) {
               无法打开文件：{loadError}
             </div>
           )}
-          {doc?.kind === 'text' && mode === 'preview' && (
-            <pre className="file-dialog__preview" tabIndex={0}>
-              {doc.text}
-            </pre>
-          )}
+          {doc?.kind === 'text' &&
+            mode === 'preview' &&
+            (doc.text === '' ? (
+              <div className="file-dialog__state">文件为空</div>
+            ) : (
+              <pre className="file-dialog__preview" tabIndex={0}>
+                {doc.text}
+              </pre>
+            ))}
           {doc?.kind === 'text' && mode === 'edit' && (
             <textarea
               className="file-dialog__editor"

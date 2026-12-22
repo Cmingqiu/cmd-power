@@ -145,6 +145,16 @@
   flex: none;
 }
 
+.dialog .dialog__close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dialog .dialog__close:disabled:hover {
+  color: var(--ink-4);
+  background: transparent;
+}
+
 /* ---- 滚动内容与固定页脚 ---- */
 
 .dialog__body {

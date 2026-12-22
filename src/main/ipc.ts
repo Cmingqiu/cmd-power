@@ -556,6 +556,7 @@ export function registerIpc(deps: IpcDependencies): {
     if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
     const input = parsed.data as FsReadDocumentInput
     try {
+      if (!sessions.has(input.sessionId)) throw new FileDocumentError('E_DOCUMENT_NO_SESSION')
       const fs = await sessions.remoteFs(input.sessionId)
       const entry = await fs.stat(input.path)
       if (entry.type !== 'file') throw new FileDocumentError('E_DOCUMENT_NOT_REGULAR')
@@ -572,6 +573,7 @@ export function registerIpc(deps: IpcDependencies): {
     const input = parsed.data as FsSaveTextInput
     try {
       const encoded = encodeTextDocument(input.text, input.format)
+      if (!sessions.has(input.sessionId)) throw new FileDocumentError('E_DOCUMENT_NO_SESSION')
       const fs = await sessions.remoteFs(input.sessionId)
       const entry = await fs.stat(input.path)
       if (entry.type !== 'file') throw new FileDocumentError('E_DOCUMENT_NOT_REGULAR')

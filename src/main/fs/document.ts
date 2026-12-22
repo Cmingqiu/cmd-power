@@ -9,12 +9,14 @@ export type FileDocumentErrorCode =
   | 'E_DOCUMENT_TOO_LARGE'
   | 'E_DOCUMENT_NOT_REGULAR'
   | 'E_DOCUMENT_NOT_TEXT'
+  | 'E_DOCUMENT_NO_SESSION'
 
 const DOCUMENT_ERROR_TEXT: Record<FileDocumentErrorCode, string> = {
   E_DOCUMENT_UNSUPPORTED: '暂不支持预览此文件：仅支持 UTF-8 文本和常见光栅图片',
   E_DOCUMENT_TOO_LARGE: '文件过大，无法预览：文本最多 1 MiB，图片最多 10 MiB',
   E_DOCUMENT_NOT_REGULAR: '只能打开普通文件',
   E_DOCUMENT_NOT_TEXT: '文本不能包含空字符',
+  E_DOCUMENT_NO_SESSION: '会话已断开，无法访问文件',
 }
 
 export class FileDocumentError extends Error {
@@ -53,12 +55,6 @@ function count(text: string, pattern: RegExp): number {
   return text.match(pattern)?.length ?? 0
 }
 
-function hasBinaryControls(bytes: Uint8Array): boolean {
-  return bytes.some(
-    (byte) => byte === 0x7f || (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d),
-  )
-}
-
 /**
  * 只读预览不返回截断内容：先确认在预算内，再严格解码。
  * 正文在界面统一用 LF，原 BOM 与换行风格留给保存时还原。
@@ -75,7 +71,7 @@ export function decodeDocument(bytes: Uint8Array): FileDocumentDto {
 
   const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
   const body = bom ? bytes.subarray(3) : bytes
-  if (startsWith(body, [...Buffer.from('%PDF-')]) || hasBinaryControls(body)) {
+  if (startsWith(body, [...Buffer.from('%PDF-')]) || body.includes(0)) {
     throw new FileDocumentError('E_DOCUMENT_UNSUPPORTED')
   }
 

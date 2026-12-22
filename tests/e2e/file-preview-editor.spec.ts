@@ -48,7 +48,7 @@ test('本地目录树双击文本文件打开只读预览，单击只选中', as
   const filePath = join(userData, 'notes.md')
   const folderPath = join(userData, 'folder')
   await mkdir(folderPath)
-  const content = '# 标题\n\n第一行\n\t保留缩进与空行\n'
+  const content = '# 标题\n\n第一行\n<script>window.__fileDialogExecuted = true</script>\n\t保留缩进与空行\n'
   await writeFile(filePath, content, 'utf8')
   const app = await launch(userData)
   try {
@@ -69,6 +69,10 @@ test('本地目录树双击文本文件打开只读预览，单击只选中', as
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText(filePath, { exact: true })).toBeVisible()
     await expect(dialog.locator('pre')).toHaveText(content)
+    await expect(dialog.locator('script')).toHaveCount(0)
+    expect(
+      await page.evaluate(() => (window as unknown as { __fileDialogExecuted?: boolean }).__fileDialogExecuted),
+    ).toBeUndefined()
     await expect(dialog.getByRole('textbox')).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: '编辑' })).toBeVisible()
     await expect(dialog.getByRole('button', { name: '保存' })).toHaveCount(0)
@@ -119,7 +123,7 @@ test('本地文本从只读预览进入编辑并保存：BOM 与 CRLF 原样保�
     await expect(dialog.getByRole('status')).toHaveText('已保存')
     expect(await readFile(filePath, 'utf8')).toBe(`\uFEFF${changedText.replace(/\n/g, '\r\n')}`)
     const savedBytes = Buffer.byteLength(`\uFEFF${changedText.replace(/\n/g, '\r\n')}`, 'utf8')
-    await expect(row.locator('.file-row__size')).toHaveText(`${savedBytes} B`)
+    await expect(row).toContainText(`${savedBytes} B`)
     await expect(row).toBeVisible()
     await expect(row.locator('..')).toHaveAttribute('aria-selected', 'true')
 
@@ -207,7 +211,12 @@ test('图片只读预览；非 UTF-8、二进制、PDF 与超大文本明确拒�
   test.setTimeout(120_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-file-kinds-'))
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-  await writeFile(join(userData, 'pixel.png'), Buffer.from(png, 'base64'))
+  const pngBytes = Buffer.from(png, 'base64')
+  await writeFile(join(userData, 'pixel.png'), pngBytes)
+  await writeFile(join(userData, 'broken.png'), Buffer.concat([pngBytes.subarray(0, 8), Buffer.from('broken')]))
+  const hugePng = Buffer.alloc(10 * 1024 * 1024 + 1)
+  pngBytes.copy(hugePng)
+  await writeFile(join(userData, 'huge.png'), hugePng)
   await writeFile(join(userData, 'binary.dat'), Buffer.from([0x00, 0x01, 0x02, 0x03, 0xff]))
   await writeFile(join(userData, 'gbk.txt'), Buffer.from([0xc3, 0x28, 0xba, 0xc3, 0xd7, 0xd6]))
   await writeFile(join(userData, 'plain.pdf'), '%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'ascii')
@@ -225,22 +234,45 @@ test('图片只读预览；非 UTF-8、二进制、PDF 与超大文本明确拒�
       return dialog
     }
 
+    await page.evaluate(() => {
+      const store = window as unknown as { __revokedBlobUrls: string[] }
+      store.__revokedBlobUrls = []
+      const original = URL.revokeObjectURL.bind(URL)
+      URL.revokeObjectURL = (url: string) => {
+        store.__revokedBlobUrls.push(url)
+        original(url)
+      }
+    })
     const imageDialog = await open('pixel.png')
     const image = imageDialog.getByRole('img', { name: 'pixel.png' })
     await expect(image).toBeVisible()
     await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1)
+    const blobUrl = await image.getAttribute('src')
     await expect(imageDialog.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
     await expect(imageDialog.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
     await imageDialog.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(imageDialog).toHaveCount(0)
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (url) => (window as unknown as { __revokedBlobUrls: string[] }).__revokedBlobUrls.includes(url ?? ''),
+          blobUrl,
+        ),
+      )
+      .toBe(true)
 
-    for (const name of ['binary.dat', 'gbk.txt', 'plain.pdf', 'too-big.txt']) {
+    const brokenDialog = await open('broken.png')
+    await expect(brokenDialog.getByRole('alert')).toContainText('图片无法显示')
+    await expect(brokenDialog.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
+    await brokenDialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(brokenDialog).toHaveCount(0)
+
+    for (const name of ['binary.dat', 'gbk.txt', 'plain.pdf', 'too-big.txt', 'huge.png']) {
       const dialog = await open(name)
       const alert = dialog.getByRole('alert')
       await expect(alert).toBeVisible()
-      await expect(alert).toContainText(name === 'too-big.txt' || name === 'plain.pdf' ? /./ : '暂不支持预览')
-      if (name === 'plain.pdf') await expect(alert).toContainText('暂不支持预览')
-      if (name === 'too-big.txt') await expect(alert).toContainText('文件过大')
+      if (name === 'too-big.txt' || name === 'huge.png') await expect(alert).toContainText('文件过大')
+      else await expect(alert).toContainText('暂不支持预览')
       await expect(dialog.locator('pre')).toHaveCount(0)
       await expect(dialog.getByRole('textbox')).toHaveCount(0)
       await expect(dialog.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
@@ -265,7 +297,8 @@ test('空文件可进入编辑并保存为 LF 文本', async () => {
     await expect(row).toBeVisible({ timeout: 20_000 })
     await row.dblclick()
     const dialog = page.getByRole('dialog', { name: 'empty.txt' })
-    await expect(dialog.locator('pre')).toHaveText('')
+    await expect(dialog.getByText('文件为空', { exact: true })).toBeVisible()
+    await expect(dialog.locator('pre')).toHaveCount(0)
     await dialog.getByRole('button', { name: '编辑', exact: true }).click()
     const editor = dialog.getByRole('textbox', { name: '文件内容' })
     await expect(editor).toHaveValue('')
@@ -302,6 +335,7 @@ test('保存失败保留草稿并可重试；超过文本上限的保存被拒�
     await save.click()
     const failure = dialog.getByRole('alert')
     await expect(failure).toContainText('保存失败')
+    await expect(failure).toContainText('不存在')
     await expect(failure).toContainText('E_LOCALFS_MISSING')
     await expect(editor).toHaveValue('after\n')
     await expect(save).toBeEnabled()
@@ -364,13 +398,14 @@ test('SSH 远端文件双击预览、编辑并覆盖保存到同一远端路径'
     await expect(pending).toBeVisible()
     await expect(pending).toBeDisabled()
     await expect(dialog.getByRole('button', { name: '返回预览' })).toBeDisabled()
+    const headerClose = dialog.getByRole('button', { name: '关闭', exact: true })
+    await expect(headerClose).toBeDisabled()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
     await expect(page.getByRole('dialog', { name: '放弃未保存的修改？' })).toHaveCount(0)
-    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
-    await expect(dialog).toBeVisible()
     await expect(dialog.locator('pre')).toHaveText('远端第一行\n远端修改后的第二行', { timeout: 15_000 })
     await expect(dialog.getByRole('status')).toHaveText('已保存')
+    await expect(headerClose).toBeEnabled()
     expect(vfs.read('/remote.md').toString('utf8')).toBe('\uFEFF远端第一行\r\n远端修改后的第二行')
   } finally {
     await app.close()

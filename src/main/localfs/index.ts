@@ -123,7 +123,7 @@ export async function writeFile(path: string): Promise<void> {
 /** 读取已有普通文件；超过上限时由主进程文档规则给出稳定错误，不截断。 */
 export async function readRegularFile(path: string): Promise<Buffer> {
   assertAbsolutePath(path)
-  const info = await run(() => stat(path))
+  const info = await run(() => lstat(path))
   if (!info.isFile()) throw new LocalFsError('E_LOCALFS_TYPE', `只能打开普通文件：${path}`)
   if (info.size > FILE_DOCUMENT_LIMIT) throw new FileDocumentError('E_DOCUMENT_TOO_LARGE')
   return run(() => readFileBytes(path))
@@ -132,7 +132,7 @@ export async function readRegularFile(path: string): Promise<Buffer> {
 /** 只覆盖仍存在的普通文件，不因路径丢失而悄悄新建文件。 */
 export async function overwriteRegularFile(path: string, data: Uint8Array): Promise<void> {
   assertAbsolutePath(path)
-  const info = await run(() => stat(path))
+  const info = await run(() => lstat(path))
   if (!info.isFile()) throw new LocalFsError('E_LOCALFS_TYPE', `只能保存普通文件：${path}`)
   await run(() => overwriteFileBytes(path, data))
 }
