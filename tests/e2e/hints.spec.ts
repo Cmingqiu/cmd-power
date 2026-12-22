@@ -292,7 +292,7 @@ test.afterAll(async () => {
   await rm(userData, { recursive: true, force: true })
 })
 
-test('SSH 行内虚影、多候选不弹浮层、Tab 透传、Esc 取消与历史入库', async () => {
+test('SSH 与本地共用候选浮层：↑↓ 选择、Tab/点击接受、Enter 原样回车、Esc 取消与历史入库', async () => {
   test.setTimeout(180_000)
   const app = await electron.launch({
     args: ['.'],
@@ -328,21 +328,47 @@ test('SSH 行内虚影、多候选不弹浮层、Tab 透传、Esc 取消与历�
     await expect(ghost(page)).toBeHidden()
     await enter(page)
 
-    // 多候选：SSH 不展开浮层，只在行内显示排序最前候选（echo only 比 echo one 新）的剩余文本。
+    // 多候选：SSH 与本地一样展开候选浮层并隐藏虚影；最近的 echo only 排第一，echo one 排第二。
     await type(page, 'echo only')
     await enter(page)
     await expect.poll(historyText, { timeout: 10_000 }).toContain('echo only')
 
     await type(page, 'echo on')
-    await expect(popover(page)).toBeHidden()
-    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
-    await expect(ghost(page)).toHaveText('ly')
-    await expectGhostAlignedWithInputRow(page)
-    // 多候选时 Tab 不本地接受，而是原样透传给远端；输入行不应被改写成 echo only。
-    await page.keyboard.press('Tab')
-    await expect(popover(page)).toBeHidden()
+    const list = popover(page)
+    await expect(list).toBeVisible({ timeout: 10_000 })
     await expect(ghost(page)).toBeHidden()
-    expect((await currentLine(page)).endsWith('echo only')).toBe(false)
+    await expect(completionItem(page, 0)).toContainText('echo only')
+    await expect(completionItem(page, 1)).toContainText('echo one')
+    await expect(completionItem(page, 0)).toHaveAttribute('aria-selected', 'true')
+    await expect(completionItem(page, 0).locator('mark')).toContainText('on')
+    await expectPopoverAboveInput(page)
+
+    // ↑↓ 只移动本地高亮，不翻远端历史；Tab 只把高亮候选的剩余文本发给远端，不漏 Tab。
+    await page.keyboard.press('ArrowDown')
+    await expect(completionItem(page, 1)).toHaveAttribute('aria-selected', 'true')
+    await expect(completionItem(page, 0)).toHaveAttribute('aria-selected', 'false')
+    await expect.poll(() => currentLine(page)).toContain('echo on')
+    await page.keyboard.press('Tab')
+    await expect(list).toBeHidden()
+    await expect(ghost(page)).toBeHidden()
+    await expect.poll(async () => (await currentLine(page)).endsWith('echo one')).toBe(true)
+    await enter(page)
+
+    // 浮层展开时 Enter 仍原样执行当前输入；若误接受高亮项，历史里不会出现 echo on。
+    await type(page, 'echo on')
+    await expect(list).toBeVisible({ timeout: 10_000 })
+    await enter(page)
+    await expect(list).toBeHidden()
+    await expect.poll(async () => (await historyCommands()).includes('echo on'), { timeout: 10_000 }).toBe(true)
+
+    // 鼠标点击 SSH 候选与本地一致：接受后浮层关闭，焦点回到终端。
+    await type(page, 'echo on')
+    await expect(list).toBeVisible({ timeout: 10_000 })
+    await expect(completionItem(page, 0)).toContainText('echo one')
+    await completionItem(page, 0).click()
+    await expect(list).toBeHidden()
+    await expect.poll(async () => (await currentLine(page)).endsWith('echo one')).toBe(true)
+    await expect(page.locator('.terminal-layer--active .xterm-helper-textarea')).toBeFocused()
     await enter(page)
 
     // Esc 取消：不发送字节，提示消失，输入内容保持原样。

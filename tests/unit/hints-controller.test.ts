@@ -504,7 +504,7 @@ describe('HintsController 候选视图与浮层', () => {
 
 describe('HintsController 退格与继续输入', () => {
   it('SSH 显示虚影后按退格，虚影按截短后的输入更新', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     expect(harness.controller.display.ghostText).toBe('ker ps')
@@ -518,7 +518,7 @@ describe('HintsController 退格与继续输入', () => {
   })
 
   it('Delete 键不让提示消失，继续输入仍按行尾对齐', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
 
@@ -531,57 +531,142 @@ describe('HintsController 退格与继续输入', () => {
   })
 })
 
-describe('HintsController SSH 行内提示（inlineOnly）', () => {
-  it('多候选时以排序最前的可呈现候选生成虚影，不暴露浮层候选', () => {
-    const harness = make({ inlineOnly: true })
+describe('HintsController SSH 候选浮层', () => {
+  it('多候选时暴露与本地相同的候选视图并隐藏虚影', () => {
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('git config', 10), seed('git commit', 20)] })
     typeAligned(harness.controller, 'git co')
-    expect(harness.controller.display).toMatchObject({ line: 'git co', ghostText: 'mmit', candidateCount: 2 })
-    expect(harness.controller.candidates()).toEqual([])
+
+    expect(harness.controller.display).toMatchObject({ line: 'git co', ghostText: null, candidateCount: 2 })
+    expect(harness.controller.candidates()).toEqual([
+      { text: 'git commit', source: 'history', ranges: [[4, 6]] },
+      { text: 'git config', source: 'history', ranges: [[4, 6]] },
+    ])
+    expect(harness.controller.selectedIndex).toBe(0)
   })
 
-  it('排序最前的是重写型候选时，虚影取后一个可前缀延伸的候选', () => {
-    const harness = make({ inlineOnly: true })
+  it('多候选浮层在已对齐行上随预测更新，回显不符或超时后立即隐藏', () => {
+    const harness = make({ sshSession: true })
+    harness.setSources({ seeds: [seed('docker pull', 20), seed('docker push', 10)] })
+    typeAligned(harness.controller, 'docker p')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 2 })
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['docker pull', 'docker push'])
+
+    harness.controller.input('u')
+    expect(harness.controller.display).toMatchObject({ line: 'docker pu', ghostText: null, candidateCount: 2 })
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['docker pull', 'docker push'])
+    harness.controller.output('u')
+    expect(harness.controller.candidates()).toHaveLength(2)
+
+    harness.controller.input('s')
+    expect(harness.controller.display).toMatchObject({ line: 'docker pus', ghostText: 'h', candidateCount: 1 })
+    harness.controller.output('x')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+    expect(harness.controller.candidates()).toEqual([])
+
+    vi.useFakeTimers()
+    const timed = make({ sshSession: true })
+    timed.setSources({ seeds: [seed('docker pull', 20), seed('docker push', 10)] })
+    typeAligned(timed.controller, 'docker p')
+    timed.controller.input('u')
+    expect(timed.controller.candidates()).toHaveLength(2)
+    vi.advanceTimersByTime(300)
+    expect(timed.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
+    expect(timed.controller.candidates()).toEqual([])
+  })
+
+  it('多候选时 ↑↓ 在本地循环移动高亮，不发送方向键', () => {
+    const harness = make({ sshSession: true })
+    harness.setSources({ seeds: [seed('git config', 10), seed('git commit', 20), seed('git checkout', 30)] })
+    typeAligned(harness.controller, 'git c')
+
+    for (const expected of [1, 2, 0]) {
+      expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+      expect(harness.controller.selectedIndex).toBe(expected)
+    }
+    expect(harness.controller.keydown(press('ArrowUp'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(2)
+    expect(harness.sent).toEqual([])
+    expect(harness.sent.join('')).not.toContain('\x1b')
+  })
+
+  it('↓ 选中第二项后 Tab 只把候选剩余文本发给远端，随后回显确认整行', () => {
+    const harness = make({ sshSession: true })
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.keydown(press('Tab'))).toBe(true)
+    expect(harness.sent).toEqual(['two'])
+    expect(harness.sent.join('')).not.toContain('\t')
+    expect(harness.controller.candidates()).toEqual([])
+
+    harness.controller.output('two')
+    expect(harness.controller.display).toMatchObject({ line: 'alpha two', ghostText: null, candidateCount: 0 })
+  })
+
+  it('多候选含重写型路径时展示在同一浮层，点击可走 SSH 重写输入路径', () => {
+    const harness = make({ sshSession: true })
     harness.setSources({
       seeds: [seed('cd /var/mysql', 5)],
       paths: [{ text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 10, useCount: 1 }],
     })
     typeAligned(harness.controller, 'cd /var/my')
-    expect(harness.controller.display.ghostText).toBe('sql')
-    expect(harness.controller.display.candidateCount).toBe(2)
+
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 2 })
+    expect(harness.controller.candidates().map((view) => [view.text, view.source])).toEqual([
+      ['cd "/var/my app/"', 'path'],
+      ['cd /var/mysql', 'history'],
+    ])
+    expect(harness.controller.acceptCandidate(0)).toBe(true)
+    expect(harness.sent).toEqual(['\x7f'.repeat(4), '"/var/my app/"'])
+    expect(harness.sent.join('')).not.toContain('\t')
   })
 
-  it('只有重写型候选时不画虚影', () => {
-    const harness = make({ inlineOnly: true })
-    harness.setSources({
-      seeds: [],
-      paths: [
-        { text: 'cd "/var/my app/"', eraseCount: 4, insertText: '"/var/my app/"', lastUsed: 10, useCount: 1 },
-        { text: 'cd "/var/my lib/"', eraseCount: 4, insertText: '"/var/my lib/"', lastUsed: 5, useCount: 1 },
-      ],
-    })
-    typeAligned(harness.controller, 'cd /var/my')
-    expect(harness.controller.display.ghostText).toBeNull()
-    expect(harness.controller.display.candidateCount).toBe(2)
-    expect(harness.controller.candidates()).toEqual([])
-  })
-
-  it('多候选时方向键与 Tab 不拦截，唯一候选仍可用 Tab 接受', () => {
-    const multi = make({ inlineOnly: true })
+  it('多候选时 Esc 只关闭本地浮层，之后方向键与 Tab 交还远端；唯一候选仍可用 Tab 接受', () => {
+    const multi = make({ sshSession: true })
     multi.setSources({ seeds: [seed('docker ps', 20), seed('docker pull', 10)] })
     typeAligned(multi.controller, 'dock')
-    expect(multi.controller.display.ghostText).toBe('er ps')
+    expect(multi.controller.display).toMatchObject({ ghostText: null, candidateCount: 2 })
+
+    expect(multi.controller.keydown(press('Escape'))).toBe(true)
+    expect(multi.controller.display.candidateCount).toBe(0)
     expect(multi.controller.keydown(press('ArrowDown'))).toBe(false)
     expect(multi.controller.keydown(press('ArrowUp'))).toBe(false)
     expect(multi.controller.keydown(press('Tab'))).toBe(false)
     expect(multi.sent).toEqual([])
 
-    const single = make({ inlineOnly: true })
+    const single = make({ sshSession: true })
     single.setSources({ seeds: [seed('docker ps')] })
     typeAligned(single.controller, 'dock')
     expect(single.controller.keydown(press('Tab'))).toBe(true)
     expect(single.sent).toEqual(['er ps'])
     expect(single.sent.join('')).not.toContain('\t')
+  })
+
+  it('多候选浮层展开时 Enter 原样回车，不接受候选', () => {
+    const harness = make({ sshSession: true })
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('Enter'))).toBe(true)
+    expect(harness.sent).toEqual(['\r'])
+    expect(harness.sent.join('')).not.toContain('\t')
+    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.display.candidateCount).toBe(0)
+  })
+
+  it('接受键关闭时 SSH 浮层只读，方向键仍由本地浏览，鼠标仍可显式接受', () => {
+    const harness = make({ sshSession: true, acceptKey: 'off' })
+    harness.setSources({ seeds: [seed('alpha one', 3), seed('alpha two', 2)] })
+    typeAligned(harness.controller, 'alpha ')
+
+    expect(harness.controller.keydown(press('Tab'))).toBe(false)
+    expect(harness.controller.keydown(press('ArrowDown'))).toBe(true)
+    expect(harness.controller.selectedIndex).toBe(1)
+    expect(harness.sent).toEqual([])
+    expect(harness.controller.acceptCandidate(0)).toBe(true)
+    expect(harness.sent).toEqual(['one'])
   })
 })
 
@@ -685,7 +770,7 @@ describe('HintsController 路径补全', () => {
 
 describe('HintsController SSH 持续提示与行恢复', () => {
   it('已对齐行继续键入时按预测行立即更新虚影，不等远端回显', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     expect(harness.controller.display.ghostText).toBe('ker ps')
@@ -699,7 +784,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('等待回显时退格立即更新提示，并暴露需要屏幕校验的修订号', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     harness.controller.input('k')
@@ -718,7 +803,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('SSH 预测遇到回显不符或超时后立即隐藏', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
 
@@ -745,7 +830,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('光标左右移动后先隐藏，行尾快照自动恢复提示无需回车', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     expect(harness.controller.display.ghostText).toBe('ker ps')
@@ -769,7 +854,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('空提示符翻看历史后从快照恢复当前行的最佳候选', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('deploy production')] })
 
     harness.controller.input('\x1b[A')
@@ -779,11 +864,11 @@ describe('HintsController SSH 持续提示与行恢复', () => {
       harness.controller.terminalRevision,
     )
     expect(harness.controller.display).toMatchObject({ line: 'deploy prod', ghostText: 'uction' })
-    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['deploy production'])
   })
 
   it('Ctrl+U 后继续键入，快照必须反映新键入文本才恢复提示', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('git status')] })
     typeAligned(harness.controller, 'git statux')
     expect(harness.controller.display.candidateCount).toBe(0)
@@ -803,12 +888,14 @@ describe('HintsController SSH 持续提示与行恢复', () => {
     expect(harness.controller.display).toMatchObject({ line: 'git st', ghostText: 'atus' })
   })
 
-  it('远端处理的 Tab 先隐藏，补全行快照返回后按新行恢复最佳虚影', () => {
-    const harness = make({ inlineOnly: true })
+  it('Esc 后交给远端的 Tab 先隐藏，补全行快照返回后按新行恢复最佳虚影', () => {
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('git config'), seed('git commit --amend')] })
     typeAligned(harness.controller, 'git co')
-    expect(harness.controller.display.ghostText).toBe('nfig')
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 2 })
 
+    expect(harness.controller.keydown(press('Escape'))).toBe(true)
+    expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
     expect(harness.controller.keydown(press('Tab'))).toBe(false)
     harness.controller.input('\t')
     expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
@@ -818,12 +905,12 @@ describe('HintsController SSH 持续提示与行恢复', () => {
       harness.controller.terminalRevision,
     )
     expect(harness.controller.display).toMatchObject({ line: 'git commit', ghostText: ' --amend' })
-    expect(harness.controller.candidates()).toEqual([])
+    expect(harness.controller.candidates().map((view) => view.text)).toEqual(['git commit --amend'])
     expect(harness.sent).toEqual([])
   })
 
   it('迟到修订号的快照被丢弃，不能覆盖之后的新输入', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     harness.controller.input('\x1b[D')
@@ -841,7 +928,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('行中间隐藏提示时 Esc/Enter/Tab 不被当作候选按键消费，回到行尾才恢复按键语义', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     harness.controller.input('\x1b[D')
@@ -865,7 +952,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('预测的尾字符未回显前回车不提交，确认完整后才提交整行', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('echo one')] })
     typeAligned(harness.controller, 'echo o')
     harness.controller.input('n')
@@ -877,7 +964,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('屏幕恢复的行只用于显示，回车不写入历史', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('echo one')] })
     typeAligned(harness.controller, 'echo o')
     harness.controller.input('\x1b[D')
@@ -892,7 +979,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('新行首次回显确认前不乐观提示，避免密码/回显关闭时泄露候选', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('secret command')] })
     harness.controller.input('sec')
     expect(harness.controller.display).toMatchObject({ ghostText: null, candidateCount: 0 })
@@ -903,7 +990,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('SSH 全屏程序期间不提示也不提交，退出后等待新的回显再恢复', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
     expect(harness.controller.display.ghostText).toBe('ker ps')
@@ -922,7 +1009,7 @@ describe('HintsController SSH 持续提示与行恢复', () => {
   })
 
   it('提示关闭期间不跟踪 SSH 命令，重新开启后从新的可信回显开始', () => {
-    const harness = make({ inlineOnly: true })
+    const harness = make({ sshSession: true })
     harness.setSources({ seeds: [seed('docker ps')] })
     typeAligned(harness.controller, 'doc')
 

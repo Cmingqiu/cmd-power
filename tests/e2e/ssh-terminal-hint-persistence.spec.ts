@@ -151,7 +151,7 @@ test('SSH 继续键入不等回显也不断档，回显失配/超时后隐藏且
   }
 })
 
-test('SSH 历史翻动、退格/Delete、光标移动、Ctrl+U 与远端 Tab 改写后提示自动恢复', async () => {
+test('SSH 历史翻动、退格/Delete、光标移动、Ctrl+U 与 Esc 后远端 Tab 改写后提示自动恢复', async () => {
   test.setTimeout(180_000)
   const controls: TestShellControls = {
     lineEditing: true,
@@ -193,8 +193,19 @@ test('SSH 历史翻动、退格/Delete、光标移动、Ctrl+U 与远端 Tab 改
     await enter(page)
 
     await type(page, 'git co')
-    await expect(ghost(page)).toBeVisible({ timeout: 10_000 })
+    await expect(popover(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toBeHidden()
+    await expect(popover(page).getByTestId('completion-item-0')).toContainText('git config')
+    await expect(popover(page).getByTestId('completion-item-1')).toContainText('git commit --amend')
+    // 浮层展开时 ↓ 只移动本地高亮，不触发远端历史翻动。
+    await page.keyboard.press('ArrowDown')
+    await expect(popover(page).getByTestId('completion-item-1')).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(() => currentLine(page), { timeout: 5_000 }).toContain('git co')
+    // Esc 关闭当前行浮层且不发送字节；之后 Tab 才交还远端 shell，由远端补全改写输入行。
+    await page.keyboard.press('Escape')
     await expect(popover(page)).toBeHidden()
+    await expect(ghost(page)).toBeHidden()
+    await expect.poll(() => currentLine(page), { timeout: 5_000 }).toContain('git co')
     // 远程 Tab 透传走 xterm 的 input 通路；真实按下 Tab 时浏览器可能先把焦点移走。
     await page.evaluate(() => {
       const term = (window as unknown as { __term?: { input: (data: string, wasUserInput?: boolean) => void } }).__term
@@ -231,7 +242,10 @@ test('SSH 回显关闭、密码与全屏程序不提示，未回显内容不会�
     await enter(page)
 
     await type(page, 'doc')
-    await expect(ghost(page)).toHaveText('ker ps', { timeout: 10_000 })
+    await expect(popover(page)).toBeVisible({ timeout: 10_000 })
+    await expect(ghost(page)).toBeHidden()
+    await expect(popover(page).getByTestId('completion-item-0')).toContainText('docker ps')
+    await expect(popover(page).getByTestId('completion-item-1')).toContainText('docker secret')
 
     await enter(page)
     await type(page, '__alt__')

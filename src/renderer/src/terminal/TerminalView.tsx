@@ -29,7 +29,7 @@ export type TerminalHandle = {
 
 type Props = {
   hostId: string
-  /** SSH 会话只在行内显示虚影；本地终端才展开候选浮层。 */
+  /** SSH 会话使用远端回显确认与预测行模型；候选浮层与本地终端共用。 */
   kind: TabKind
   settings: AppSettings
   homeDir?: string
@@ -117,14 +117,14 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
       }
     }
 
-    const inlineOnly = latest.current.kind === 'ssh'
+    const sshSession = latest.current.kind === 'ssh'
     const controller = new HintsController({
       send: (data) => sendInput(data),
       sources: buildSources,
       enabled: latest.current.settings.hintsEnabled,
       acceptKey: latest.current.settings.acceptKey,
       candidateLimit: latest.current.settings.candidateLimit,
-      inlineOnly,
+      sshSession,
     })
     controllerRef.current = controller
     const overlay = createGhostOverlay(host, term)
@@ -142,7 +142,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     }
 
     const refreshAnchorFromScreen = (): void => {
-      if (!inlineOnly || controller.needsTerminalSnapshot) return
+      if (!sshSession || controller.needsTerminalSnapshot) return
       const line = controller.terminalAnchorLine
       if (line === null) return
       const frame = readTerminalLineFrame(term)
@@ -152,7 +152,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     }
 
     const takeTerminalSnapshot = (revision: number): void => {
-      if (!inlineOnly || !controller.needsTerminalSnapshot || controller.terminalRevision !== revision) return
+      if (!sshSession || !controller.needsTerminalSnapshot || controller.terminalRevision !== revision) return
       const frame = readTerminalLineFrame(term)
       const observed = frame && anchorRef.current ? readInputLine(frame, anchorRef.current) : null
       controller.syncTerminalSnapshot(observed, revision)
@@ -160,7 +160,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     }
 
     const scheduleTerminalSnapshot = (): void => {
-      if (!inlineOnly) return
+      if (!sshSession) return
       cancelScheduledSnapshot()
       const revision = controller.terminalRevision
       snapshotRafRef.current = requestAnimationFrame(() => {
@@ -173,7 +173,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     }
 
     const afterTerminalParsed = (): void => {
-      if (!inlineOnly) return
+      if (!sshSession) return
       if (term.buffer.active.type === 'alternate') {
         anchorRef.current = null
         cancelScheduledSnapshot()
@@ -185,8 +185,8 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     afterParsedRef.current = afterTerminalParsed
 
     const detachDisplay = controller.onDisplay((display) => {
-      // 多候选展开浮层时虚影必须隐藏；SSH 不展开浮层，虚影由控制器直接给出。
-      const open = !inlineOnly && display.candidateCount > 1
+      // 多候选展开浮层时虚影必须隐藏；本地与 SSH 共用这一规则。
+      const open = display.candidateCount > 1
       overlay.setText(open ? null : display.ghostText)
       const views = open ? controller.candidates() : []
       const selectedIndex = open ? controller.selectedIndex : 0
@@ -204,13 +204,13 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
     const detachCommit = controller.onCommit((line) => latest.current.onCommandCommitted(line))
 
     const sendUserInput = (data: string): void => {
-      const preLine = inlineOnly
+      const preLine = sshSession
         ? (controller.terminalAnchorLine ?? (controller.atFreshPrompt ? '' : null))
         : null
       const preFrame: TerminalLineFrame | null =
-        inlineOnly && !anchorRef.current && preLine !== null ? readTerminalLineFrame(term) : null
+        sshSession && !anchorRef.current && preLine !== null ? readTerminalLineFrame(term) : null
       controller.input(data)
-      if (inlineOnly) {
+      if (sshSession) {
         cancelScheduledSnapshot()
         if (data.includes('\r') || data.includes('\n')) anchorRef.current = null
         if (controller.needsTerminalSnapshot && !anchorRef.current && preFrame && preLine !== null) {
@@ -231,7 +231,7 @@ const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(pro
       }
       // 提示层优先：Tab 接受、Esc 取消、候选可见时的 Enter 都由它决定是否拦截。
       if (controller.keydown(event)) {
-        if (inlineOnly) {
+        if (sshSession) {
           if (event.key === 'Enter') anchorRef.current = null
         }
         // 拦截后必须阻止浏览器默认行为（尤其 Tab 会把焦点移出终端，后续按键就发不到远端）。

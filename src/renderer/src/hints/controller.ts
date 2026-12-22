@@ -63,8 +63,8 @@ export type HintsControllerOptions = {
   enabled?: boolean
   echoTimeoutMs?: number
   candidateLimit?: number
-  /** SSH 会话只画行内虚影，不展开候选浮层；按键也不为列表导航而拦截。 */
-  inlineOnly?: boolean
+  /** SSH 会话使用远端回显确认与预测行模型；候选浮层与键位规则仍与本地共用。 */
+  sshSession?: boolean
 }
 
 const EMPTY_DISPLAY: HintDisplay = { line: '', ghostText: null, candidateCount: 0 }
@@ -96,7 +96,7 @@ export class HintsController {
   private acceptKey: AcceptKey
   private enabled: boolean
   private readonly echoTimeoutMs: number
-  private readonly inlineOnly: boolean
+  private readonly sshSession: boolean
   private candidateLimit: number
   private selected = 0
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -110,7 +110,7 @@ export class HintsController {
     this.acceptKey = options.acceptKey ?? 'tab'
     this.enabled = options.enabled ?? true
     this.echoTimeoutMs = options.echoTimeoutMs ?? 300
-    this.inlineOnly = options.inlineOnly ?? false
+    this.sshSession = options.sshSession ?? false
     this.candidateLimit = Math.max(1, Math.trunc(options.candidateLimit ?? DEFAULT_CANDIDATE_LIMIT))
   }
 
@@ -126,7 +126,7 @@ export class HintsController {
   /** SSH 是否正在等待 xterm 当前输入行快照（恢复或校验预测）。 */
   get needsTerminalSnapshot(): boolean {
     return (
-      this.inlineOnly &&
+      this.sshSession &&
       this.enabled &&
       !this.alternate &&
       (this.ssh.phase === 'resyncing' || this.ssh.screenCheck)
@@ -135,7 +135,7 @@ export class HintsController {
 
   /** 已对齐且光标在行尾时，终端屏幕上应能看到这条输入；用于反推提示符锚点。 */
   get terminalAnchorLine(): string | null {
-    if (!this.inlineOnly || !this.enabled || this.alternate) return null
+    if (!this.sshSession || !this.enabled || this.alternate) return null
     const state = this.ssh
     if (state.phase !== 'editing' || !state.trusted || !state.cursorAtEnd || state.submitted) return null
     return state.predictedLine
@@ -143,7 +143,7 @@ export class HintsController {
 
   /** 新行还没开始键入、光标就在提示符末尾；控制键前的空提示符可以在此取锚点。 */
   get atFreshPrompt(): boolean {
-    if (!this.inlineOnly || !this.enabled || this.alternate) return false
+    if (!this.sshSession || !this.enabled || this.alternate) return false
     const state = this.ssh
     return (
       state.phase === 'editing' &&
@@ -157,7 +157,7 @@ export class HintsController {
 
   /** 当前浮层应列出的候选视图；受提示开关、回显对齐、alternate 与 Esc 抑制约束。 */
   candidates(): CandidateView[] {
-    if (!this.isVisible() || this.inlineOnly) return []
+    if (!this.isVisible()) return []
     return this.cappedEntries().map((entry) => entry.view)
   }
 
@@ -182,7 +182,7 @@ export class HintsController {
     this.enabled = enabled
     if (!enabled) {
       this.clearCandidates()
-      if (this.inlineOnly) {
+      if (this.sshSession) {
         if (this.timer) {
           clearTimeout(this.timer)
           this.timer = undefined
@@ -208,7 +208,7 @@ export class HintsController {
   /** xterm onData：用户键入（含粘贴）的原始文本。 */
   input(data: string): void {
     if (data.length === 0) return
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       this.inputSsh(data)
       return
     }
@@ -306,7 +306,7 @@ export class HintsController {
   /** 已解码的远端输出文本（UTF-8 分帧由调用方处理）。 */
   output(text: string): void {
     if (text.length === 0) return
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       if (!this.enabled || this.alternate) return
       this.transitionSsh({ t: 'output', text })
       this.afterEvent()
@@ -318,7 +318,7 @@ export class HintsController {
 
   /** TerminalView 在远端输出稳定后送回 xterm 当前逻辑行；只接受当前修订号的快照。 */
   syncTerminalSnapshot(snapshot: SshLineSnapshot, revision: number): void {
-    if (!this.inlineOnly || !this.enabled || this.alternate || revision !== this.revision) return
+    if (!this.sshSession || !this.enabled || this.alternate || revision !== this.revision) return
     this.transitionSsh({ t: 'snapshot', snapshot })
     this.afterEvent()
   }
@@ -332,7 +332,7 @@ export class HintsController {
         hintsEnabled: this.enabled,
         candidateCount: this.isVisible() ? this.entries.length : 0,
         listVisible: this.listOpen,
-        cursorAtEnd: this.inlineOnly ? this.ssh.cursorAtEnd : true,
+        cursorAtEnd: this.sshSession ? this.ssh.cursorAtEnd : true,
         lineNonEmpty: line.length > 0,
         acceptKey: this.acceptKey,
       },
@@ -348,7 +348,7 @@ export class HintsController {
       const text = typeof action.send === 'string' ? action.send : new TextDecoder().decode(action.send)
       this.sendInternal(text)
       if (text === '\r') this.commitEnter()
-      else if (this.inlineOnly) {
+      else if (this.sshSession) {
         this.transitionSsh({ t: 'send', text })
         this.revision += 1
         this.afterEvent()
@@ -378,7 +378,7 @@ export class HintsController {
   setAlternate(alternate: boolean): void {
     if (this.alternate === alternate) return
     this.alternate = alternate
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       if (this.timer) {
         clearTimeout(this.timer)
         this.timer = undefined
@@ -396,7 +396,7 @@ export class HintsController {
   }
 
   reset(): void {
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       if (this.timer) {
         clearTimeout(this.timer)
         this.timer = undefined
@@ -421,15 +421,15 @@ export class HintsController {
   }
 
   private get listOpen(): boolean {
-    return !this.inlineOnly && this.isVisible() && this.entries.length > 1
+    return this.isVisible() && this.entries.length > 1
   }
 
   private get activeLine(): string {
-    return this.inlineOnly ? this.ssh.predictedLine : this.echo.line
+    return this.sshSession ? this.ssh.predictedLine : this.echo.line
   }
 
   private isVisible(): boolean {
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       return (
         this.enabled &&
         !this.alternate &&
@@ -452,7 +452,7 @@ export class HintsController {
   }
 
   private commitEnter(): void {
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       this.revision += 1
       this.transitionSsh({ t: 'enter' })
       this.clearCandidates()
@@ -476,7 +476,7 @@ export class HintsController {
       // 加引号等场景要重写整个 token：退格逐字删掉，再插入带引号文本。
       this.sendInternal('\x7f'.repeat(rewrite.eraseCount))
       this.sendInternal(rewrite.insertText)
-      if (this.inlineOnly) {
+      if (this.sshSession) {
         this.revision += 1
         this.transitionSsh({ t: 'control' })
         this.ssh = { ...this.ssh, resyncTyped: rewrite.insertText }
@@ -496,7 +496,7 @@ export class HintsController {
       return
     }
     this.sendInternal(insert)
-    if (this.inlineOnly) {
+    if (this.sshSession) {
       this.revision += 1
       this.transitionSsh({ t: 'send', text: insert })
     } else {
@@ -545,13 +545,13 @@ export class HintsController {
       clearTimeout(this.timer)
       this.timer = undefined
     }
-    const waiting = this.inlineOnly
+    const waiting = this.sshSession
       ? this.ssh.phase === 'editing' && this.ssh.pendingEcho.length > 0
       : this.echo.pending.length > 0
     if (!waiting) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      if (this.inlineOnly) this.transitionSsh({ t: 'timeout' })
+      if (this.sshSession) this.transitionSsh({ t: 'timeout' })
       else this.dispatch({ t: 'timeout' })
       this.afterEvent()
     }, this.echoTimeoutMs)
@@ -576,7 +576,7 @@ export class HintsController {
 
   private recompute(): void {
     const line = this.activeLine
-    const showable = this.inlineOnly
+    const showable = this.sshSession
       ? this.enabled &&
         !this.alternate &&
         sshCanShowHints(this.ssh) &&
@@ -671,21 +671,11 @@ export class HintsController {
     if (!this.isVisible()) return { ...EMPTY_DISPLAY, line }
 
     if (this.entries.length !== 1) {
-      const ghost = this.inlineOnly ? this.bestPresentableGhost() : null
-      return { line, ghostText: ghost, candidateCount: this.entries.length }
+      return { line, ghostText: null, candidateCount: this.entries.length }
     }
     const entry = this.entries[0]
     if (!entry || entry.rewrite) return { line, ghostText: null, candidateCount: 1 }
     const ghost = entry.text.startsWith(line) ? entry.text.slice(line.length) : null
     return { line, ghostText: ghost || null, candidateCount: 1 }
-  }
-
-  /** 只画能按当前输入前缀延伸的候选；重写型路径候选没有虚影，跳过它取下一个。 */
-  private bestPresentableGhost(): string | null {
-    const line = this.activeLine
-    const entry = this.entries.find(
-      (candidate) => !candidate.rewrite && candidate.text.startsWith(line) && candidate.text.length > line.length,
-    )
-    return entry ? entry.text.slice(line.length) : null
   }
 }
