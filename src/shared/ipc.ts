@@ -32,6 +32,8 @@ export const IPC = {
   sessionHasTransfers: 'session:hasTransfers',
   sessionCancelTransfers: 'session:cancelTransfers',
   fsListDir: 'fs:listDir',
+  fsReadDocument: 'fs:readDocument',
+  fsSaveText: 'fs:saveText',
   fsMkdir: 'fs:mkdir',
   fsRename: 'fs:rename',
   fsRemove: 'fs:remove',
@@ -45,6 +47,8 @@ export const IPC = {
   fsCancel: 'fs:cancel',
   fsProgress: 'fs:progress',
   localFsListDir: 'localfs:listDir',
+  localFsReadDocument: 'localfs:readDocument',
+  localFsSaveText: 'localfs:saveText',
   localFsMkdir: 'localfs:mkdir',
   localFsRename: 'localfs:rename',
   localFsRemove: 'localfs:remove',
@@ -166,6 +170,7 @@ export type RemoteEntryDto = {
 }
 
 export type FsListInput = { sessionId: string; path: string }
+export type FsReadDocumentInput = { sessionId: string; path: string }
 export type FsMkdirInput = { sessionId: string; path: string }
 export type FsRenameInput = { sessionId: string; from: string; to: string }
 export type FsRemoveInput = { sessionId: string; path: string; kind: 'dir' | 'file' }
@@ -181,6 +186,23 @@ export type LocalEntryDto = {
 }
 
 export type LocalFsRemoveInput = { path: string; kind: 'dir' | 'file' }
+export type LocalFsReadDocumentInput = { path: string }
+
+/** 文本文档的保存元数据；界面用 LF 编辑，主进程按原风格重新编码。 */
+export type TextFileFormat = {
+  bom: boolean
+  eol: 'crlf' | 'lf'
+}
+
+export type ImageDocumentMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/bmp'
+
+/** 文件弹框的读取结果：文本可继续编辑，图片只读，其余由失败码说明原因。 */
+export type FileDocumentDto =
+  | { kind: 'text'; text: string; format: TextFileFormat }
+  | { kind: 'image'; mime: ImageDocumentMime; data: ArrayBuffer }
+
+export type FsSaveTextInput = { sessionId: string; path: string; text: string; format: TextFileFormat }
+export type LocalFsSaveTextInput = { path: string; text: string; format: TextFileFormat }
 
 /** git 行的单字符标记，与 spec 的 M/A/D/U/R 一一对应。 */
 export type GitMark = 'M' | 'A' | 'D' | 'U' | 'R'

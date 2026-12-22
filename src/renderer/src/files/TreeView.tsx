@@ -26,6 +26,7 @@ type Props = {
   /** 拖拽上传的可达性；false 时不拦截 drop，避免本地源出现假上传。 */
   acceptsDrop: boolean
   onActivate(entry: TreeEntry): void
+  onOpenFile(entry: TreeEntry): void
   onSelect(entry: TreeEntry): void
   onContextMenu(entry: TreeEntry | undefined, x: number, y: number): void
   onDrop(files: File[], target: TreeEntry | undefined): void
@@ -98,6 +99,7 @@ export default function TreeView(props: Props) {
               error={props.errorPaths.get(entry.path)}
               acceptsDrop={props.acceptsDrop}
               onActivate={props.onActivate}
+              onOpenFile={props.onOpenFile}
               onSelect={props.onSelect}
               onContextMenu={props.onContextMenu}
               onDrop={props.onDrop}
@@ -119,6 +121,7 @@ type RowProps = {
   error?: string
   acceptsDrop: boolean
   onActivate(entry: TreeEntry): void
+  onOpenFile(entry: TreeEntry): void
   onSelect(entry: TreeEntry): void
   onContextMenu(entry: TreeEntry | undefined, x: number, y: number): void
   onDrop(files: File[], target: TreeEntry | undefined): void
@@ -146,6 +149,11 @@ function TreeRowButton(props: RowProps) {
         event.preventDefault()
         event.stopPropagation()
         props.onContextMenu(entry, event.clientX, event.clientY)
+      }}
+      onDoubleClick={(event) => {
+        if (entry.type !== 'file') return
+        event.preventDefault()
+        props.onOpenFile(entry)
       }}
       onDragOver={(event) => {
         if (!props.acceptsDrop) return

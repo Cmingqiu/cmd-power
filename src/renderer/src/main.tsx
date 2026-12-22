@@ -12,6 +12,7 @@ import './styles/statusbar.css'
 import './styles/terminal.css'
 import './styles/completion.css'
 import './styles/dialogs.css'
+import './styles/file-dialog.css'
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root missing')

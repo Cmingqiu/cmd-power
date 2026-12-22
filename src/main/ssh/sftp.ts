@@ -155,6 +155,11 @@ export class RemoteFs {
     return content.subarray(0, limit).toString('utf8')
   }
 
+  /** 读取完整原始字节；上限与文档分类由主进程文件规则统一把关。 */
+  async readBytes(path: string): Promise<Buffer> {
+    return await this.call<Buffer>('readFile', path)
+  }
+
   async writeText(path: string, content: string): Promise<void> {
     await this.call<void>('writeFile', path, Buffer.from(content, 'utf8'))
   }

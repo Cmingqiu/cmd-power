@@ -6,6 +6,7 @@ import Menu, { type MenuItem } from '../shell/Menu'
 import type { TabStatus } from '../tabs'
 import { transferApi } from '../api'
 import { createSourceGuard } from './guard'
+import FileDialog from './FileDialog'
 import { useDerivedState } from './use-derived-state'
 import { gitMarkOf, type PaneInput } from './pane-input'
 import { baseNameOf, cwdChain, joinPath, parentOf } from './path'
@@ -99,6 +100,7 @@ export default function FilesPane(props: Props) {
   const [transfer, setTransfer] = useState<TransferState | null>(null)
   const [pausedFollow, setPausedFollow] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [openFile, setOpenFile] = useState<TreeEntry | null>(null)
   const [menu, setMenu] = useState<{ entry?: TreeEntry; x: number; y: number } | null>(null)
 
   /**
@@ -710,6 +712,7 @@ export default function FilesPane(props: Props) {
             setPausedFollow(true)
             toggle(entry)
           }}
+          onOpenFile={(entry) => setOpenFile(entry)}
           onContextMenu={(entry, x, y) => {
             if (entry) setSelectedPath(entry.path)
             setMenu({ entry, x, y })
@@ -811,6 +814,19 @@ export default function FilesPane(props: Props) {
               setSelectedPath(undefined)
               await load(parentOf(target.path, root))
             })
+          }}
+        />
+      )}
+
+      {openFile && (
+        <FileDialog
+          key={openFile.path}
+          file={openFile}
+          source={source}
+          onClose={() => setOpenFile(null)}
+          onSaved={() => {
+            props.onRefreshGit?.()
+            void load(parentOf(openFile.path, root))
           }}
         />
       )}

@@ -2,6 +2,7 @@ import type {
   AddHostInput,
   AppSettings,
   FsUploadBytesInput,
+  FileDocumentDto,
   GitStatusInput,
   HistoryEntryDto,
   HistoryRecordInput,
@@ -14,6 +15,7 @@ import type {
   SessionOpenInput,
   SessionOpenLocalInput,
   SettingsPatch,
+  TextFileFormat,
   WindowMaximizedEvent,
 } from '../../shared/ipc'
 
@@ -37,6 +39,10 @@ export const api = {
   removeHost: (hostId: string) => unwrap(window.cmdpower.removeHost(hostId)),
   setHostAlias: (hostId: string, name: string) => unwrap(window.cmdpower.setHostAlias({ hostId, name })),
   listDir: (sessionId: string, path: string) => unwrap(window.cmdpower.listDir(sessionId, path)),
+  readDocument: (sessionId: string, path: string): Promise<FileDocumentDto> =>
+    unwrap(window.cmdpower.readDocument(sessionId, path)),
+  saveText: (sessionId: string, path: string, text: string, format: TextFileFormat): Promise<null> =>
+    unwrap(window.cmdpower.saveText({ sessionId, path, text, format })),
   mkdir: (sessionId: string, path: string) => unwrap(window.cmdpower.mkdir(sessionId, path)),
   rename: (sessionId: string, from: string, to: string) => unwrap(window.cmdpower.rename(sessionId, from, to)),
   remove: (sessionId: string, path: string, kind: 'dir' | 'file') =>
@@ -67,6 +73,9 @@ export const api = {
     unwrap(window.cmdpower.homeDir(sessionId)).then((result) => result.path),
   localFs: {
     listDir: (path: string) => unwrap(window.cmdpower.localFs.listDir(path)),
+    readDocument: (path: string): Promise<FileDocumentDto> => unwrap(window.cmdpower.localFs.readDocument(path)),
+    saveText: (path: string, text: string, format: TextFileFormat): Promise<null> =>
+      unwrap(window.cmdpower.localFs.saveText({ path, text, format })),
     mkdir: (path: string): Promise<null> => unwrap(window.cmdpower.localFs.mkdir(path)),
     writeFile: (path: string): Promise<null> => unwrap(window.cmdpower.localFs.writeFile(path)),
     rename: (from: string, to: string): Promise<null> => unwrap(window.cmdpower.localFs.rename(from, to)),

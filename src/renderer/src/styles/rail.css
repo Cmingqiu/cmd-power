@@ -1,7 +1,7 @@
 /* ============ rail（会话栏） ============
    品牌头 + 分组折叠 + 会话行 + 右键菜单 + 栏底工具行 + 右缘宽度分隔条。
    视觉取自设计稿 `.sidebar` / `.group` / `.tab` / `.popup`；
-   收起时收成 56px 窄条，只留栏底工具图标。 */
+   收起时收成 56px 窄条：顶部保留无字品牌标，栏底保留工具图标。 */
 
 /* 栏容器与栏底工具行常驻；展开态宽度由 Rail 的行内样式给（settings.railWidth，默认 252 作为兜底）。 */
 .rail-column {
@@ -140,6 +140,21 @@
   /* 无边框窗口的第二个拖拽区：品牌与空白处可拖窗，新建按钮保持可点击。
      drag 区吞掉指针事件，双击最大化靠系统 caption 行为；React handler 只是投递时的兜底。 */
   -webkit-app-region: drag;
+}
+
+/* 整栏收起：品牌标占顶端与展开态头部等高的拖窗区；底部工具行靠 margin-top:auto 继续贴底。 */
+.rail__collapsed-head {
+  flex: none;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  -webkit-app-region: drag;
+}
+
+.rail__collapsed-head svg {
+  display: block;
+  width: 32px;
+  height: 32px;
 }
 
 .rail__new {

@@ -31,14 +31,22 @@ type Node = {
 export type VirtualFsOptions = {
   /** 这些前缀下的路径一律返回 PERMISSION_DENIED，用于测试权限错误。 */
   readOnlyPrefixes?: string[]
+  /** 可选的 SFTP 写入延迟，用于观察「保存中」的交互锁。 */
+  writeDelayMs?: number
+  /** 可选的 SFTP 文件读取延迟，用于观察读取中关闭后丢弃晚到结果。 */
+  readDelayMs?: number
 }
 
 export class VirtualFs {
   private readonly nodes = new Map<string, Node>()
   private readonly readOnlyPrefixes: string[]
+  readonly writeDelayMs: number
+  readonly readDelayMs: number
 
   constructor(seed: Record<string, string | 'dir'> = {}, options: VirtualFsOptions = {}) {
     this.readOnlyPrefixes = options.readOnlyPrefixes ?? []
+    this.writeDelayMs = options.writeDelayMs ?? 0
+    this.readDelayMs = options.readDelayMs ?? 0
     this.mkdir('/')
     for (const [path, value] of Object.entries(seed)) {
       if (value === 'dir') this.mkdir(path)
@@ -239,7 +247,8 @@ export function attachSftpServer(
       sftp.handle(reqid, register({ kind: 'file', path: normalized }))
     }) as Handler)
 
-    sftp.on('READ', ((reqid: number, rawHandle: Buffer, offset: number, length: number) => {
+    sftp.on('READ', (async (reqid: number, rawHandle: Buffer, offset: number, length: number) => {
+      if (vfs.readDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, vfs.readDelayMs))
       const handle = handleFor(rawHandle)
       if (!handle || handle.kind !== 'file') return fail(reqid)
       const content = vfs.read(handle.path)
@@ -247,7 +256,8 @@ export function attachSftpServer(
       sftp.data(reqid, content.subarray(offset, offset + length))
     }) as Handler)
 
-    sftp.on('WRITE', ((reqid: number, rawHandle: Buffer, offset: number, data: Buffer) => {
+    sftp.on('WRITE', (async (reqid: number, rawHandle: Buffer, offset: number, data: Buffer) => {
+      if (vfs.writeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, vfs.writeDelayMs))
       const handle = handleFor(rawHandle)
       if (!handle || handle.kind !== 'file') return fail(reqid)
       if (vfs.isDenied(handle.path)) return fail(reqid, STATUS.PERMISSION_DENIED)
@@ -304,4 +314,3 @@ export function attachSftpServer(
     }) as Handler)
   }) as Handler)
 }
-

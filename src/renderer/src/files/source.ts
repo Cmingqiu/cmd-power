@@ -1,4 +1,4 @@
-import type { RemoteEntryDto } from '../../../shared/ipc'
+import type { FileDocumentDto, RemoteEntryDto, TextFileFormat } from '../../../shared/ipc'
 import { api, transferApi } from '../api'
 import { searchTree } from './search'
 
@@ -33,6 +33,9 @@ export type FileSource = {
   /** 树的根：远端缺省 `/`，本地是 Windows 绝对路径（如 `D:\work\app`）。 */
   root: string
   list(path: string): Promise<TreeEntry[]>
+  readDocument(path: string): Promise<FileDocumentDto>
+  /** 覆盖保存同一路径的文本，格式元数据来自打开或上次保存的文档。 */
+  saveText(path: string, text: string, format: TextFileFormat): Promise<void>
   mkdir(path: string): Promise<void>
   /** 新建空文件；重名由数据源报错，不静默覆盖。 */
   writeFile(path: string): Promise<void>
@@ -71,6 +74,10 @@ export function createRemoteSource(input: RemotePaneInput): FileSource {
     kind: 'remote',
     root: '/',
     list,
+    readDocument: (path) => api.readDocument(sessionId, path),
+    saveText: async (path, text, format) => {
+      await api.saveText(sessionId, path, text, format)
+    },
     mkdir: async (path) => {
       await api.mkdir(sessionId, path)
     },

@@ -12,11 +12,14 @@ import {
   type FsDownloadInput,
   type FsHomeDirResult,
   type FsListInput,
+  type FsReadDocumentInput,
   type FsMkdirInput,
+  type FileDocumentDto,
   type FsPickDownloadDirResult,
   type FsPickUploadResult,
   type FsRemoveInput,
   type FsRenameInput,
+  type FsSaveTextInput,
   type FsUploadBytesInput,
   type FsUploadInput,
   type HistoryEntryDto,
@@ -30,6 +33,8 @@ import {
   type LocalEntryDto,
   type LocalFsHomeDirResult,
   type LocalFsRemoveInput,
+  type LocalFsReadDocumentInput,
+  type LocalFsSaveTextInput,
   type MetricsTarget,
   type RemoveHostResult,
   type SessionOpenInput,
@@ -42,6 +47,7 @@ import {
   type TerminalPortMessage,
   type TransferProgress,
 } from '../shared/ipc'
+import { decodeDocument, encodeTextDocument, FILE_DOCUMENT_LIMIT, FileDocumentError } from './fs/document'
 import { uniqueName } from './fs/unique-name'
 import { gitStatusOf } from './git/status'
 import { HostCatalog, type ResolvedHost } from './hosts/catalog'
@@ -50,6 +56,8 @@ import {
   listDir as localListDir,
   LocalFsError,
   mkdir as localMkdir,
+  overwriteRegularFile as localOverwriteRegularFile,
+  readRegularFile as localReadRegularFile,
   remove as localRemove,
   rename as localRename,
   writeFile as localWriteFile,
@@ -115,6 +123,14 @@ const historyRecordSchema = z.object({
 })
 
 const fsListSchema = z.object({ sessionId: z.string().min(1), path: z.string().min(1) })
+const fsReadDocumentSchema = z.object({ sessionId: z.string().min(1), path: z.string().min(1) })
+const textFormatSchema = z.object({ bom: z.boolean(), eol: z.enum(['crlf', 'lf']) })
+const fsSaveTextSchema = z.object({
+  sessionId: z.string().min(1),
+  path: z.string().min(1),
+  text: z.string(),
+  format: textFormatSchema,
+})
 const fsMkdirSchema = z.object({ sessionId: z.string().min(1), path: z.string().min(1) })
 const fsRenameSchema = z.object({
   sessionId: z.string().min(1),
@@ -157,6 +173,7 @@ const fsUploadBytesSchema = z.object({
 const localFsPathSchema = z.object({ path: z.string().min(1) })
 const localFsRenameSchema = z.object({ from: z.string().min(1), to: z.string().min(1) })
 const localFsRemoveSchema = z.object({ path: z.string().min(1), kind: z.enum(['dir', 'file']) })
+const localFsSaveTextSchema = z.object({ path: z.string().min(1), text: z.string(), format: textFormatSchema })
 
 /** 远端查询必须带会话：没有会话就不是「降级」，而是调用方拼错了参数。 */
 const gitStatusSchema = z
@@ -193,6 +210,12 @@ function fsFailure(error: unknown): IpcResult<never> {
 function localFsFailure(error: unknown): IpcResult<never> {
   if (error instanceof LocalFsError) return failure(error.code, error.message)
   return failure('E_LOCALFS_PATH', error instanceof Error ? error.message : String(error))
+}
+
+function documentFailure(error: unknown): IpcResult<never> {
+  if (error instanceof FileDocumentError) return failure(error.code, error.message)
+  if (error instanceof LocalFsError) return localFsFailure(error)
+  return fsFailure(error)
 }
 
 
@@ -528,6 +551,37 @@ export function registerIpc(deps: IpcDependencies): {
     }
   })
 
+  ipcMain.handle(IPC.fsReadDocument, async (_event, raw: unknown): Promise<IpcResult<FileDocumentDto>> => {
+    const parsed = fsReadDocumentSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    const input = parsed.data as FsReadDocumentInput
+    try {
+      const fs = await sessions.remoteFs(input.sessionId)
+      const entry = await fs.stat(input.path)
+      if (entry.type !== 'file') throw new FileDocumentError('E_DOCUMENT_NOT_REGULAR')
+      if (entry.size > FILE_DOCUMENT_LIMIT) throw new FileDocumentError('E_DOCUMENT_TOO_LARGE')
+      return ok(decodeDocument(await fs.readBytes(input.path)))
+    } catch (error) {
+      return documentFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.fsSaveText, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const parsed = fsSaveTextSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    const input = parsed.data as FsSaveTextInput
+    try {
+      const encoded = encodeTextDocument(input.text, input.format)
+      const fs = await sessions.remoteFs(input.sessionId)
+      const entry = await fs.stat(input.path)
+      if (entry.type !== 'file') throw new FileDocumentError('E_DOCUMENT_NOT_REGULAR')
+      await fs.writeBytes(input.path, Buffer.from(encoded))
+      return ok(null)
+    } catch (error) {
+      return documentFailure(error)
+    }
+  })
+
   ipcMain.handle(IPC.fsMkdir, async (_event, raw: unknown): Promise<IpcResult<null>> => {
     const parsed = fsMkdirSchema.safeParse(raw)
     if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
@@ -725,6 +779,29 @@ export function registerIpc(deps: IpcDependencies): {
       return ok(await localListDir(parsed.data.path))
     } catch (error) {
       return localFsFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsReadDocument, async (_event, raw: unknown): Promise<IpcResult<FileDocumentDto>> => {
+    const parsed = localFsPathSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    const input = parsed.data as LocalFsReadDocumentInput
+    try {
+      return ok(decodeDocument(await localReadRegularFile(input.path)))
+    } catch (error) {
+      return documentFailure(error)
+    }
+  })
+
+  ipcMain.handle(IPC.localFsSaveText, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const parsed = localFsSaveTextSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    const input = parsed.data as LocalFsSaveTextInput
+    try {
+      await localOverwriteRegularFile(input.path, encodeTextDocument(input.text, input.format))
+      return ok(null)
+    } catch (error) {
+      return documentFailure(error)
     }
   })
 

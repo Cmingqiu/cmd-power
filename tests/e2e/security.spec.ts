@@ -75,11 +75,13 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
       'pickDownloadDir',
       'pickUploadFiles',
       'readClipboard',
+      'readDocument',
       'recordHistory',
       'remove',
       'removeHost',
       'removeKnownHost',
       'rename',
+      'saveText',
       'setHostAlias',
       'updateSettings',
       'upload',
@@ -97,7 +99,7 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
       window: Object.keys(window.cmdpower.window).sort(),
     }))
     expect(namespaces).toEqual({
-      localFs: ['homeDir', 'listDir', 'mkdir', 'remove', 'rename', 'writeFile'],
+      localFs: ['homeDir', 'listDir', 'mkdir', 'readDocument', 'remove', 'rename', 'saveText', 'writeFile'],
       git: ['status'],
       metrics: ['onUpdate', 'setTarget'],
       window: ['close', 'isMaximized', 'minimize', 'onMaximized', 'toggleMaximize'],
@@ -129,6 +131,10 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
         }),
     )
     expect(imgViolation).toBe('img-src')
+
+    // 新增文件文档通道仍走参数校验，不暴露任意调用能力。
+    const invalidRead = await page.evaluate(() => window.cmdpower.readDocument('', ''))
+    expect(invalidRead).toEqual({ ok: false, code: 'E_BAD_INPUT', message: '参数不合法' })
   } finally {
     await app.close()
   }

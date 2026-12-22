@@ -4,6 +4,7 @@ import { RAIL_MAX_WIDTH, RAIL_MIN_WIDTH } from '../../../../shared/ipc'
 import { PromptDialog } from '../../dialogs'
 import { groupsOf } from '../../tabs'
 import type { Tab } from '../../tabs'
+import BrandMark from '../BrandMark'
 import BrandLockup from '../BrandLockup'
 import Menu from '../Menu'
 import { useToggleMaximizeOnDoubleClick } from '../useToggleMaximizeOnDoubleClick'
@@ -40,7 +41,7 @@ type ContextMenuState = {
 
 /**
  * 会话栏：品牌头 + 按分组聚合的会话行 + 栏底工具行。
- * 收起时内容整列移除、只保留 56px 窄条（窄条里是栏底工具图标）；底部按钮常驻，收起后靠它再展开。
+ * 收起时内容整列移除、只保留 56px 窄条（顶部无字品牌标 + 栏底工具图标）；底部按钮常驻，收起后靠它再展开。
  * 右缘分隔条可拖动改宽，宽度由 App 的 settings.railWidth 持有并写盘。
  */
 export default function Rail(props: Props) {
@@ -73,6 +74,11 @@ export default function Rail(props: Props) {
       data-collapsed={props.collapsed ? 'true' : undefined}
       style={props.collapsed ? undefined : { width: props.width }}
     >
+      {props.collapsed && (
+        <div className="rail__collapsed-head" onDoubleClick={onHeadDoubleClick}>
+          <BrandMark crop label="cmdpower" idPrefix="rail-brand-mark" />
+        </div>
+      )}
       <aside id="sessions-sidebar" className="rail" aria-label="会话栏" data-testid="rail" hidden={props.collapsed}>
         <div className="rail__head" onDoubleClick={onHeadDoubleClick}>
           <BrandLockup />

@@ -530,3 +530,50 @@ test('会话栏宽度：拖动夹在 220–320、落盘、重启恢复，折叠�
     await rm(userData, { recursive: true, force: true })
   }
 })
+
+test('会话栏整栏收起时在顶部显示无字品牌标，展开后仍是完整品牌锁版', async () => {
+  test.setTimeout(120_000)
+  const userData = await mkdtemp(join(tmpdir(), 'cmdpower-rail-brand-'))
+  const app = await launch(userData)
+  try {
+    const page = await app.firstWindow()
+    const lockup = page.getByTestId('brand-lockup')
+    await expect(lockup).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.rail-column')).toContainText('cmdpower')
+
+    await page.getByRole('button', { name: '收起会话栏' }).click()
+    await expect(rail(page)).toBeHidden()
+    await expect(lockup).toBeHidden()
+    await expect.poll(() => railWidth(page), { timeout: 10_000 }).toBeCloseTo(56, 0)
+
+    const mark = page.getByRole('img', { name: 'cmdpower' })
+    await expect(mark).toBeVisible()
+    await expect(mark.locator('text')).toHaveCount(0)
+    await expect(mark).toHaveAttribute('data-testid', 'rail-brand-mark')
+    await expect
+      .poll(() => page.locator('.rail-column').evaluate((element) => (element as HTMLElement).innerText))
+      .not.toContain('cmdpower')
+
+    const railBox = await railColumn(page).boundingBox()
+    const markBox = await mark.boundingBox()
+    if (!railBox || !markBox) throw new Error('窄栏或品牌标没有 boundingBox')
+    expect(markBox.y).toBeGreaterThanOrEqual(railBox.y)
+    expect(markBox.y + markBox.height).toBeLessThan(railBox.y + 52)
+    expect(Math.abs(markBox.x + markBox.width / 2 - (railBox.x + railBox.width / 2))).toBeLessThanOrEqual(1)
+
+    // 新实例隔离 SVG id，不抢占终端水印依赖的现有渐变定义。
+    const markFill = await mark.locator(':scope > rect').first().getAttribute('fill')
+    expect(markFill).toBe('url(#rail-brand-mark-glass)')
+    await expect(page.locator('#rail-brand-mark-glass')).toHaveCount(1)
+    await expect(page.locator('#brand-mark-glass').first()).toBeAttached()
+
+    await page.getByRole('button', { name: '展开会话栏' }).click()
+    await expect(rail(page)).toBeVisible()
+    await expect(lockup).toBeVisible()
+    await expect(page.getByTestId('rail-brand-mark')).toHaveCount(0)
+    await expect(page.locator('.rail-column')).toContainText('cmdpower')
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})

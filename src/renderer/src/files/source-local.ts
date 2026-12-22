@@ -80,6 +80,10 @@ export function createLocalSource(input: { root: string }): FileSource {
     kind: 'local',
     root,
     list: async (path) => (await api.localFs.listDir(path)).map(toLocalTreeEntry),
+    readDocument: (path) => api.localFs.readDocument(path),
+    saveText: async (path, text, format) => {
+      await api.localFs.saveText(path, text, format)
+    },
     mkdir: async (path) => {
       await api.localFs.mkdir(path)
     },

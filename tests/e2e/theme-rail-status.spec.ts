@@ -563,3 +563,31 @@ test('品牌锁版：浅色只把 cmdpower 字标换成深墨到深青绿渐变�
     await rm(userData, { recursive: true, force: true, maxRetries: 3 })
   }
 })
+
+test('会话栏收起态无字品牌标在浅色主题下保持原色', async () => {
+  test.setTimeout(180_000)
+  const userData = await mkdtemp(join(tmpdir(), 'cmdpower-theme-rail-mark-'))
+  const app = await launchThemeApp(userData)
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: '收起会话栏' }).click()
+    const mark = page.getByRole('img', { name: 'cmdpower' })
+    await expect(mark).toBeVisible()
+    const readMarkColors = () =>
+      page.evaluate(() =>
+        ['rail-brand-mark-glass', 'rail-brand-mark-edge', 'rail-brand-mark-wave'].map((id) =>
+          Array.from(document.querySelectorAll(`#${id} stop`)).map((stop) => getComputedStyle(stop).stopColor),
+        ),
+      )
+    const dark = await readMarkColors()
+    await selectTheme(page, 'light', { close: true })
+    const light = await readMarkColors()
+    expect(light).toEqual(dark)
+    expect(light[0]?.[0]).toBe('rgb(89, 200, 255)')
+    expect(light[2]?.[2]).toBe('rgb(181, 43, 255)')
+  } finally {
+    await app.close()
+    await rm(userData, { recursive: true, force: true, maxRetries: 3 })
+  }
+})

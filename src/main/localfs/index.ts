@@ -1,7 +1,19 @@
-import { lstat, mkdir as makeDirectory, readdir, rename as renamePath, rmdir, stat, unlink, writeFile as createFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir as makeDirectory,
+  readFile as readFileBytes,
+  readdir,
+  rename as renamePath,
+  rmdir,
+  stat,
+  unlink,
+  writeFile as createFile,
+  writeFile as overwriteFileBytes,
+} from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { LocalEntryDto } from '../../shared/ipc'
+import { FileDocumentError, FILE_DOCUMENT_LIMIT } from '../fs/document'
 
 export type LocalFsErrorCode =
   | 'E_LOCALFS_PATH'
@@ -106,6 +118,23 @@ export async function writeFile(path: string): Promise<void> {
   return run(async () => {
     await createFile(path, '', { flag: 'wx' })
   })
+}
+
+/** 读取已有普通文件；超过上限时由主进程文档规则给出稳定错误，不截断。 */
+export async function readRegularFile(path: string): Promise<Buffer> {
+  assertAbsolutePath(path)
+  const info = await run(() => stat(path))
+  if (!info.isFile()) throw new LocalFsError('E_LOCALFS_TYPE', `只能打开普通文件：${path}`)
+  if (info.size > FILE_DOCUMENT_LIMIT) throw new FileDocumentError('E_DOCUMENT_TOO_LARGE')
+  return run(() => readFileBytes(path))
+}
+
+/** 只覆盖仍存在的普通文件，不因路径丢失而悄悄新建文件。 */
+export async function overwriteRegularFile(path: string, data: Uint8Array): Promise<void> {
+  assertAbsolutePath(path)
+  const info = await run(() => stat(path))
+  if (!info.isFile()) throw new LocalFsError('E_LOCALFS_TYPE', `只能保存普通文件：${path}`)
+  await run(() => overwriteFileBytes(path, data))
 }
 
 export async function rename(from: string, to: string): Promise<void> {

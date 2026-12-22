@@ -10,6 +10,8 @@ import {
   type FsHomeDirResult,
   type FsPickDownloadDirResult,
   type FsPickUploadResult,
+  type FsSaveTextInput,
+  type FileDocumentDto,
   type FsUploadBytesInput,
   type GitStatusDto,
   type GitStatusInput,
@@ -22,6 +24,7 @@ import {
   type KnownHostDto,
   type LocalEntryDto,
   type LocalFsHomeDirResult,
+  type LocalFsSaveTextInput,
   type MetricsTarget,
   type MetricsUpdateEvent,
   type RemoteEntryDto,
@@ -126,6 +129,9 @@ const api = {
     ipcRenderer.invoke(IPC.fsHomeDir, sessionId),
   listDir: (sessionId: string, path: string): Promise<IpcResult<RemoteEntryDto[]>> =>
     ipcRenderer.invoke(IPC.fsListDir, { sessionId, path }),
+  readDocument: (sessionId: string, path: string): Promise<IpcResult<FileDocumentDto>> =>
+    ipcRenderer.invoke(IPC.fsReadDocument, { sessionId, path }),
+  saveText: (input: FsSaveTextInput): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.fsSaveText, input),
   mkdir: (sessionId: string, path: string): Promise<IpcResult<null>> =>
     ipcRenderer.invoke(IPC.fsMkdir, { sessionId, path }),
   rename: (sessionId: string, from: string, to: string): Promise<IpcResult<null>> =>
@@ -175,6 +181,10 @@ const api = {
     listDir: (path: string): Promise<IpcResult<LocalEntryDto[]>> =>
       ipcRenderer.invoke(IPC.localFsListDir, { path }),
     mkdir: (path: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.localFsMkdir, { path }),
+    readDocument: (path: string): Promise<IpcResult<FileDocumentDto>> =>
+      ipcRenderer.invoke(IPC.localFsReadDocument, { path }),
+    saveText: (input: LocalFsSaveTextInput): Promise<IpcResult<null>> =>
+      ipcRenderer.invoke(IPC.localFsSaveText, input),
     writeFile: (path: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.localFsWriteFile, { path }),
     rename: (from: string, to: string): Promise<IpcResult<null>> =>
       ipcRenderer.invoke(IPC.localFsRename, { from, to }),

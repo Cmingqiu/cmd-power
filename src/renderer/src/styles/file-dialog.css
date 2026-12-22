@@ -1,0 +1,126 @@
+/* 文件弹框沿用共享弹框外壳，只负责更宽的阅读区与独立滚动的正文。 */
+
+.dialog--file {
+  width: min(900px, 100%);
+  height: min(700px, 86vh);
+}
+
+.dialog--file .dialog__body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.file-dialog {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-dialog__path {
+  flex: none;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-4);
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-dialog__state {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.file-dialog__error {
+  color: var(--err);
+}
+
+.file-dialog__notice,
+.file-dialog__alert {
+  flex: none;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--ui-text-12);
+}
+
+.file-dialog__notice {
+  background: var(--ok-wash, var(--accent-wash));
+  color: var(--ok);
+}
+
+.file-dialog__alert {
+  background: var(--err-wash);
+  color: var(--err);
+}
+
+.file-dialog__preview {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 18px 24px 24px;
+  overflow: auto;
+  background: var(--bg-inset);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-12-5);
+  line-height: 1.65;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.dialog--file .file-dialog__editor {
+  flex: 1;
+  min-height: 0;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 18px 24px 24px;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-inset);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-12-5);
+  line-height: 1.65;
+  tab-size: 4;
+  resize: none;
+  white-space: pre;
+  overflow: auto;
+}
+
+.dialog--file .file-dialog__editor:focus {
+  border: 0;
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
+}
+
+.file-dialog__preview:focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.file-dialog__image-wrap {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px 24px 24px;
+  overflow: auto;
+  background: var(--bg-inset);
+}
+
+.file-dialog__image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
