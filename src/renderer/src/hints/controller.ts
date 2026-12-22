@@ -428,23 +428,20 @@ export class HintsController {
     return this.sshSession ? this.ssh.predictedLine : this.echo.line
   }
 
-  private isVisible(): boolean {
-    if (this.sshSession) {
-      return (
-        this.enabled &&
-        !this.alternate &&
-        sshCanShowHints(this.ssh) &&
-        this.ssh.predictedLine !== this.suppressedLine &&
-        this.entries.length > 0
-      )
-    }
+  private canDisplay(line: string): boolean {
+    const confirmed = this.sshSession
+      ? !this.alternate && sshCanShowHints(this.ssh)
+      : canShowHints(this.echo)
     return (
       this.enabled &&
-      canShowHints(this.echo) &&
-      this.echo.line.length > 0 &&
-      this.echo.line !== this.suppressedLine &&
-      this.entries.length > 0
+      confirmed &&
+      line.length > 0 &&
+      line !== this.suppressedLine
     )
+  }
+
+  private isVisible(): boolean {
+    return this.entries.length > 0 && this.canDisplay(this.activeLine)
   }
 
   private cappedEntries(): CandidateEntry[] {
@@ -576,17 +573,7 @@ export class HintsController {
 
   private recompute(): void {
     const line = this.activeLine
-    const showable = this.sshSession
-      ? this.enabled &&
-        !this.alternate &&
-        sshCanShowHints(this.ssh) &&
-        line.length > 0 &&
-        line !== this.suppressedLine
-      : this.enabled &&
-        canShowHints(this.echo) &&
-        line.length > 0 &&
-        line !== this.suppressedLine
-    if (!showable) {
+    if (!this.canDisplay(line)) {
       this.entries = []
       this.selected = 0
       this.emit()
