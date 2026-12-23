@@ -40,6 +40,7 @@ import {
   type SettingsPatch,
   type TerminalPortHandoff,
   type TransferProgress,
+  type UpdateState,
   type WindowMaximizedEvent,
 } from '../shared/ipc'
 
@@ -208,6 +209,17 @@ const api = {
       ipcRenderer.on(IPC.metricsUpdate, listener)
       return () => {
         ipcRenderer.removeListener(IPC.metricsUpdate, listener)
+      }
+    },
+  },
+  updates: {
+    getState: (): Promise<IpcResult<UpdateState>> => ipcRenderer.invoke(IPC.updatesGetState),
+    check: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesCheck),
+    onState: (handler: (state: UpdateState) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, state: UpdateState): void => handler(state)
+      ipcRenderer.on(IPC.updatesState, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.updatesState, listener)
       }
     },
   },

@@ -55,11 +55,14 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
     await expect(toggle).toBeVisible()
     await expect(toggle).toBeChecked()
 
-    // 本票只交付「关于」页与偏好：没有更新状态、检查按钮、外链、反馈与第三方许可。
-    await expect(panel.getByRole('button')).toHaveCount(0)
+    // 本页只放应用信息、自动更新开关、更新状态与手动检查；没有外链、反馈、第三方许可或不可用的确认按钮。
+    await expect(panel.getByRole('button')).toHaveCount(1)
+    await expect(panel.getByRole('button', { name: '检查更新' })).toBeVisible()
+    await expect(panel.getByTestId('about-update-status')).toBeVisible()
+    await expect(panel.getByTestId('about-update-status')).not.toBeEmpty()
     await expect(panel.locator('a')).toHaveCount(0)
     const panelText = await panel.innerText()
-    for (const forbidden of ['检查更新', '更新状态', '反馈', '许可']) {
+    for (const forbidden of ['反馈', '许可']) {
       expect(panelText, `关于面板不应包含「${forbidden}」`).not.toContain(forbidden)
     }
 
@@ -100,7 +103,7 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
   }
 })
 
-test('关于CmdPower：深浅主题与三档尺寸下不溢出且名称、版本、开关完整可见', async () => {
+test('关于CmdPower：深浅主题与三档尺寸下不溢出且名称、版本、状态、开关与检查按钮完整可见', async () => {
   test.setTimeout(180_000)
   const userData = await mkdtemp(join(tmpdir(), 'cmdpower-settings-about-layout-'))
   let app: ElectronApplication | undefined
@@ -137,6 +140,8 @@ test('关于CmdPower：深浅主题与三档尺寸下不溢出且名称、版本
         await expect(panel.getByTestId('about-app-name')).toBeInViewport()
         await expect(panel.getByTestId('about-version')).toBeInViewport()
         await expect(panel.getByLabel('自动更新')).toBeInViewport()
+        await expect(panel.getByTestId('about-update-status')).toBeInViewport()
+        await expect(panel.getByRole('button', { name: '检查更新' })).toBeInViewport()
         await expect(panel.getByText('应用名称', { exact: true })).toBeInViewport()
         await expect(panel.getByText('当前版本', { exact: true })).toBeInViewport()
 

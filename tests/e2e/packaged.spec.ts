@@ -27,6 +27,8 @@ test.describe('打包产物冒烟', () => {
         ...process.env,
         CMDPOWER_USER_DATA: userData,
         CMDPOWER_NO_WEBGL: '1',
+        // 打包冒烟也走假更新后端，绝不在测试里访问真实 GitHub Releases。
+        CMDPOWER_TEST_UPDATE: '1',
         USERPROFILE: userData,
         HOME: userData,
       },
@@ -77,6 +79,7 @@ test.describe('打包产物冒烟', () => {
         ...process.env,
         CMDPOWER_USER_DATA: userData,
         CMDPOWER_NO_WEBGL: '1',
+        CMDPOWER_TEST_UPDATE: '1',
         USERPROFILE: userData,
         HOME: userData,
       },

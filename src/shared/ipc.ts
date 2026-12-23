@@ -63,6 +63,9 @@ export const IPC = {
   gitStatus: 'git:status',
   metricsSetTarget: 'metrics:setTarget',
   metricsUpdate: 'metrics:update',
+  updatesGetState: 'updates:getState',
+  updatesCheck: 'updates:check',
+  updatesState: 'updates:state',
 } as const
 
 /** 终端数据面的端口通道名（main → preload → 渲染进程主世界）。 */
@@ -75,6 +78,22 @@ export type MetricsUpdateEvent = SystemMetrics
 export type WindowMaximizedEvent = {
   maximized: boolean
 }
+
+/** 主进程持有的唯一更新状态；跨进程每次都发完整快照。 */
+export type UpdateState =
+  | { phase: 'idle' }
+  | { phase: 'checking' }
+  | { phase: 'up-to-date' }
+  | { phase: 'available'; version: string }
+  | { phase: 'downloading'; version: string; percent: number }
+  | { phase: 'safety'; version: string; next: 'download' | 'install' }
+  | { phase: 'countdown'; version: string; seconds: number }
+  | { phase: 'ready'; version: string }
+  | { phase: 'installing'; version: string }
+  | { phase: 'error'; stage: 'check' | 'download' | 'install'; message: string; version?: string }
+
+/** 渲染层持续上报的安全计数；任一大于零即视为 blocked。 */
+export type UpdateBlockers = { connectedTerminals: number; unsavedDrafts: number }
 
 export type AuthKind = 'password' | 'privateKey' | 'keyboardInteractive'
 

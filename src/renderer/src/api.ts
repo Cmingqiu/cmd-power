@@ -17,6 +17,7 @@ import type {
   SessionSnapshot,
   SettingsPatch,
   TextFileFormat,
+  UpdateState,
   WindowMaximizedEvent,
 } from '../../shared/ipc'
 
@@ -95,6 +96,11 @@ export const api = {
     setTarget: (target: MetricsTarget): Promise<null> => unwrap(window.cmdpower.metrics.setTarget(target)),
     onUpdate: (handler: (metrics: MetricsUpdateEvent) => void): (() => void) =>
       window.cmdpower.metrics.onUpdate(handler),
+  },
+  updates: {
+    getState: (): Promise<UpdateState> => unwrap(window.cmdpower.updates.getState()),
+    check: (): Promise<null> => unwrap(window.cmdpower.updates.check()),
+    onState: (handler: (state: UpdateState) => void): (() => void) => window.cmdpower.updates.onState(handler),
   },
   hasActiveTransfers: (sessionId: string): Promise<number> =>
     unwrap(window.cmdpower.hasActiveTransfers(sessionId)).then((result) => result.active),

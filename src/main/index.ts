@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, session, shell } from 'electron'
+import { IPC } from '../shared/ipc'
 import { createSafeStorageCipher } from './cipher'
 import { HostCatalog } from './hosts/catalog'
 import { knownHostsPath, registerIpc } from './ipc'
@@ -9,6 +10,11 @@ import { HostsStore } from './store/hosts'
 import { HistoryStore } from './store/history'
 import { SessionStateStore } from './store/session-state'
 import { SettingsStore } from './store/settings'
+import { createElectronUpdateBackend } from './updates/electron-backend'
+import { createFakeUpdateBackend, fakeUpdateTiming } from './updates/fake-backend'
+import { createNoopUpdateBackend } from './updates/noop-backend'
+import { createUpdateNotifier } from './updates/notifications'
+import { UpdateService } from './updates/service'
 import { createMainWindow, registerWindowIpc } from './window'
 import { applyWindowTheme } from './window-theme'
 
@@ -28,6 +34,7 @@ const PRODUCTION_CSP = [
 if (process.env['CMDPOWER_USER_DATA']) {
   app.setPath('userData', process.env['CMDPOWER_USER_DATA'])
 }
+if (process.platform === 'win32') app.setAppUserModelId('dev.cmdpower.app')
 
 let mainWindow: BrowserWindow | undefined
 let disposeServices: (() => void) | undefined
@@ -87,6 +94,34 @@ app.whenReady().then(async () => {
   // 建窗前拿到已保存的应用主题：窗口底色与 preload 首帧都以它为准。
   const saved = await settings.read().catch(() => undefined)
   applyWindowTheme(undefined, saved?.theme ?? 'dark')
+  // 假后端只在 main 入口由显式环境变量选择；生产（已打包且未设测试变量）才接真实 electron-updater。
+  const fakeUpdates = process.env['CMDPOWER_TEST_UPDATE'] === '1'
+  const updateBackend = fakeUpdates
+    ? createFakeUpdateBackend(process.env)
+    : app.isPackaged
+      ? createElectronUpdateBackend()
+      : createNoopUpdateBackend()
+  const notifyUpdate = createUpdateNotifier({ getWindow: () => mainWindow, enabled: !fakeUpdates })
+  const updates = new UpdateService({
+    backend: updateBackend,
+    autoUpdateEnabled: saved?.autoUpdate ?? true,
+    ...(fakeUpdates ? fakeUpdateTiming(process.env) : {}),
+    onState: (state) => {
+      try {
+        notifyUpdate(state)
+      } catch {
+        // 系统通知异常不能打断更新状态机与界面的状态推送。
+      }
+      const window = mainWindow
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
+        try {
+          window.webContents.send(IPC.updatesState, state)
+        } catch {
+          // 窗口正在销毁时忽略；渲染层重新挂载会用 getState 拿完整快照。
+        }
+      }
+    },
+  })
   const catalog = new HostCatalog({ hosts, aliasesFile: join(userData, 'config-aliases.json') })
   const knownHosts = new KnownHostsFile(knownHostsPath())
   const pool = new SshPool()
@@ -98,11 +133,13 @@ app.whenReady().then(async () => {
     catalog,
     knownHosts,
     pool,
+    updates,
     getWindow: () => mainWindow,
   })
   flushSessionState = services.flushSessionState
   disposeServices = () => {
     services.dispose()
+    updates.dispose()
     pool.dispose()
     flushSessionState = undefined
   }
@@ -112,6 +149,7 @@ app.whenReady().then(async () => {
   mainWindow.on('closed', () => {
     mainWindow = undefined
   })
+  updates.start()
 
   if (process.env['CMDPOWER_DEBUG']) {
     // 心跳：如果主进程事件循环被卡住，这个日志会停。

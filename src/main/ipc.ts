@@ -47,6 +47,7 @@ import {
   type TerminalPortCommand,
   type TerminalPortMessage,
   type TransferProgress,
+  type UpdateState,
 } from '../shared/ipc'
 import { decodeDocument, encodeTextDocument, FILE_DOCUMENT_LIMIT, FileDocumentError } from './fs/document'
 import { uniqueName } from './fs/unique-name'
@@ -74,6 +75,7 @@ import type { HistoryStore } from './store/history'
 import { normalizeSessionSnapshot, type SessionStateStore } from './store/session-state'
 import type { SettingsStore } from './store/settings'
 import { applyWindowTheme } from './window-theme'
+import type { UpdateService } from './updates/service'
 
 export type IpcDependencies = {
   hosts: HostsStore
@@ -83,6 +85,7 @@ export type IpcDependencies = {
   knownHosts: KnownHostsFile
   pool: SshPool
   sessionState: SessionStateStore
+  updates: UpdateService
   getWindow: () => BrowserWindow | undefined
 }
 
@@ -500,7 +503,16 @@ export function registerIpc(deps: IpcDependencies): {
     // 字段级校验与回落由 SettingsStore 的 normalize 负责：手改坏的配置不会让应用起不来。
     const updated = await deps.settings.update(raw as SettingsPatch)
     applyWindowTheme(deps.getWindow(), updated.theme)
+    // 只有持久化成功后才同步调度：关闭自动更新立即停止后续自动检查，手动检查仍可用。
+    deps.updates.setAutoUpdateEnabled(updated.autoUpdate)
     return ok(updated)
+  })
+
+  ipcMain.handle(IPC.updatesGetState, (): IpcResult<UpdateState> => ok(deps.updates.getState()))
+
+  ipcMain.handle(IPC.updatesCheck, (): IpcResult<null> => {
+    void deps.updates.check()
+    return ok(null)
   })
 
   ipcMain.handle(IPC.sessionStateGet, async (): Promise<IpcResult<SessionSnapshot | null>> =>

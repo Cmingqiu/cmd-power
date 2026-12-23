@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { AppSettings, HostSummary, SettingsPatch, UiSize } from '../../shared/ipc'
+import type { AppSettings, HostSummary, SettingsPatch, UiSize, UpdateState } from '../../shared/ipc'
 import DialogShell from './DialogShell'
 import { api } from './api'
 import { LOCAL_HOST_ID } from './tabs'
+import { updateStatusText } from './updates/status'
 
 const OSC7_TEMPLATE = `PROMPT_COMMAND='printf "\\033]7;file://%s%s\\033\\\\" "$HOSTNAME" "$PWD"'`
 
@@ -30,6 +31,8 @@ type Props = {
   onClearHostHistory: (hostId: string) => void
   onKnownHosts: () => void
   onClose: () => void
+  updateState: UpdateState
+  onCheckUpdate: () => void
 }
 
 export default function SettingsDialog(props: Props) {
@@ -440,6 +443,15 @@ export default function SettingsDialog(props: Props) {
           <dt>当前版本</dt>
           <dd data-testid="about-version">{appInfo?.version ?? '—'}</dd>
         </div>
+        <div
+          className={`about-info__row${props.updateState.phase === 'error' ? ' about-info__row--error' : ''}`}
+          data-phase={props.updateState.phase}
+        >
+          <dt>更新状态</dt>
+          <dd data-testid="about-update-status" aria-live="polite">
+            {updateStatusText(props.updateState)}
+          </dd>
+        </div>
       </dl>
       <div className="settings-grid">
         <label className="settings-check">
@@ -450,6 +462,11 @@ export default function SettingsDialog(props: Props) {
           />
           自动更新
         </label>
+      </div>
+      <div className="settings-row">
+        <button type="button" onClick={props.onCheckUpdate} disabled={props.updateState.phase === 'checking'}>
+          检查更新
+        </button>
       </div>
     </section>
   )

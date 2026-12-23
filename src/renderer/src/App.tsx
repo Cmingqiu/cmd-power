@@ -43,6 +43,8 @@ import {
   setStatus,
 } from './tabs'
 import TerminalView from './terminal/TerminalView'
+import UpdateToast from './updates/UpdateToast'
+import { useUpdateUi } from './updates/useUpdateUi'
 
 /** 分隔条方向键每次微调的像素数。 */
 const RESIZE_STEP = 16
@@ -107,6 +109,7 @@ export default function App() {
   const [localRoot, setLocalRoot] = useState<string | undefined>(undefined)
   /** 会话栏宽度：拖动中随预览更新，松手/键盘/双击才写盘。 */
   const [railWidth, setRailWidth] = useState(DEFAULT_APP_SETTINGS.railWidth)
+  const updates = useUpdateUi()
 
   const historyRef = useRef(history)
   // ref 只给事件回调读：跟着 state 走，避免渲染期写 ref。
@@ -668,8 +671,12 @@ export default function App() {
             setKnownHostsOpen(true)
           }}
           onClose={() => setSettingsOpen(false)}
+          updateState={updates.state}
+          onCheckUpdate={updates.check}
         />
       )}
+
+      <UpdateToast state={updates.state} dismissedVersion={updates.dismissedVersion} onLater={updates.dismiss} />
 
       {knownHostsOpen && <KnownHostsDialog onClose={() => setKnownHostsOpen(false)} />}
 
