@@ -14,6 +14,7 @@ import { createElectronUpdateBackend } from './updates/electron-backend'
 import { createFakeUpdateBackend, fakeUpdateCountdownSeconds, fakeUpdateTiming } from './updates/fake-backend'
 import { createNoopUpdateBackend } from './updates/noop-backend'
 import { createUpdateNotifier } from './updates/notifications'
+import { PendingUpdateStore } from './updates/pending-store'
 import { UpdateService } from './updates/service'
 import { createMainWindow, registerWindowIpc } from './window'
 import { applyWindowTheme } from './window-theme'
@@ -97,7 +98,7 @@ app.whenReady().then(async () => {
   // 假后端只在 main 入口由显式环境变量选择；生产（已打包且未设测试变量）才接真实 electron-updater。
   const fakeUpdates = process.env['CMDPOWER_TEST_UPDATE'] === '1'
   const updateBackend = fakeUpdates
-    ? createFakeUpdateBackend(process.env)
+    ? createFakeUpdateBackend(process.env, { cacheDir: join(userData, 'fake-update-cache') })
     : app.isPackaged
       ? createElectronUpdateBackend()
       : createNoopUpdateBackend()
@@ -105,6 +106,8 @@ app.whenReady().then(async () => {
   const updates = new UpdateService({
     backend: updateBackend,
     autoUpdateEnabled: saved?.autoUpdate ?? true,
+    pendingStore: new PendingUpdateStore(userData),
+    currentVersion: app.getVersion(),
     ...(fakeUpdates
       ? { ...fakeUpdateTiming(process.env), countdownSeconds: fakeUpdateCountdownSeconds(process.env) }
       : {}),

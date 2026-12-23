@@ -1,6 +1,8 @@
+import { statSync } from 'node:fs'
 import type { UpdateBlockers, UpdateState } from '../../shared/ipc'
 import type { UpdateBackend } from './backend'
 import { readableUpdateError } from './error'
+import type { PendingUpdate, PendingUpdateStoreLike } from './pending-store'
 
 export const DEFAULT_FIRST_CHECK_DELAY_MS = 5000
 export const DEFAULT_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
@@ -10,10 +12,53 @@ function sanitizeCount(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
 }
 
+type VersionTriple = [number, number, number]
+
+function versionTriple(version: string): VersionTriple | null {
+  const withoutBuild = version.split('+', 1)[0]?.replace(/^v/, '') ?? ''
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(withoutBuild)
+  if (!match) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+function compareTriples(left: VersionTriple, right: VersionTriple): number {
+  for (let index = 0; index < 3; index++) {
+    const difference = left[index]! - right[index]!
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+function normalizedVersion(version: string): string {
+  return version.split('+', 1)[0]?.replace(/^v/, '') ?? ''
+}
+
+/** 当前应用版本可能带预发布后缀，只比较开头的三段数字。 */
+function currentVersionTriple(version: string): VersionTriple | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version)
+  if (!match) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+function isNewerThanCurrent(version: string, currentVersion: string): boolean {
+  const candidate = versionTriple(version)
+  if (!candidate) return false
+  const current = currentVersionTriple(currentVersion)
+  return current === null || compareTriples(candidate, current) > 0
+}
+
+function isUsableInstallerFile(path: string): boolean {
+  try {
+    const stats = statSync(path)
+    return stats.isFile() && stats.size > 0
+  } catch {
+    return false
+  }
+}
+
 /** 只接受正式稳定版：带预发布后缀（-beta/-rc）的版本不进入可用更新。 */
 export function isStableVersion(version: string): boolean {
-  const withoutBuild = version.split('+', 1)[0]?.replace(/^v/, '') ?? ''
-  return /^\d+\.\d+\.\d+$/.test(withoutBuild)
+  return versionTriple(version) !== null
 }
 
 export type UpdateServiceOptions = {
@@ -25,6 +70,10 @@ export type UpdateServiceOptions = {
   countdownSeconds?: number
   /** 安装启动前的既有退出前落盘流程；失败时与普通退出一致，仍继续安装。 */
   beforeInstall?: () => Promise<void> | void
+  /** 跨启动的已下载待安装记录；未注入时只保留进程内的 ready 行为。 */
+  pendingStore?: PendingUpdateStoreLike
+  /** 当前应用版本，用于判定待安装记录是否已过期；默认 0.0.0（没有版本信息时接受任何稳定版）。 */
+  currentVersion?: string
 }
 
 /** 检查/更新流程编排。不 import Electron，时钟与后端均由外部注入。 */
@@ -39,6 +88,7 @@ export class UpdateService {
   private readonly firstCheckDelayMs: number
   private readonly intervalMs: number
   private readonly countdownSeconds: number
+  private readonly currentVersion: string
   private readonly unsubscribe: (() => void)[] = []
   private downloadToken = 0
   private installToken = 0
@@ -46,6 +96,8 @@ export class UpdateService {
   private installAuthorized = false
   /** 安全确认框里的第二次确认：下载完成后直接安装，不再倒计时或确认。 */
   private safetyConfirmed = false
+  /** 本进程里真正收到过下载完成事件的版本；跨启动恢复的 ready 还没有这个标记，安装前必须先让后端装载缓存。 */
+  private downloadedVersion: string | null = null
   /** 渲染层上报的最新工作现场计数；主进程只在关键节点读取，不据此清空当前状态。 */
   private blockers: UpdateBlockers = { connectedTerminals: 0, unsavedDrafts: 0 }
 
@@ -53,12 +105,13 @@ export class UpdateService {
     this.autoUpdateEnabled = options.autoUpdateEnabled
     this.firstCheckDelayMs = options.firstCheckDelayMs ?? DEFAULT_FIRST_CHECK_DELAY_MS
     this.intervalMs = options.intervalMs ?? DEFAULT_CHECK_INTERVAL_MS
+    this.currentVersion = options.currentVersion ?? '0.0.0'
     const countdownSeconds = options.countdownSeconds ?? DEFAULT_COUNTDOWN_SECONDS
     this.countdownSeconds =
       Number.isFinite(countdownSeconds) && countdownSeconds > 0 ? Math.floor(countdownSeconds) : DEFAULT_COUNTDOWN_SECONDS
     this.unsubscribe.push(
       options.backend.onProgress((percent) => this.handleProgress(percent)),
-      options.backend.onDownloaded((version) => this.handleDownloaded(version)),
+      options.backend.onDownloaded((info) => this.handleDownloaded(info.version, info.downloadedFile)),
       options.backend.onError((error) => this.handleBackendError(error)),
     )
   }
@@ -67,9 +120,9 @@ export class UpdateService {
     return this.state
   }
 
-  /** 手动检查：不受自动更新开关限制，但忙碌中（含检查在途）忽略。 */
+  /** 手动检查：不受自动更新开关限制；忙碌中（含检查在途）与已下载待安装时忽略。 */
   async check(): Promise<void> {
-    if (this.disposed || this.isBusy()) return
+    if (this.disposed || this.isBusy() || this.state.phase === 'ready') return
     await this.runCheck()
   }
 
@@ -98,6 +151,11 @@ export class UpdateService {
       return
     }
     this.clearCountdownTimer()
+    if (!this.hasDownloadedInProcess(version)) {
+      // 跨启动恢复的 ready 尚未把缓存挂到 electron-updater helper 上：先校验/重下，完成后直接安装。
+      this.startDownload(version)
+      return
+    }
     void this.installNow(version)
   }
 
@@ -146,7 +204,16 @@ export class UpdateService {
     }
     this.installAuthorized = true
     this.safetyConfirmed = false
+    if (!this.hasDownloadedInProcess(this.state.version)) {
+      // 跨启动 ready 首次安装：这次点击同时授权校验缓存与缓存缺失/损坏时的重新下载。
+      this.startDownload(this.state.version)
+      return
+    }
     this.startCountdown(this.state.version)
+  }
+
+  private hasDownloadedInProcess(version: string): boolean {
+    return this.downloadedVersion === version
   }
 
   /** 失败后只由用户或后续检查再次触发；重试下载沿用同一版本授权，重试安装重新走倒计时。 */
@@ -262,14 +329,50 @@ export class UpdateService {
     try {
       const outcome = await this.options.backend.checkForUpdates()
       if (this.disposed) return
-      if (outcome.kind === 'available' && isStableVersion(outcome.version)) {
-        this.setState({ phase: 'available', version: outcome.version })
-      } else {
-        this.setState({ phase: 'up-to-date' })
+      const pending = this.readPending()
+      const offered =
+        outcome.kind === 'available' &&
+        isStableVersion(outcome.version) &&
+        isNewerThanCurrent(outcome.version, this.currentVersion)
+      if (offered) {
+        if (pending && this.isUsablePending(pending, outcome.version)) {
+          this.setState({ phase: 'ready', version: pending.version })
+        } else {
+          if (pending) this.clearPending()
+          this.setState({ phase: 'available', version: outcome.version })
+        }
+        return
       }
+      if (pending) this.clearPending()
+      this.setState({ phase: 'up-to-date' })
     } catch (error) {
       if (this.disposed) return
       this.setState({ phase: 'error', stage: 'check', message: readableUpdateError(error) })
+    }
+  }
+
+  private isUsablePending(record: PendingUpdate, offeredVersion: string): boolean {
+    return (
+      isStableVersion(record.version) &&
+      normalizedVersion(record.version) === normalizedVersion(offeredVersion) &&
+      isNewerThanCurrent(record.version, this.currentVersion) &&
+      isUsableInstallerFile(record.downloadedFile)
+    )
+  }
+
+  private readPending(): PendingUpdate | null {
+    try {
+      return this.options.pendingStore?.read() ?? null
+    } catch {
+      return null
+    }
+  }
+
+  private clearPending(): void {
+    try {
+      this.options.pendingStore?.clear()
+    } catch {
+      // 清理失败不影响检查结果与后续流程。
     }
   }
 
@@ -296,12 +399,27 @@ export class UpdateService {
     this.setState({ ...this.state, percent: next })
   }
 
-  private handleDownloaded(version: string): void {
-    if (this.disposed || this.state.phase !== 'downloading' || this.state.version !== version) return
-    this.finishDownload(version, this.downloadToken)
+  private handleDownloaded(version: string, downloadedFile: string): void {
+    if (this.disposed) return
+    if (this.state.phase === 'downloading' && this.state.version === version) {
+      this.finishDownload(version, this.downloadToken, downloadedFile)
+      return
+    }
+    // downloadPromise 先 resolve 时状态已推进：迟到的完成事件只补写记录，不再重复转移状态。
+    const state = this.state
+    if (
+      (state.phase === 'countdown' ||
+        state.phase === 'ready' ||
+        state.phase === 'safety' ||
+        state.phase === 'installing') &&
+      state.version === version &&
+      this.hasDownloadedInProcess(version)
+    ) {
+      this.persistPending(version, downloadedFile)
+    }
   }
 
-  private finishDownload(version: string, token: number): void {
+  private finishDownload(version: string, token: number, downloadedFile?: string): void {
     if (
       this.disposed ||
       token !== this.downloadToken ||
@@ -310,6 +428,9 @@ export class UpdateService {
     ) {
       return
     }
+    // 写盘必须发生在任何安装/倒计时之前，且同步完成：直接安装路径不能因异步写丢失待安装记录。
+    this.persistPending(version, downloadedFile)
+    this.downloadedVersion = version
     // 关闭自动更新撤销的是尚未开始的自动安装；手动开关关闭时的显式确认仍能走倒计时。
     if (!this.installAuthorized) {
       this.safetyConfirmed = false
@@ -338,6 +459,8 @@ export class UpdateService {
     ) {
       return
     }
+    // 下载失败（含跨启动校验缓存失败）后不能把旧安装包当待安装；成功后重试会重新写入记录。
+    this.clearPending()
     this.setState({ phase: 'error', stage: 'download', message: readableUpdateError(error), version })
   }
 
@@ -345,6 +468,19 @@ export class UpdateService {
     if (this.disposed) return
     if (this.state.phase === 'downloading') this.failDownload(error, this.state.version, this.downloadToken)
     else if (this.state.phase === 'installing') this.failInstall(error, this.state.version)
+  }
+
+  /** 下载完成后尽快持久化；已有一模一样的记录时跳过写入，事件与 Promise 重复报完成也只写一次。 */
+  private persistPending(version: string, downloadedFile: string | undefined): void {
+    const store = this.options.pendingStore
+    if (!store || !downloadedFile) return
+    try {
+      const existing = store.read()
+      if (existing && existing.version === version && existing.downloadedFile === downloadedFile) return
+      store.write({ version, downloadedFile })
+    } catch {
+      // 待安装记录写失败不影响下载完成后的状态机。
+    }
   }
 
   private startCountdown(version: string): void {

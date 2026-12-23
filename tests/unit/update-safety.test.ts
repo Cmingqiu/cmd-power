@@ -11,7 +11,7 @@ class SafetyBackend implements UpdateBackend {
   private checkResponder: (call: number) => Promise<UpdateCheckOutcome> = async () => ({ kind: 'not-available' })
   private downloadResponder: (call: number) => Promise<void> = () => new Promise<void>(() => {})
   private readonly progressListeners = new Set<(percent: number) => void>()
-  private readonly downloadedListeners = new Set<(version: string) => void>()
+  private readonly downloadedListeners = new Set<(info: { version: string; downloadedFile: string }) => void>()
   private readonly errorListeners = new Set<(error: unknown) => void>()
 
   respondCheck(responder: (call: number) => Promise<UpdateCheckOutcome>): void {
@@ -42,7 +42,7 @@ class SafetyBackend implements UpdateBackend {
     return () => this.progressListeners.delete(listener)
   }
 
-  onDownloaded(listener: (version: string) => void): () => void {
+  onDownloaded(listener: (info: { version: string; downloadedFile: string }) => void): () => void {
     this.downloadedListeners.add(listener)
     return () => this.downloadedListeners.delete(listener)
   }
@@ -57,7 +57,7 @@ class SafetyBackend implements UpdateBackend {
   }
 
   emitDownloaded(version: string): void {
-    for (const listener of [...this.downloadedListeners]) listener(version)
+    for (const listener of [...this.downloadedListeners]) listener({ version, downloadedFile: '' })
   }
 
   emitError(error: unknown): void {

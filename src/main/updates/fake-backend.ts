@@ -1,4 +1,6 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type {
   UpdateBackend,
   UpdateCheckOutcome,
@@ -12,6 +14,11 @@ const FAKE_FIRST_CHECK_DELAY_MS = 100
 const FAKE_DOWNLOAD_MS = 600
 const FAKE_DOWNLOAD_STEPS = 4
 export const FAKE_UPDATE_VERSION = '9.9.9'
+
+export type FakeUpdateBackendOptions = {
+  /** 跨进程保留占位安装包的目录；主进程传 userData 下的固定目录，单测可传临时目录。 */
+  cacheDir?: string
+}
 
 function nonNegativeInt(raw: string | undefined, fallback: number): number {
   if (raw === undefined) return fallback
@@ -30,6 +37,20 @@ function appendLog(logPath: string | undefined, entry: Record<string, unknown>):
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function placeholderFile(cacheDir: string, version: string): string {
+  const safeVersion = version.replace(/[^0-9A-Za-z._-]/g, '_') || 'unknown'
+  return join(cacheDir, `cmdpower-fake-update-${safeVersion}.exe`)
+}
+
+function isUsableFile(path: string): boolean {
+  try {
+    const stats = statSync(path)
+    return stats.isFile() && stats.size > 0
+  } catch {
+    return false
+  }
 }
 
 /** 假模式的计时缩短到可测范围；可由仅测试环境变量覆盖，业务默认值仍在 service 中。 */
@@ -53,7 +74,10 @@ export function fakeUpdateCountdownSeconds(env: NodeJS.ProcessEnv): number {
  * 可把每次检查、下载进度与安装调用写入 CMDPOWER_TEST_UPDATE_LOG，便于 E2E 证明行为。
  * 安装只记录参数，不真正退出或启动安装器；失败以与 electron-updater 相同的 error 事件报告。
  */
-export function createFakeUpdateBackend(env: NodeJS.ProcessEnv = process.env): UpdateBackend {
+export function createFakeUpdateBackend(
+  env: NodeJS.ProcessEnv = process.env,
+  options: FakeUpdateBackendOptions = {},
+): UpdateBackend {
   const version = env['CMDPOWER_TEST_UPDATE_VERSION']?.trim() || FAKE_UPDATE_VERSION
   const failChecks = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_FAIL_CHECKS'], 0)
   const failDownloads = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_FAIL_DOWNLOADS'], 0)
@@ -65,6 +89,11 @@ export function createFakeUpdateBackend(env: NodeJS.ProcessEnv = process.env): U
     nonNegativeInt(env['CMDPOWER_TEST_UPDATE_DOWNLOAD_STEPS'], FAKE_DOWNLOAD_STEPS),
   )
   const logPath = env['CMDPOWER_TEST_UPDATE_LOG']
+  const cacheDir =
+    options.cacheDir ??
+    env['CMDPOWER_TEST_UPDATE_CACHE_DIR']?.trim() ??
+    mkdtempSync(join(tmpdir(), 'cmdpower-fake-update-cache-'))
+  const downloadedFile = placeholderFile(cacheDir, version)
   const progressListeners = new Set<UpdateProgressListener>()
   const downloadedListeners = new Set<UpdateDownloadedListener>()
   const errorListeners = new Set<UpdateErrorListener>()
@@ -91,6 +120,12 @@ export function createFakeUpdateBackend(env: NodeJS.ProcessEnv = process.env): U
     async downloadUpdate(): Promise<void> {
       downloads += 1
       const attempt = downloads
+      // 模拟 electron-updater 6.8.11：本机缓存有效时直接完成，不重新走网络下载步骤。
+      if (isUsableFile(downloadedFile)) {
+        log({ op: 'cache-hit', index: attempt, version, downloadedFile })
+        for (const listener of [...downloadedListeners]) listener({ version, downloadedFile })
+        return
+      }
       log({ op: 'download-start', index: attempt, version })
       const perStepMs = downloadMs / downloadSteps
       for (let step = 1; step <= downloadSteps; step++) {
@@ -105,8 +140,17 @@ export function createFakeUpdateBackend(env: NodeJS.ProcessEnv = process.env): U
           throw error
         }
       }
-      log({ op: 'download-done', index: attempt, version })
-      for (const listener of [...downloadedListeners]) listener(version)
+      try {
+        mkdirSync(cacheDir, { recursive: true })
+        writeFileSync(downloadedFile, `cmdpower fake installer ${version}\n`, 'utf8')
+      } catch {
+        log({ op: 'download-fail', index: attempt, version })
+        const error = new Error('模拟更新下载失败：无法写入安装包')
+        emitError(error)
+        throw error
+      }
+      log({ op: 'download-done', index: attempt, version, downloadedFile })
+      for (const listener of [...downloadedListeners]) listener({ version, downloadedFile })
     },
     quitAndInstall(silent: boolean, runAfter: boolean): void {
       installs += 1

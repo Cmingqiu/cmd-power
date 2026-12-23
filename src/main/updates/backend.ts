@@ -6,8 +6,9 @@ export type UpdateCheckOutcome =
   | { kind: 'available'; version: string }
   | { kind: 'not-available' }
 
+export type UpdateDownloadedInfo = { version: string; downloadedFile: string }
 export type UpdateProgressListener = (percent: number) => void
-export type UpdateDownloadedListener = (version: string) => void
+export type UpdateDownloadedListener = (info: UpdateDownloadedInfo) => void
 export type UpdateErrorListener = (error: unknown) => void
 
 export interface UpdateBackend {

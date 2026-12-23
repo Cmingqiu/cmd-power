@@ -25,7 +25,9 @@ export function createElectronUpdateBackend(): UpdateBackend {
     for (const listener of [...progressListeners]) listener(info.percent)
   })
   autoUpdater.on('update-downloaded', (info) => {
-    for (const listener of [...downloadedListeners]) listener(info.version)
+    for (const listener of [...downloadedListeners]) {
+      listener({ version: info.version, downloadedFile: info.downloadedFile })
+    }
   })
   // 检查/下载失败时 electron-updater 既 emit('error') 又拒绝 Promise；不挂监听会被当作未捕获异常。
   autoUpdater.on('error', (error) => {

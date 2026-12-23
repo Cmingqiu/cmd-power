@@ -79,10 +79,10 @@ describe('真实 electron-updater 适配器', () => {
     const updater = electronUpdaterMock.updater
     const backend = createElectronUpdateBackend()
     const percents: number[] = []
-    const downloaded: string[] = []
+    const downloaded: { version: string; downloadedFile: string }[] = []
     const errors: unknown[] = []
     const offProgress = backend.onProgress((percent) => percents.push(percent))
-    backend.onDownloaded((version) => downloaded.push(version))
+    backend.onDownloaded((info) => downloaded.push(info))
     backend.onError((error) => errors.push(error))
 
     updater.emit('download-progress', { percent: 37.5 })
@@ -90,7 +90,7 @@ describe('真实 electron-updater 适配器', () => {
     const failure = new Error('下载中断')
     updater.emit('error', failure)
     expect(percents).toEqual([37.5])
-    expect(downloaded).toEqual(['2.0.0'])
+    expect(downloaded).toEqual([{ version: '2.0.0', downloadedFile: 'C:\\tmp\\installer.exe' }])
     expect(errors).toEqual([failure])
 
     offProgress()
