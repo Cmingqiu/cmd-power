@@ -10,13 +10,15 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "build": "pnpm typecheck && electron-vite build && electron-builder --win nsis",
+    "build": "pnpm typecheck && electron-vite build && electron-builder --win nsis --publish never",
+    "release": "pnpm typecheck && electron-vite build && electron-builder --win nsis --publish always",
     "bundle": "electron-vite build && electron-builder --dir",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "electron-vite build && playwright test"
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "node-pty": "^1.1.0",
     "ssh2": "^1.17.0",
     "zod": "^4.6.7"
@@ -79,6 +81,15 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Cmingqiu",
+        "repo": "cmd-power",
+        "channel": "latest",
+        "releaseType": "release"
+      }
+    ]
   }
 }

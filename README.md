@@ -122,3 +122,15 @@ pnpm build
 ```
 
 错误码一览（界面文案由错误码决定）：`E_UNREACHABLE` 不可达、`E_PORT_REFUSED` 端口无服务、`E_AUTH_REJECTED` 认证失败、`E_KEY_UNREADABLE` 私钥不可读、`E_KEY_PASSPHRASE` 私钥口令错误、`E_METHOD_REJECTED` 认证方式被拒绝、`E_HOSTKEY_MISMATCH` 主机公钥变化（已阻断）、`E_LOCAL_SHELL` 本地终端启动失败、`E_UNKNOWN` 未知。
+
+## 发布
+
+发布走 [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` tag 或在 Actions 里手动触发 `Release`，在 `windows-latest` 上用 Node 24 + pnpm 执行 typecheck/lint/test，再由 `pnpm release` 构建 Windows x64 NSIS 安装包并上传到 GitHub Releases `Cmingqiu/cmd-power`（正式 release，非 draft/prerelease）。令牌只用工作流自带的 `GITHUB_TOKEN`（`contents: write`），不需要也不要在仓库里配置其他凭据。
+
+1. 把 `package.json` 的 `version` 改为新版本（如 `0.2.0`）并提交。
+2. 打同版本 tag 并推送：`git tag v0.2.0`、`git push origin v0.2.0`。tag 不是 `v` + `package.json` 版本时工作流直接失败，不会发布。
+3. 也可以在 Actions 里手动运行 `Release`：在分支上按 `package.json` 当前版本构建并发布；手动选择 tag 运行时同样校验 tag。
+
+`pnpm build` 仍是本地打包（`--publish never`，只生成 `release/`，不上传）；`pnpm release` 会构建并发布，供 CI 使用。
+
+这是无签名的内部更新通道：Windows 可能提示未知发布者或拦截安装，不能把它当作可信的对外分发渠道。
