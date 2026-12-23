@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, ipcMain } from 'electron'
+import { app,BrowserWindow, ipcMain } from 'electron'
 import { IPC, type IpcResult, type WindowMaximizedEvent } from '../shared/ipc'
 import { currentWindowTheme, windowBackground } from './window-theme'
 
@@ -37,8 +37,10 @@ export function createMainWindow({ preload, load }: MainWindowOptions): BrowserW
       nodeIntegration: false,
     },
   })
-
-  window.once('ready-to-show', () => window.show())
+  window.once("ready-to-show", () => {
+    if (app.isPackaged) window.show();
+    else window.showInactive();
+  });
 
   const pushMaximized = (): void => {
     if (window.isDestroyed() || window.webContents.isDestroyed()) return
