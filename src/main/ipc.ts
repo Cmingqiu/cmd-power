@@ -515,6 +515,26 @@ export function registerIpc(deps: IpcDependencies): {
     return ok(null)
   })
 
+  ipcMain.handle(IPC.updatesConfirm, (): IpcResult<null> => {
+    deps.updates.confirm()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.updatesCancelCountdown, (): IpcResult<null> => {
+    deps.updates.cancelCountdown()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.updatesInstallReady, (): IpcResult<null> => {
+    deps.updates.installReady()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.updatesRetry, (): IpcResult<null> => {
+    void deps.updates.retry()
+    return ok(null)
+  })
+
   ipcMain.handle(IPC.sessionStateGet, async (): Promise<IpcResult<SessionSnapshot | null>> =>
     ok(await deps.sessionState.read()),
   )

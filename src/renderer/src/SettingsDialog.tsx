@@ -3,6 +3,7 @@ import type { AppSettings, HostSummary, SettingsPatch, UiSize, UpdateState } fro
 import DialogShell from './DialogShell'
 import { api } from './api'
 import { LOCAL_HOST_ID } from './tabs'
+import { confirmUpdateLabel } from './updates/prompt'
 import { updateStatusText } from './updates/status'
 
 const OSC7_TEMPLATE = `PROMPT_COMMAND='printf "\\033]7;file://%s%s\\033\\\\" "$HOSTNAME" "$PWD"'`
@@ -33,6 +34,10 @@ type Props = {
   onClose: () => void
   updateState: UpdateState
   onCheckUpdate: () => void
+  onConfirmUpdate: () => void
+  onCancelCountdown: () => void
+  onInstallReady: () => void
+  onRetryUpdate: () => void
 }
 
 export default function SettingsDialog(props: Props) {
@@ -431,6 +436,13 @@ export default function SettingsDialog(props: Props) {
     </section>
   )
 
+  const updateBusy =
+    props.updateState.phase === 'checking' ||
+    props.updateState.phase === 'downloading' ||
+    props.updateState.phase === 'safety' ||
+    props.updateState.phase === 'countdown' ||
+    props.updateState.phase === 'installing'
+
   const aboutSection = (
     <section className="settings-section" aria-label="关于CmdPower">
       <h3>关于CmdPower</h3>
@@ -453,6 +465,18 @@ export default function SettingsDialog(props: Props) {
           </dd>
         </div>
       </dl>
+      {props.updateState.phase === 'downloading' && (
+        <div className="about-update-progress">
+          <progress
+            className="update-progress"
+            aria-label="更新下载进度"
+            max={100}
+            value={props.updateState.percent}
+          >
+            {props.updateState.percent}%
+          </progress>
+        </div>
+      )}
       <div className="settings-grid">
         <label className="settings-check">
           <input
@@ -463,10 +487,30 @@ export default function SettingsDialog(props: Props) {
           自动更新
         </label>
       </div>
-      <div className="settings-row">
-        <button type="button" onClick={props.onCheckUpdate} disabled={props.updateState.phase === 'checking'}>
+      <div className="settings-row about-update-actions">
+        <button type="button" onClick={props.onCheckUpdate} disabled={updateBusy}>
           检查更新
         </button>
+        {props.updateState.phase === 'available' && (
+          <button type="button" className="primary" onClick={props.onConfirmUpdate}>
+            {confirmUpdateLabel(settings.autoUpdate)}
+          </button>
+        )}
+        {props.updateState.phase === 'countdown' && (
+          <button type="button" className="primary" onClick={props.onCancelCountdown}>
+            取消
+          </button>
+        )}
+        {props.updateState.phase === 'ready' && (
+          <button type="button" className="primary" onClick={props.onInstallReady}>
+            重启并安装
+          </button>
+        )}
+        {props.updateState.phase === 'error' && props.updateState.stage !== 'check' && (
+          <button type="button" className="primary" onClick={props.onRetryUpdate}>
+            重试
+          </button>
+        )}
       </div>
     </section>
   )

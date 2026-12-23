@@ -100,6 +100,10 @@ export const api = {
   updates: {
     getState: (): Promise<UpdateState> => unwrap(window.cmdpower.updates.getState()),
     check: (): Promise<null> => unwrap(window.cmdpower.updates.check()),
+    confirm: (): Promise<null> => unwrap(window.cmdpower.updates.confirm()),
+    cancelCountdown: (): Promise<null> => unwrap(window.cmdpower.updates.cancelCountdown()),
+    installReady: (): Promise<null> => unwrap(window.cmdpower.updates.installReady()),
+    retry: (): Promise<null> => unwrap(window.cmdpower.updates.retry()),
     onState: (handler: (state: UpdateState) => void): (() => void) => window.cmdpower.updates.onState(handler),
   },
   hasActiveTransfers: (sessionId: string): Promise<number> =>

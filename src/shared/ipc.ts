@@ -65,6 +65,10 @@ export const IPC = {
   metricsUpdate: 'metrics:update',
   updatesGetState: 'updates:getState',
   updatesCheck: 'updates:check',
+  updatesConfirm: 'updates:confirm',
+  updatesCancelCountdown: 'updates:cancelCountdown',
+  updatesInstallReady: 'updates:installReady',
+  updatesRetry: 'updates:retry',
   updatesState: 'updates:state',
 } as const
 

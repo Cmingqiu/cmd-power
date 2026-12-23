@@ -673,10 +673,23 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           updateState={updates.state}
           onCheckUpdate={updates.check}
+          onConfirmUpdate={updates.confirm}
+          onCancelCountdown={updates.cancelCountdown}
+          onInstallReady={updates.installReady}
+          onRetryUpdate={updates.retry}
         />
       )}
 
-      <UpdateToast state={updates.state} dismissedVersion={updates.dismissedVersion} onLater={updates.dismiss} />
+      <UpdateToast
+        state={updates.state}
+        autoUpdate={settings.autoUpdate}
+        dismissedVersion={updates.dismissedVersion}
+        onLater={updates.dismiss}
+        onConfirm={updates.confirm}
+        onCancelCountdown={updates.cancelCountdown}
+        onInstallReady={updates.installReady}
+        onRetry={updates.retry}
+      />
 
       {knownHostsOpen && <KnownHostsDialog onClose={() => setKnownHostsOpen(false)} />}
 

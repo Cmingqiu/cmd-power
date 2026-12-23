@@ -215,6 +215,10 @@ const api = {
   updates: {
     getState: (): Promise<IpcResult<UpdateState>> => ipcRenderer.invoke(IPC.updatesGetState),
     check: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesCheck),
+    confirm: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesConfirm),
+    cancelCountdown: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesCancelCountdown),
+    installReady: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesInstallReady),
+    retry: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesRetry),
     onState: (handler: (state: UpdateState) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, state: UpdateState): void => handler(state)
       ipcRenderer.on(IPC.updatesState, listener)

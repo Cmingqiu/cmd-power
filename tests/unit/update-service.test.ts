@@ -5,15 +5,63 @@ import type { UpdateState } from '../../src/shared/ipc'
 
 class FakeBackend implements UpdateBackend {
   calls = 0
+  downloadCalls = 0
+  installs: { silent: boolean; runAfter: boolean }[] = []
+  installResponder: (() => void) | undefined
   private responder: (call: number) => Promise<UpdateCheckOutcome> = async () => ({ kind: 'not-available' })
+  private downloadResponder: (call: number) => Promise<void> = () => new Promise<void>(() => {})
+  private readonly progressListeners = new Set<(percent: number) => void>()
+  private readonly downloadedListeners = new Set<(version: string) => void>()
+  private readonly errorListeners = new Set<(error: unknown) => void>()
 
   respond(responder: (call: number) => Promise<UpdateCheckOutcome>): void {
     this.responder = responder
   }
 
+  respondDownload(responder: (call: number) => Promise<void>): void {
+    this.downloadResponder = responder
+  }
+
   checkForUpdates(): Promise<UpdateCheckOutcome> {
     this.calls += 1
     return this.responder(this.calls)
+  }
+
+  downloadUpdate(): Promise<void> {
+    this.downloadCalls += 1
+    return this.downloadResponder(this.downloadCalls)
+  }
+
+  quitAndInstall(silent: boolean, runAfter: boolean): void {
+    this.installs.push({ silent, runAfter })
+    this.installResponder?.()
+  }
+
+  onProgress(listener: (percent: number) => void): () => void {
+    this.progressListeners.add(listener)
+    return () => this.progressListeners.delete(listener)
+  }
+
+  onDownloaded(listener: (version: string) => void): () => void {
+    this.downloadedListeners.add(listener)
+    return () => this.downloadedListeners.delete(listener)
+  }
+
+  onError(listener: (error: unknown) => void): () => void {
+    this.errorListeners.add(listener)
+    return () => this.errorListeners.delete(listener)
+  }
+
+  emitProgress(percent: number): void {
+    for (const listener of [...this.progressListeners]) listener(percent)
+  }
+
+  emitDownloaded(version: string): void {
+    for (const listener of [...this.downloadedListeners]) listener(version)
+  }
+
+  emitError(error: unknown): void {
+    for (const listener of [...this.errorListeners]) listener(error)
   }
 }
 
@@ -33,6 +81,8 @@ function createService(
     autoUpdateEnabled?: boolean
     firstCheckDelayMs?: number
     intervalMs?: number
+    countdownSeconds?: number
+    beforeInstall?: () => Promise<void> | void
   } = {},
 ): { service: UpdateService; backend: FakeBackend; states: UpdateState[] } {
   const backend = options.backend ?? new FakeBackend()
@@ -43,6 +93,8 @@ function createService(
     onState: (state) => states.push(state),
     firstCheckDelayMs: options.firstCheckDelayMs ?? 5000,
     intervalMs: options.intervalMs ?? 4 * 60 * 60 * 1000,
+    ...(options.countdownSeconds !== undefined ? { countdownSeconds: options.countdownSeconds } : {}),
+    ...(options.beforeInstall ? { beforeInstall: options.beforeInstall } : {}),
   })
   return { service, backend, states }
 }
@@ -242,5 +294,415 @@ describe('UpdateService 检查状态机', () => {
     expect(states).toHaveLength(emitted)
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
     expect(backend.calls).toBe(1)
+  })
+})
+
+describe('UpdateService 下载、倒计时与安装', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function offerUpdate(options: Parameters<typeof createService>[0] = {}) {
+    const created = createService(options)
+    created.backend.respond(async () => ({ kind: 'available', version: '2.0.0' }))
+    await created.service.check()
+    expect(created.service.getState()).toEqual({ phase: 'available', version: '2.0.0' })
+    return created
+  }
+
+  it('确认一次后下载进度 0..100，完成后 10 秒倒计时，到点先落盘再静默安装并自启', async () => {
+    const flush = deferred<void>()
+    const beforeInstall = vi.fn(() => flush.promise)
+    const { service, backend, states } = await offerUpdate({ beforeInstall })
+    expect(backend.downloadCalls).toBe(0)
+
+    service.confirm()
+    expect(backend.downloadCalls).toBe(1)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+
+    backend.emitProgress(42.4)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 42 })
+    backend.emitProgress(-5)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+    backend.emitProgress(140)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 100 })
+
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 10 })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 10 })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 9 })
+    for (const seconds of [8, 7, 6, 5, 4, 3, 2, 1]) {
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds })
+    }
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(beforeInstall).toHaveBeenCalledTimes(1)
+    expect(backend.installs).toEqual([])
+
+    flush.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+    expect(states.map((state) => state.phase)).toEqual(expect.arrayContaining(['downloading', 'countdown', 'installing']))
+  })
+
+  it('取消倒计时转 ready 且不安装；重启并安装重新走完整倒计时后才调用安装', async () => {
+    const { service, backend } = await offerUpdate({ countdownSeconds: 4 })
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 4 })
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    service.cancelCountdown()
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(backend.installs).toEqual([])
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+
+    service.installReady()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 4 })
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 1 })
+    expect(backend.installs).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('倒计时中普通退出（dispose）会停止倒计时，不再调用安装', async () => {
+    const { service, backend, states } = await offerUpdate({ countdownSeconds: 3 })
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    const emitted = states.length
+
+    service.dispose()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(backend.installs).toEqual([])
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    expect(states).toHaveLength(emitted)
+  })
+
+  it('下载中关闭自动更新：下载继续并进入 ready，不自动安装；重新打开不恢复已取消的自动安装', async () => {
+    const { service, backend } = await offerUpdate()
+    service.confirm()
+    service.setAutoUpdateEnabled(false)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+
+    service.setAutoUpdateEnabled(true)
+    backend.emitProgress(80)
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    expect(backend.installs).toEqual([])
+
+    service.installReady()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 10 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('倒计时中关闭自动更新：立即转 ready 不安装；重新打开不恢复，手动重启仍走倒计时', async () => {
+    const { service, backend } = await offerUpdate({ countdownSeconds: 5 })
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 4 })
+
+    service.setAutoUpdateEnabled(false)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    service.setAutoUpdateEnabled(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    expect(backend.installs).toEqual([])
+
+    service.installReady()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 5 })
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(backend.installs).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('ready 时关闭自动更新保持待安装，重新打开不自动安装；手动重启仍可用', async () => {
+    const { service, backend } = await offerUpdate({ countdownSeconds: 2 })
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    await vi.advanceTimersByTimeAsync(1000)
+    service.cancelCountdown()
+    service.setAutoUpdateEnabled(false)
+    service.setAutoUpdateEnabled(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    expect(backend.installs).toEqual([])
+
+    service.installReady()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('available 时关闭自动更新仍可手动确认，确认后照常下载、倒计时与安装', async () => {
+    const { service, backend } = await offerUpdate({ countdownSeconds: 3 })
+    service.setAutoUpdateEnabled(false)
+    expect(service.getState()).toEqual({ phase: 'available', version: '2.0.0' })
+    expect(backend.downloadCalls).toBe(0)
+
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 3 })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('自动更新关闭时手动检查发现新版，点击下载并更新仍一次授权下载、倒计时与安装', async () => {
+    const { service, backend } = createService({ autoUpdateEnabled: false, countdownSeconds: 2 })
+    backend.respond(async () => ({ kind: 'available', version: '2.0.0' }))
+    await service.check()
+    expect(service.getState()).toEqual({ phase: 'available', version: '2.0.0' })
+    expect(backend.downloadCalls).toBe(0)
+
+    service.confirm()
+    expect(backend.downloadCalls).toBe(1)
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('下载 error 事件与 Promise 拒绝都归到 error(download, version)，只报一次且不自动循环；重试沿用版本授权', async () => {
+    const first = deferred<void>()
+    const second = deferred<void>()
+    let attempt = 0
+    const { service, backend, states } = await offerUpdate()
+    backend.respondDownload(() => {
+      attempt += 1
+      return attempt === 1 ? first.promise : second.promise
+    })
+    service.confirm()
+    backend.emitError(Object.assign(new Error('net::ERR_INTERNET_DISCONNECTED'), { code: 'ECONNRESET' }))
+    expect(service.getState()).toEqual({
+      phase: 'error',
+      stage: 'download',
+      message: '无法连接更新服务器，请检查网络后重试',
+      version: '2.0.0',
+    })
+    const errorEmissions = states.filter((state) => state.phase === 'error').length
+
+    first.reject(new Error('同一笔下载失败再次拒绝'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(service.getState()).toMatchObject({ phase: 'error', stage: 'download', version: '2.0.0' })
+    expect(states.filter((state) => state.phase === 'error')).toHaveLength(errorEmissions)
+    expect(backend.downloadCalls).toBe(1)
+    expect(backend.installs).toEqual([])
+
+    await service.retry()
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+    expect(backend.downloadCalls).toBe(2)
+    backend.emitProgress(50)
+    second.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 10 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+  })
+
+  it('下载 Promise 直接拒绝、同步抛出或缺少 downloaded 事件时都不卡在 downloading', async () => {
+    const failing = await offerUpdate({ countdownSeconds: 1 })
+    failing.backend.respondDownload(async () => {
+      throw new Error('校验失败')
+    })
+    failing.service.confirm()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(failing.service.getState()).toEqual({
+      phase: 'error',
+      stage: 'download',
+      message: '更新服务异常：校验失败',
+      version: '2.0.0',
+    })
+    let completed = false
+    failing.backend.respondDownload(async () => {
+      completed = true
+      failing.backend.emitDownloaded('2.0.0')
+    })
+    await failing.service.retry()
+    expect(completed).toBe(true)
+    expect(failing.service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 1 })
+
+    const throwing = await offerUpdate({ countdownSeconds: 1 })
+    throwing.backend.respondDownload(() => {
+      throw new Error('同步下载失败')
+    })
+    throwing.service.confirm()
+    expect(throwing.service.getState()).toEqual({
+      phase: 'error',
+      stage: 'download',
+      message: '更新服务异常：同步下载失败',
+      version: '2.0.0',
+    })
+  })
+
+  it('error(check) 的 retry 会重新检查并在恢复后进入 available', async () => {
+    const { service, backend } = createService()
+    let fail = true
+    backend.respond(async () => {
+      if (fail) throw new Error('暂时无法检查')
+      return { kind: 'available', version: '2.0.0' }
+    })
+    await service.check()
+    expect(service.getState()).toMatchObject({ phase: 'error', stage: 'check' })
+    fail = false
+    await service.retry()
+    expect(backend.calls).toBe(2)
+    expect(service.getState()).toEqual({ phase: 'available', version: '2.0.0' })
+  })
+
+  it('安装同步抛错进入 error(install, version)，不自动循环；重试重新走完整倒计时后再安装', async () => {
+    const { service, backend } = await offerUpdate({ countdownSeconds: 2 })
+    let fail = true
+    backend.installResponder = () => {
+      if (fail) throw new Error('安装器启动失败')
+    }
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(service.getState()).toEqual({
+      phase: 'error',
+      stage: 'install',
+      message: '更新服务异常：安装器启动失败',
+      version: '2.0.0',
+    })
+    expect(backend.installs).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(backend.installs).toHaveLength(1)
+
+    fail = false
+    await service.retry()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    expect(backend.installs).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(backend.installs).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([
+      { silent: true, runAfter: true },
+      { silent: true, runAfter: true },
+    ])
+  })
+
+  it('安装调用后后端 error 事件归为 error(install)，不卡在 installing', async () => {
+    const flush = deferred<void>()
+    const { service, backend, states } = await offerUpdate({
+      countdownSeconds: 1,
+      beforeInstall: () => flush.promise,
+    })
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([])
+
+    flush.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+
+    backend.emitError(new Error('无法启动安装程序'))
+    expect(service.getState()).toEqual({
+      phase: 'error',
+      stage: 'install',
+      message: '更新服务异常：无法启动安装程序',
+      version: '2.0.0',
+    })
+    const errorEmissions = states.filter((state) => state.phase === 'error').length
+    backend.emitError(new Error('重复的安装失败事件'))
+    expect(states.filter((state) => state.phase === 'error')).toHaveLength(errorEmissions)
+  })
+
+  it('退出前落盘失败时仍继续安装，不会永远停在 installing', async () => {
+    const beforeInstall = vi.fn(async () => {
+      throw new Error('磁盘忙')
+    })
+    const { service, backend } = await offerUpdate({ countdownSeconds: 1, beforeInstall })
+    service.confirm()
+    backend.emitDownloaded('2.0.0')
+    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(beforeInstall).toHaveBeenCalledTimes(1)
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+  })
+
+  it('下载/倒计时/安装中的重复与过期动作安全忽略，不产生并行下载或安装', async () => {
+    const pending = deferred<void>()
+    const { service, backend } = await offerUpdate({ countdownSeconds: 3 })
+    backend.respondDownload(() => pending.promise)
+    service.confirm()
+    service.confirm()
+    service.installReady()
+    service.cancelCountdown()
+    await service.retry()
+    await service.check()
+    expect(backend.downloadCalls).toBe(1)
+    expect(backend.calls).toBe(1)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+
+    backend.emitProgress(60)
+    backend.emitDownloaded('9.9.9')
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 60 })
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 3 })
+    backend.emitProgress(70)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 3 })
+    service.confirm()
+    service.installReady()
+    await service.retry()
+    await service.check()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 3 })
+    expect(backend.calls).toBe(1)
+    expect(backend.downloadCalls).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    service.cancelCountdown()
+    service.cancelCountdown()
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    service.installReady()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 3 })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.installs).toEqual([{ silent: true, runAfter: true }])
+
+    service.cancelCountdown()
+    service.confirm()
+    service.installReady()
+    await service.retry()
+    await service.check()
+    pending.resolve()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    expect(backend.downloadCalls).toBe(1)
+    expect(backend.calls).toBe(1)
+    expect(backend.installs).toHaveLength(1)
   })
 })

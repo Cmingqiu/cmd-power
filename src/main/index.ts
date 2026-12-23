@@ -11,7 +11,7 @@ import { HistoryStore } from './store/history'
 import { SessionStateStore } from './store/session-state'
 import { SettingsStore } from './store/settings'
 import { createElectronUpdateBackend } from './updates/electron-backend'
-import { createFakeUpdateBackend, fakeUpdateTiming } from './updates/fake-backend'
+import { createFakeUpdateBackend, fakeUpdateCountdownSeconds, fakeUpdateTiming } from './updates/fake-backend'
 import { createNoopUpdateBackend } from './updates/noop-backend'
 import { createUpdateNotifier } from './updates/notifications'
 import { UpdateService } from './updates/service'
@@ -105,7 +105,11 @@ app.whenReady().then(async () => {
   const updates = new UpdateService({
     backend: updateBackend,
     autoUpdateEnabled: saved?.autoUpdate ?? true,
-    ...(fakeUpdates ? fakeUpdateTiming(process.env) : {}),
+    ...(fakeUpdates
+      ? { ...fakeUpdateTiming(process.env), countdownSeconds: fakeUpdateCountdownSeconds(process.env) }
+      : {}),
+    // 安装前先等既有会话清单落盘流程完成；普通退出仍走自己的 before-quit 流程。
+    beforeInstall: () => flushSessionState?.() ?? Promise.resolve(),
     onState: (state) => {
       try {
         notifyUpdate(state)

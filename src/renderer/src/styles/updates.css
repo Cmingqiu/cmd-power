@@ -1,5 +1,6 @@
-/* ============ updates（更新提示） ============
-   固定应用窗口右下角、状态栏之上；非模态、不抢焦点，层级高于普通界面但低于弹框。 */
+/* ============ updates（更新提示与进度） ============
+   固定应用窗口右下角、状态栏之上；非模态、不抢焦点，层级高于普通界面。
+   available/ready 仍低于弹框；下载/倒计时/安装/失败高于弹框，保证开着设置时也能看到进度并取消或重试。 */
 
 .update-toast {
   position: fixed;
@@ -7,9 +8,10 @@
   bottom: calc(round(nearest, 28px * var(--ui-scale), 1px) + var(--sp-4));
   z-index: 60;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
-  max-width: min(380px, calc(100vw - var(--sp-8)));
+  gap: 8px 12px;
+  max-width: min(460px, calc(100vw - var(--sp-8)));
   padding: 10px 12px 10px 14px;
   border: 1px solid var(--accent-border);
   border-left: 3px solid var(--accent);
@@ -23,13 +25,76 @@
   backdrop-filter: blur(16px);
 }
 
+.update-toast[data-phase='downloading'],
+.update-toast[data-phase='countdown'],
+.update-toast[data-phase='installing'],
+.update-toast[data-phase='error'] {
+  z-index: 200;
+}
+
+.update-toast__body {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
 .update-toast__text {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+.update-toast__actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+
 .update-toast button {
   flex: none;
+  height: round(nearest, 28px * var(--ui-scale), 1px);
+  padding: 0 12px;
+  border-radius: var(--r-ctl);
+  font-size: var(--ui-text-12);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.update-progress {
+  display: block;
+  width: 100%;
+  height: round(nearest, 6px * var(--ui-scale), 1px);
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  accent-color: var(--accent);
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.update-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--accent-wash);
+}
+
+.update-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.16s linear;
+}
+
+.update-toast__progress {
+  width: 100%;
+}
+
+.about-update-progress {
+  margin: -8px 0 14px;
 }
 
 .about-info__row--error {
@@ -39,4 +104,10 @@
 
 .about-info__row--error dd {
   color: var(--err);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-progress::-webkit-progress-value {
+    transition: none;
+  }
 }

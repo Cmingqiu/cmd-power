@@ -20,4 +20,13 @@ describe('关于页更新状态文案', () => {
       '安装更新失败：安装器启动失败',
     )
   })
+
+  it('下载进度、倒计时、待安装与安装中有对应的中文状态', () => {
+    expect(updateStatusText({ phase: 'downloading', version: '1.2.3', percent: 42 })).toBe('正在下载 1.2.3（42%）')
+    expect(updateStatusText({ phase: 'countdown', version: '1.2.3', seconds: 8 })).toBe(
+      '将在 8 秒后重启安装 1.2.3',
+    )
+    expect(updateStatusText({ phase: 'ready', version: '1.2.3' })).toBe('新版本 1.2.3 已下载，等待安装')
+    expect(updateStatusText({ phase: 'installing', version: '1.2.3' })).toBe('正在安装 1.2.3')
+  })
 })

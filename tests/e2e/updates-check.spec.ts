@@ -284,7 +284,11 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
         const slider = dialog.getByRole('slider', { name: '尺寸大小' })
         await slider.focus()
         await page.keyboard.press('Home')
-        for (let step = 1; step <= index; step++) await page.keyboard.press('ArrowRight')
+        await expect(page.locator('html')).toHaveAttribute('data-ui-size', 'small')
+        for (let step = 1; step <= index; step++) {
+          await page.keyboard.press('ArrowRight')
+          await expect(page.locator('html')).toHaveAttribute('data-ui-size', sizes[step]!)
+        }
         await expect(page.locator('html')).toHaveAttribute('data-ui-size', sizes[index]!)
         await dialog.getByRole('button', { name: '关闭' }).click()
         await expect(dialog).toBeHidden()
@@ -294,6 +298,19 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
         const metrics = await toast.evaluate((element) => {
           const rect = element.getBoundingClientRect()
           const button = element.querySelector('button')?.getBoundingClientRect()
+          const buttons = [...element.querySelectorAll('button')].map((item) => {
+            const box = item.getBoundingClientRect()
+            const buttonHit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+            return {
+              text: item.textContent?.trim() ?? '',
+              inside:
+                box.left >= rect.left &&
+                box.right <= rect.right &&
+                box.top >= rect.top &&
+                box.bottom <= rect.bottom,
+              hit: Boolean(buttonHit && item.contains(buttonHit)),
+            }
+          })
           const textElement = element.querySelector('.update-toast__text')
           const textRect = textElement?.getBoundingClientRect()
           const style = textElement ? getComputedStyle(textElement) : null
@@ -333,6 +350,7 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
             hitToast: Boolean(hit && element.contains(hit)),
             outsideFree: Boolean(outside && !element.contains(outside)),
             dialogCount: document.querySelectorAll('.dialog-backdrop').length,
+            buttons,
           }
         })
         expect(metrics.left, `${theme}/${sizes[index]} 左边界`).toBeGreaterThanOrEqual(0)
@@ -344,6 +362,11 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
         expect(metrics.text).toContain('9.9.9')
         expect(metrics.buttonText).toBe('稍后')
         expect(metrics.buttonInside).toBe(true)
+        expect(metrics.buttons.map((item) => item.text)).toEqual(['稍后', '确认更新'])
+        for (const button of metrics.buttons) {
+          expect(button.inside, `${theme}/${sizes[index]} ${button.text} 越界`).toBe(true)
+          expect(button.hit, `${theme}/${sizes[index]} ${button.text} 被遮挡`).toBe(true)
+        }
         expect(metrics.textInside).toBe(true)
         expect(metrics.hitToast, `${theme}/${sizes[index]} 提示被普通界面遮挡`).toBe(true)
         expect(metrics.outsideFree).toBe(true)
