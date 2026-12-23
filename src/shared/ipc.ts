@@ -31,6 +31,8 @@ export const IPC = {
   sessionCwd: 'session:cwd',
   sessionHasTransfers: 'session:hasTransfers',
   sessionCancelTransfers: 'session:cancelTransfers',
+  sessionStateGet: 'sessionState:get',
+  sessionStateSave: 'sessionState:save',
   fsListDir: 'fs:listDir',
   fsReadDocument: 'fs:readDocument',
   fsSaveText: 'fs:saveText',
@@ -108,6 +110,22 @@ export type SessionOpenInput = {
 
 export type SessionOpenResult = {
   sessionId: string
+}
+
+/** 会话清单快照：只保存重建标签所需的结构字段，不含连接状态、终端输出或凭据。 */
+export type SessionTabSnapshot = {
+  id: string
+  kind: 'ssh' | 'local'
+  /** 仅 SSH 标签：主机元数据快照，主机已从主机清单消失时仍可显示标签。 */
+  host?: HostSummary
+  title: string
+  group: string
+}
+
+export type SessionSnapshot = {
+  /** 数组顺序即会话顺序；分组顺序由分组名首次出现推导。 */
+  tabs: SessionTabSnapshot[]
+  activeId: string | null
 }
 
 /** 本地终端：不连 SSH，直接在本机 PTY 里起 shell。 */

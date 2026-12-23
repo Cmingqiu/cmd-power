@@ -14,6 +14,7 @@ import type {
   MetricsUpdateEvent,
   SessionOpenInput,
   SessionOpenLocalInput,
+  SessionSnapshot,
   SettingsPatch,
   TextFileFormat,
   WindowMaximizedEvent,
@@ -56,6 +57,10 @@ export const api = {
   settings: {
     get: (): Promise<AppSettings> => unwrap(window.cmdpower.getSettings()),
     update: (patch: SettingsPatch): Promise<AppSettings> => unwrap(window.cmdpower.updateSettings(patch)),
+  },
+  sessionState: {
+    get: (): Promise<SessionSnapshot | null> => unwrap(window.cmdpower.getSessionState()),
+    save: (snapshot: SessionSnapshot): Promise<null> => unwrap(window.cmdpower.saveSessionState(snapshot)),
   },
   clipboard: {
     read: (): Promise<string> => unwrap(window.cmdpower.readClipboard()),

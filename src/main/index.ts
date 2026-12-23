@@ -7,6 +7,7 @@ import { KnownHostsFile } from './ssh/known-hosts'
 import { SshPool } from './ssh/pool'
 import { HostsStore } from './store/hosts'
 import { HistoryStore } from './store/history'
+import { SessionsStore } from './store/session-state'
 import { SettingsStore } from './store/settings'
 import { createMainWindow, registerWindowIpc } from './window'
 import { applyWindowTheme } from './window-theme'
@@ -31,6 +32,8 @@ if (process.env['CMDPOWER_USER_DATA']) {
 let mainWindow: BrowserWindow | undefined
 let disposeServices: (() => void) | undefined
 let disposeWindow: (() => void) | undefined
+let flushSessionState: (() => Promise<void>) | undefined
+let quitFlushStarted = false
 
 function createWindow(): BrowserWindow {
   return createMainWindow({
@@ -80,16 +83,28 @@ app.whenReady().then(async () => {
   const hosts = new HostsStore(userData, createSafeStorageCipher())
   const history = new HistoryStore(userData)
   const settings = new SettingsStore(userData)
+  const sessionState = new SessionsStore(userData)
   // 建窗前拿到已保存的应用主题：窗口底色与 preload 首帧都以它为准。
   const saved = await settings.read().catch(() => undefined)
   applyWindowTheme(undefined, saved?.theme ?? 'dark')
   const catalog = new HostCatalog({ hosts, aliasesFile: join(userData, 'config-aliases.json') })
   const knownHosts = new KnownHostsFile(knownHostsPath())
   const pool = new SshPool()
-  const services = registerIpc({ hosts, history, settings, catalog, knownHosts, pool, getWindow: () => mainWindow })
+  const services = registerIpc({
+    hosts,
+    history,
+    settings,
+    sessionState,
+    catalog,
+    knownHosts,
+    pool,
+    getWindow: () => mainWindow,
+  })
+  flushSessionState = services.flushSessionState
   disposeServices = () => {
     services.dispose()
     pool.dispose()
+    flushSessionState = undefined
   }
 
   disposeWindow = registerWindowIpc()
@@ -108,8 +123,15 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
   if (process.env['CMDPOWER_DEBUG']) console.log('[app] before-quit')
+  // 渲染层每次清单变化都发一笔 IPC 写入：正常退出前先等它落盘，别在窗口关掉的瞬间丢掉。
+  if (!quitFlushStarted && flushSessionState) {
+    quitFlushStarted = true
+    event.preventDefault()
+    void flushSessionState().finally(() => app.quit())
+    return
+  }
   disposeWindow?.()
   disposeWindow = undefined
   disposeServices?.()

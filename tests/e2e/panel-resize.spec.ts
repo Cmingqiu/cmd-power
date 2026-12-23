@@ -253,6 +253,11 @@ test.beforeAll(async () => {
   )
 })
 
+// 会话恢复会把上一个用例的标签带进下一次启动；本文件只测面板宽度与折叠，每个用例都从全新的本地终端开始。
+test.beforeEach(async () => {
+  await rm(join(userData, 'sessions.json'), { force: true })
+})
+
 test.afterAll(async () => {
   await server.close()
   await rm(userData, { recursive: true, force: true })
@@ -378,4 +383,3 @@ test('会话栏与文件面板折叠为窄条后重启仍保持，点击展开�
     await rm(collapseUserData, { recursive: true, force: true })
   }
 })
-

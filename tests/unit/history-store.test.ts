@@ -199,6 +199,7 @@ function registerHistoryIpc(history: HistoryStore): void {
     knownHosts: undefined as unknown as IpcDependencies['knownHosts'],
     pool: undefined as unknown as IpcDependencies['pool'],
     settings: undefined as unknown as IpcDependencies['settings'],
+    sessionState: undefined as unknown as IpcDependencies['sessionState'],
     history,
     getWindow: () => undefined,
   })

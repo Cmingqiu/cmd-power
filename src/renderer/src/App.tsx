@@ -64,6 +64,7 @@ async function writeSettings(patch: SettingsPatch, attempt = 1): Promise<AppSett
 export default function App() {
   const {
     tabs,
+    hydrated,
     setTabs,
     active,
     tabsRef,
@@ -119,8 +120,9 @@ export default function App() {
   const panelWidthMax = filePanelMaxWidth(workspaceWidth)
   const effectivePanelWidth = clampFilePanelWidth(panelWidth, workspaceWidth)
   const effectiveRailWidth = clampRailWidth(railWidth)
-  /** 断线或失败时给出会话级动作条；关闭只是正常退出，同样是重开入口。 */
-  const reconnectable = active !== undefined && (active.status === 'closed' || active.status === 'failed')
+  /** 断线或失败时给出会话级说明；主机已从清单消失的标签只说明原因，不提供重连。 */
+  const sessionEnded = active !== undefined && (active.status === 'closed' || active.status === 'failed')
+  const reconnectable = active !== undefined && sessionEnded && !active.missingHost
 
   /** 只由弹窗内的操作触发刷新：失败上抛，由弹窗就地显示原因（全屏遮罩会盖住全局错误条）。 */
   const refreshHosts = useCallback(async (): Promise<void> => {
@@ -486,15 +488,17 @@ export default function App() {
                 </button>
               </div>
             )}
-            {reconnectable && active && (
+            {sessionEnded && active && (
               <div className="banner banner--session" role="status" data-testid="session-notice">
                 <span className="banner__text">
                   {STATE_TEXT[active.status]}
                   {active.detail ? ` · ${active.detail}` : ''}
                 </span>
-                <button type="button" onClick={() => reconnect(active.id)}>
-                  {active.kind === 'local' ? '重开' : '重连'}
-                </button>
+                {reconnectable && (
+                  <button type="button" onClick={() => reconnect(active.id)}>
+                    {active.kind === 'local' ? '重开' : '重连'}
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -544,7 +548,7 @@ export default function App() {
                   )
                 })}
               </div>
-              {tabs.tabs.length === 0 && (
+              {hydrated && tabs.tabs.length === 0 && (
                 <div className="terminal-hint">
                   点击左侧「新建会话」选择主机，或从「主机」对话框开一个本地终端。
                 </div>

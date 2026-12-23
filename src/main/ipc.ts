@@ -41,6 +41,7 @@ import {
   type SessionOpenLocalInput,
   type SessionOpenLocalResult,
   type SessionOpenResult,
+  type SessionSnapshot,
   type SessionTransfersResult,
   type SettingsPatch,
   type TerminalPortCommand,
@@ -70,6 +71,7 @@ import { SessionManager, type TerminalSink } from './ssh/sessions'
 import { SftpError } from './ssh/sftp'
 import type { HostsStore } from './store/hosts'
 import type { HistoryStore } from './store/history'
+import { normalizeSessionSnapshot, type SessionsStore } from './store/session-state'
 import type { SettingsStore } from './store/settings'
 import { applyWindowTheme } from './window-theme'
 
@@ -80,6 +82,7 @@ export type IpcDependencies = {
   catalog: HostCatalog
   knownHosts: KnownHostsFile
   pool: SshPool
+  sessionState: SessionsStore
   getWindow: () => BrowserWindow | undefined
 }
 
@@ -230,6 +233,7 @@ async function delayForTestTransfer(): Promise<void> {
 
 export function registerIpc(deps: IpcDependencies): {
   sessions: SessionManager
+  flushSessionState: () => Promise<void>
   dispose: () => void
 } {
   const sessions = new SessionManager(deps.pool, {
@@ -492,6 +496,17 @@ export function registerIpc(deps: IpcDependencies): {
     const updated = await deps.settings.update(raw as SettingsPatch)
     applyWindowTheme(deps.getWindow(), updated.theme)
     return ok(updated)
+  })
+
+  ipcMain.handle(IPC.sessionStateGet, async (): Promise<IpcResult<SessionSnapshot | null>> =>
+    ok(await deps.sessionState.read()),
+  )
+
+  ipcMain.handle(IPC.sessionStateSave, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+    const snapshot = normalizeSessionSnapshot(raw)
+    if (!snapshot) return failure('E_BAD_INPUT', '参数不合法')
+    await deps.sessionState.save(snapshot)
+    return ok(null)
   })
 
   ipcMain.handle(IPC.sessionOpen, async (_event, raw: unknown): Promise<IpcResult<SessionOpenResult>> => {
@@ -874,6 +889,7 @@ export function registerIpc(deps: IpcDependencies): {
 
   return {
     sessions,
+    flushSessionState: () => deps.sessionState.flush(),
     dispose: () => {
       metrics.stop()
       for (const resolve of pendingHostKeys.values()) resolve(false)

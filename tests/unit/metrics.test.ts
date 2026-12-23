@@ -876,6 +876,7 @@ describe('IPC 接线（registerIpc）', () => {
       catalog: {} as never,
       knownHosts: {} as never,
       pool: {} as never,
+      sessionState: {} as never,
       getWindow: () => ({ webContents: { send } }) as never,
     }
   }

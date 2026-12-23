@@ -287,6 +287,11 @@ test.beforeAll(async () => {
   await writeFile(join(userData, 'settings.json'), JSON.stringify({ localShell: 'cmd.exe' }), 'utf8')
 })
 
+// 会话恢复会把上一个用例的标签带进下一次启动；本文件只测输入提示，每个用例都从全新的本地终端开始。
+test.beforeEach(async () => {
+  await rm(join(userData, 'sessions.json'), { force: true })
+})
+
 test.afterAll(async () => {
   await server.close()
   await rm(userData, { recursive: true, force: true })

@@ -34,6 +34,7 @@ import {
   type SessionOpenLocalInput,
   type SessionOpenLocalResult,
   type SessionOpenResult,
+  type SessionSnapshot,
   type SessionTransfersResult,
   type SetHostAliasInput,
   type SettingsPatch,
@@ -119,6 +120,9 @@ const api = {
   getSettings: (): Promise<IpcResult<AppSettings>> => ipcRenderer.invoke(IPC.settingsGet),
   updateSettings: (patch: SettingsPatch): Promise<IpcResult<AppSettings>> =>
     ipcRenderer.invoke(IPC.settingsUpdate, patch),
+  getSessionState: (): Promise<IpcResult<SessionSnapshot | null>> => ipcRenderer.invoke(IPC.sessionStateGet),
+  saveSessionState: (snapshot: SessionSnapshot): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC.sessionStateSave, snapshot),
   readClipboard: (): Promise<IpcResult<string>> => ipcRenderer.invoke(IPC.clipboardRead),
   writeClipboard: (text: string): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.clipboardWrite, text),
   hasActiveTransfers: (sessionId: string): Promise<IpcResult<SessionTransfersResult>> =>

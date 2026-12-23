@@ -1,4 +1,4 @@
-import type { HostSummary } from '../../shared/ipc'
+import type { HostSummary, SessionSnapshot } from '../../shared/ipc'
 
 export type TabStatus = 'connecting' | 'connected' | 'closed' | 'failed'
 
@@ -43,6 +43,10 @@ export type Tab = {
   cwd?: string
   /** 本地会话启动时的工作目录（SSH 标签没有）：OSC 7 缺位时上下文栏的降级来源。 */
   initialCwd?: string
+  /** 启动恢复出的当前页允许静默自动尝试一次；缺凭据时不弹框。 */
+  autoConnect?: boolean
+  /** 快照里的主机已不在主机清单：保留标签用于显示原因，不提供重连。 */
+  missingHost?: boolean
 }
 
 /** 新建标签的输入：`group` 可省略，`addTab` 会按默认规则补齐。 */
@@ -209,5 +213,80 @@ export function setGroup(state: TabsState, id: string, group: string): TabsState
   return {
     ...state,
     tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, group } : tab)),
+  }
+}
+
+/** 只取重建标签需要的结构字段；状态、cwd、shell 名等瞬态值都不入快照。 */
+export function snapshotOf(state: TabsState): SessionSnapshot {
+  return {
+    tabs: state.tabs.map((tab) =>
+      tab.kind === 'ssh'
+        ? { id: tab.id, kind: 'ssh', host: tab.host, title: tab.title, group: tab.group }
+        : { id: tab.id, kind: 'local', title: tab.title, group: tab.group },
+    ),
+    activeId: state.tabs.some((tab) => tab.id === state.activeId) ? (state.activeId ?? null) : null,
+  }
+}
+
+/** 免交互即可拿到凭据的主机：手动条目看已存凭据；ssh-config 有 IdentityFile 时可直接用。 */
+export function canAutoConnect(host: HostSummary): boolean {
+  if (host.source === 'ssh-config') return host.authKind === 'privateKey'
+  return host.hasStoredSecret
+}
+
+export const MISSING_HOST_DETAIL = '主机已不在主机清单中'
+
+export function setAutoConnect(state: TabsState, id: string, value: boolean): TabsState {
+  const current = state.tabs.find((tab) => tab.id === id)
+  if (!current || Boolean(current.autoConnect) === value) return state
+  return { ...state, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, autoConnect: value } : tab)) }
+}
+
+/**
+ * 从会话快照重建标签：本地标签直接开新 shell；SSH 只有当前页在凭据可免交互取得时自动连，
+ * 其余停在已断开等用户点重连。主机已消失的标签保留用于显示原因。
+ */
+export function restoreTabs(snapshot: SessionSnapshot, hosts: readonly HostSummary[]): TabsState {
+  const tabs: Tab[] = []
+  for (const saved of snapshot.tabs) {
+    if (saved.kind === 'local') {
+      tabs.push({
+        id: saved.id,
+        kind: 'local',
+        host: LOCAL_HOST,
+        title: saved.title,
+        group: saved.group,
+        status: 'connecting',
+      })
+      continue
+    }
+    if (!saved.host) continue
+    const host = hosts.find((candidate) => candidate.id === saved.host?.id)
+    if (!host) {
+      tabs.push({
+        id: saved.id,
+        kind: 'ssh',
+        host: saved.host,
+        title: saved.title,
+        group: saved.group,
+        status: 'failed',
+        detail: MISSING_HOST_DETAIL,
+        missingHost: true,
+      })
+      continue
+    }
+    tabs.push({ id: saved.id, kind: 'ssh', host, title: saved.title, group: saved.group, status: 'closed' })
+  }
+
+  const activeId = tabs.some((tab) => tab.id === snapshot.activeId) ? (snapshot.activeId ?? undefined) : tabs[0]?.id
+  const active = tabs.find((tab) => tab.id === activeId)
+  if (!active || active.kind !== 'ssh' || active.missingHost || !canAutoConnect(active.host)) {
+    return { tabs, activeId }
+  }
+  return {
+    tabs: tabs.map((tab) =>
+      tab.id === activeId ? { ...tab, status: 'connecting' as const, autoConnect: true } : tab,
+    ),
+    activeId,
   }
 }

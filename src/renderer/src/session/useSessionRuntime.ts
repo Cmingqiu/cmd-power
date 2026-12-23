@@ -10,12 +10,15 @@ import {
   closeTab,
   findTabBySession,
   initialTabs,
+  restoreTabs,
+  setAutoConnect,
   setCwd,
   setGroup as setGroupState,
   setInitialCwd,
   setSession,
   setShellName,
   setStatus,
+  snapshotOf,
   type TabsState,
 } from '../tabs'
 import type { TerminalHandle } from '../terminal/TerminalView'
@@ -29,6 +32,7 @@ const WAITING_CREDENTIAL = '等待输入凭据'
  */
 export function useSessionRuntime() {
   const [tabs, setTabs] = useState<TabsState>(initialTabs)
+  const [hydrated, setHydrated] = useState(false)
   const [homeDirs, setHomeDirs] = useState<Record<string, string>>({})
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null)
   const [credential, setCredential] = useState<{ tabId: string; host: HostSummary } | null>(null)
@@ -45,17 +49,50 @@ export function useSessionRuntime() {
   const homeFetchedRef = useRef(new Set<string>())
   /** 已经把端口接到终端的会话。 */
   const attachedRef = useRef(new Set<string>())
-  /** 启动自动开本地标签只做一次；StrictMode 下 effect 会执行两遍，用 ref 挡住第二次。 */
+  /** 启动恢复只发起一次；StrictMode 下 effect 会执行两遍，用 ref 挡住第二次。 */
   const bootstrappedRef = useRef(false)
+  /** 上一次写给主进程的快照序列化结果：值没变就不重复落盘。 */
+  const lastSavedSnapshotRef = useRef<string | null>(null)
 
   const active = activeTab(tabs)
 
-  // 启动时没有标签就先给一个本地终端：用户打开应用即可敲命令。
+  // 启动时先读会话快照再决定标签：null 是首次启动（照旧开一个本地终端），空 tabs 是用户上次关光了。
   useEffect(() => {
     if (bootstrappedRef.current) return
     bootstrappedRef.current = true
-    setTabs((current) => (current.tabs.length === 0 ? addLocalTab(current) : current))
+    void (async () => {
+      let next: TabsState
+      try {
+        const snapshot = await api.sessionState.get()
+        if (snapshot === null) {
+          next = addLocalTab(initialTabs())
+        } else if (snapshot.tabs.length === 0) {
+          next = { tabs: [], activeId: undefined }
+        } else {
+          next = restoreTabs(snapshot, await api.listHosts())
+        }
+      } catch {
+        // 读不到存档或主机清单就按首次启动处理：应用照常可用，下一次变化会重新写盘。
+        next = addLocalTab(initialTabs())
+      }
+      // 恢复完成前用户已经新建了标签的话，不拿旧存档盖掉它。
+      setTabs((current) => (current.tabs.length > 0 ? current : next))
+      setHydrated(true)
+    })()
   }, [])
+
+  // 每次清单变化就写盘；状态、cwd 等瞬态字段不在快照里，不会触发写入。恢复完成前绝不写。
+  useEffect(() => {
+    if (!hydrated) return
+    const snapshot = snapshotOf(tabs)
+    const key = JSON.stringify(snapshot)
+    if (lastSavedSnapshotRef.current === key) return
+    lastSavedSnapshotRef.current = key
+    void api.sessionState.save(snapshot).catch(() => {
+      // 写失败不打断会话；清掉记录，让下一次清单变化再试。
+      if (lastSavedSnapshotRef.current === key) lastSavedSnapshotRef.current = null
+    })
+  }, [hydrated, tabs])
 
   // 端口由 preload 用 window.postMessage 转交，这里校验来源并缓存，等标签拿到 sessionId 再接线。
   useEffect(() => {
@@ -101,7 +138,7 @@ export function useSessionRuntime() {
     }
   }, [tabs])
 
-  const attempt = useCallback(async (tabId: string, password?: string): Promise<void> => {
+  const attempt = useCallback(async (tabId: string, password?: string, silentAuto = false): Promise<void> => {
     const tab = tabsRef.current.tabs.find((item) => item.id === tabId)
     if (!tab) return
     // 必须是该标签自己已挂载的终端尺寸，窗口缩放后新标签才能拿到真实行列数。
@@ -132,17 +169,22 @@ export function useSessionRuntime() {
         return
       }
       setTabs((current) => {
-        const connected = setSession(current, tabId, sessionId)
+        const connected = setAutoConnect(setSession(current, tabId, sessionId), tabId, false)
         const named = shellName ? setShellName(connected, tabId, shellName) : connected
         return initialCwd ? setInitialCwd(named, tabId, initialCwd) : named
       })
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'E_AUTH_REQUIRED') {
+        if (silentAuto) {
+          // 启动自动尝试不弹凭据框：退回「已断开」，等用户自己点重连。
+          setTabs((current) => setAutoConnect(setStatus(current, tabId, 'closed'), tabId, false))
+          return
+        }
         setTabs((current) => setStatus(current, tabId, 'connecting', WAITING_CREDENTIAL))
         setCredential({ tabId, host: tab.host })
         return
       }
-      setTabs((current) => setStatus(current, tabId, 'failed', describeFailure(caught)))
+      setTabs((current) => setAutoConnect(setStatus(current, tabId, 'failed', describeFailure(caught)), tabId, false))
     }
   }, [])
 
@@ -152,7 +194,7 @@ export function useSessionRuntime() {
       if (tab.status !== 'connecting' || tab.sessionId || tab.detail === WAITING_CREDENTIAL) continue
       if (startedRef.current.has(tab.id)) continue
       startedRef.current.add(tab.id)
-      void attempt(tab.id)
+      void attempt(tab.id, undefined, tab.autoConnect === true)
     }
   }, [tabs, attempt])
 
@@ -193,7 +235,9 @@ export function useSessionRuntime() {
 
   const reconnect = useCallback((tabId: string): void => {
     startedRef.current.delete(tabId)
-    setTabs((current) => setStatus(setSession(current, tabId, undefined), tabId, 'connecting'))
+    setTabs((current) =>
+      setAutoConnect(setStatus(setSession(current, tabId, undefined), tabId, 'connecting'), tabId, false),
+    )
   }, [])
 
   const finalizeClose = useCallback((tabId: string): void => {
@@ -235,6 +279,7 @@ export function useSessionRuntime() {
 
   return {
     tabs,
+    hydrated,
     setTabs,
     active,
     tabsRef,
