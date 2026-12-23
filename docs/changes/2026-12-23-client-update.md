@@ -96,5 +96,5 @@ sequenceDiagram
 | `pnpm test` | exit 0；59 files / 714 tests passed（含更新单测/集成测试） |
 | `pnpm build` | exit 0；生成 `release/cmdpower Setup 0.1.0.exe`、blockmap、`release/latest.yml`、`release/win-unpacked/resources/app-update.yml`；安装包 SHA-512 与 `latest.yml` 一致，`app-update.yml` 指向 Cmingqiu/cmd-power、正式 latest；Authenticode 为 NotSigned |
 | `pnpm exec playwright test tests/e2e/updates-check.spec.ts tests/e2e/updates-install.spec.ts tests/e2e/updates-safety.spec.ts tests/e2e/updates-pending.spec.ts tests/e2e/settings-about.spec.ts tests/e2e/security.spec.ts --reporter=line` | exit 0；22 passed（第二轮修复后、合并前同一 tree；合并后合并者复跑通过） |
-| 全量 Playwright E2E | 见收尾记录；已知历史偶发提示时序用例需结合单独复跑判断 |
-| `git diff --check 09914e2..HEAD` | 本轮收尾检查见下（中间票曾清理行尾空格） |
+| 全量 Playwright E2E（`pnpm exec playwright test --reporter=line`） | 两次全量均 exit 1，**未跑出全绿**：第 1 次 130 passed / 2 failed / 4 skipped（`session-restore.spec.ts:171`、`theme-overlays.spec.ts:231`）；第 2 次 129 passed / 3 failed / 4 skipped（`hints.spec.ts:459`、`session-restore.spec.ts:171`、`theme-consistency.spec.ts:341`）。失败均是本仓既有偶发时序/颜色/缩放用例（`docs/changes/2026-12-23-session-restore.md:135-138`、`docs/changes/2026-12-22-ssh-hint-popover.md:45` 已记录同类），不在本次更新逻辑改动路径；本轮单条复跑这些用例均出现过通过（`session-restore:171` 在单独复跑中通过，其他失败也在复跑通过）。上述定向集的 22 条 E2E 在两次全量中全部通过。 |
+| `git diff --check 09914e2..HEAD` | exit 0（最终提交 `8216c6b` 文档合并后） |
