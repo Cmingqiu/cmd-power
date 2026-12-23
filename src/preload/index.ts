@@ -44,6 +44,7 @@ import {
 } from '../shared/ipc'
 
 export type AppInfo = {
+  name: string
   version: string
   platform: string
   electron: string

@@ -44,6 +44,8 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     const appearance = dialog.getByRole('tab', { name: '外观' })
     const local = dialog.getByRole('tab', { name: '本地终端' })
     const init = dialog.getByRole('tab', { name: '初始化命令' })
+    const about = dialog.getByRole('tab', { name: '关于CmdPower' })
+    await expect(tablist.getByRole('tab')).toHaveText(['输入提示', '外观', '本地终端', '初始化命令', '关于CmdPower'])
 
     await expect(hints).toHaveAttribute('aria-selected', 'true')
     await expect(dialog.getByRole('tabpanel')).toHaveCount(1)
@@ -58,6 +60,9 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     await expect(dialog.getByLabel('本地 shell 路径')).toBeVisible()
     await init.click()
     await expect(dialog.getByRole('textbox', { name: '初始化命令' })).toBeVisible()
+    await about.click()
+    await expect(about).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByRole('tabpanel')).toHaveAttribute('id', 'settings-panel-about')
 
     // 键盘：垂直 tabs 的上下键和 Home/End 切类并把焦点带到新分类。
     await hints.click()
@@ -65,6 +70,14 @@ test('设置分类导航：默认项、键盘切换、草稿提交与固定头�
     await expect(appearance).toHaveAttribute('aria-selected', 'true')
     await expect(appearance).toBeFocused()
     await page.keyboard.press('End')
+    await expect(about).toHaveAttribute('aria-selected', 'true')
+    await expect(about).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(hints).toHaveAttribute('aria-selected', 'true')
+    await expect(hints).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(about).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowUp')
     await expect(init).toHaveAttribute('aria-selected', 'true')
     await expect(init).toBeFocused()
     await page.keyboard.press('Home')

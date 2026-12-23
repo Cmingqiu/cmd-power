@@ -111,6 +111,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     sidebarCollapsed: bool(value.sidebarCollapsed, DEFAULT_SETTINGS.sidebarCollapsed),
     localShell: text(value.localShell, DEFAULT_SETTINGS.localShell),
     localShellArgs: text(value.localShellArgs, DEFAULT_SETTINGS.localShellArgs),
+    autoUpdate: bool(value.autoUpdate, DEFAULT_SETTINGS.autoUpdate),
   }
 }
 

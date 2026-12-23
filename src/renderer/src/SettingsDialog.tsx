@@ -6,13 +6,14 @@ import { LOCAL_HOST_ID } from './tabs'
 
 const OSC7_TEMPLATE = `PROMPT_COMMAND='printf "\\033]7;file://%s%s\\033\\\\" "$HOSTNAME" "$PWD"'`
 
-type SettingsCategory = 'hints' | 'appearance' | 'local' | 'init'
+type SettingsCategory = 'hints' | 'appearance' | 'local' | 'init' | 'about'
 
 const SETTINGS_CATEGORIES: { id: SettingsCategory; label: string }[] = [
   { id: 'hints', label: '输入提示' },
   { id: 'appearance', label: '外观' },
   { id: 'local', label: '本地终端' },
   { id: 'init', label: '初始化命令' },
+  { id: 'about', label: '关于CmdPower' },
 ]
 
 const UI_SIZE_OPTIONS: readonly { value: UiSize; label: string }[] = [
@@ -43,6 +44,7 @@ export default function SettingsDialog(props: Props) {
   const [initDraft, setInitDraft] = useState(settings.initCommands[props.hosts[0]?.id ?? ''] ?? '')
   const [clearHostId, setClearHostId] = useState(props.hosts[0]?.id ?? '')
   const [copied, setCopied] = useState(false)
+  const [appInfo, setAppInfo] = useState<Awaited<ReturnType<typeof api.appInfo>> | null>(null)
   const uiSizeIndex = Math.max(
     0,
     UI_SIZE_OPTIONS.findIndex((option) => option.value === settings.uiSize),
@@ -53,6 +55,7 @@ export default function SettingsDialog(props: Props) {
     appearance: null,
     local: null,
     init: null,
+    about: null,
   })
 
   const commitFontFamily = (fontFamily: string): void => {
@@ -69,6 +72,19 @@ export default function SettingsDialog(props: Props) {
       fontFamilyDirtyRef.current = false
     }
   }, [settings.fontFamily])
+
+  useEffect(() => {
+    let cancelled = false
+    api.appInfo().then(
+      (info) => {
+        if (!cancelled) setAppInfo(info)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const saveSnippets = (): void => {
     props.onChange({
@@ -412,6 +428,32 @@ export default function SettingsDialog(props: Props) {
     </section>
   )
 
+  const aboutSection = (
+    <section className="settings-section" aria-label="关于CmdPower">
+      <h3>关于CmdPower</h3>
+      <dl className="about-info">
+        <div className="about-info__row">
+          <dt>应用名称</dt>
+          <dd data-testid="about-app-name">{appInfo?.name ?? '—'}</dd>
+        </div>
+        <div className="about-info__row">
+          <dt>当前版本</dt>
+          <dd data-testid="about-version">{appInfo?.version ?? '—'}</dd>
+        </div>
+      </dl>
+      <div className="settings-grid">
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={settings.autoUpdate}
+            onChange={(event) => props.onChange({ autoUpdate: event.target.checked })}
+          />
+          自动更新
+        </label>
+      </div>
+    </section>
+  )
+
   return (
     <DialogShell
       title="设置"
@@ -457,6 +499,7 @@ export default function SettingsDialog(props: Props) {
           {category === 'appearance' && appearanceSection}
           {category === 'local' && localSection}
           {category === 'init' && initSection}
+          {category === 'about' && aboutSection}
         </div>
       </div>
     </DialogShell>

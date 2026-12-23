@@ -240,6 +240,38 @@ describe('SettingsStore', () => {
     }
   })
 
+  it('自动更新默认开启，false 可持久化；旧文件缺字段或非布尔值回落开启', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SettingsStore(directory)
+      expect(DEFAULT_SETTINGS.autoUpdate).toBe(true)
+      expect((await store.read()).autoUpdate).toBe(true)
+
+      await store.update({ autoUpdate: false })
+      expect((await new SettingsStore(directory).read()).autoUpdate).toBe(false)
+      const raw = JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8')) as Record<string, unknown>
+      expect(raw.autoUpdate).toBe(false)
+
+      await store.update({ autoUpdate: true })
+      expect((await new SettingsStore(directory).read()).autoUpdate).toBe(true)
+
+      // 旧版本写下的设置文件没有 autoUpdate 字段。
+      await writeFile(join(directory, 'settings.json'), JSON.stringify({ schemaVersion: 1, fontSize: 15 }), 'utf8')
+      expect((await store.read()).autoUpdate).toBe(true)
+
+      for (const bad of ['false', 0, null, {}, []]) {
+        await writeFile(
+          join(directory, 'settings.json'),
+          JSON.stringify({ schemaVersion: 1, autoUpdate: bad }),
+          'utf8',
+        )
+        expect((await store.read()).autoUpdate).toBe(true)
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('配置文件损坏时回到默认值并备份', async () => {
     const directory = await tempDir()
     try {

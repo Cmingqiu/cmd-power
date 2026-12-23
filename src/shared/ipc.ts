@@ -338,6 +338,8 @@ export type AppSettings = {
   localShell: string
   /** 本地终端的 shell 参数；空格分隔，支持双引号包裹。 */
   localShellArgs: string
+  /** 自动更新是否开启；旧设置缺字段时按开启处理。 */
+  autoUpdate: boolean
 }
 
 /** 文件面板宽度：上下限与默认值。主进程校验与渲染层夹取共用同一组常量。 */
@@ -377,6 +379,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   localShell: '',
   localShellArgs: '',
+  autoUpdate: true,
 }
 
 /** 远端家目录：用于 `~` 路径候选，拿不到时为空。 */

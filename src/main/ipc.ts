@@ -403,7 +403,12 @@ export function registerIpc(deps: IpcDependencies): {
   }
 
   ipcMain.handle(IPC.appInfo, () =>
-    ok({ version: app.getVersion(), platform: process.platform, electron: process.versions.electron }),
+    ok({
+      name: app.getName(),
+      version: app.getVersion(),
+      platform: process.platform,
+      electron: process.versions.electron,
+    }),
   )
 
   ipcMain.handle(IPC.hostsList, async (): Promise<IpcResult<HostSummary[]>> => ok(await deps.catalog.list()))
