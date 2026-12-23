@@ -1,3 +1,5 @@
+import type { UpdateErrorCode } from '../../shared/ipc'
+
 /** 错误码 → 界面文案：用户看到的解释只由错误码决定，底层异常字符串仅作未知码的兜底。 */
 export const ERROR_TEXT: Record<string, string> = {
   E_UNREACHABLE: '无法连接到主机：网络不可达或地址错误',
@@ -26,6 +28,16 @@ export const ERROR_TEXT: Record<string, string> = {
   E_SFTP_CANCELLED: '传输已取消',
   E_SFTP_UNKNOWN: '远端文件操作失败：连接可能已断开或出现未知异常',
   E_UNKNOWN: '连接失败：未知原因',
+  E_UPDATE_NETWORK: '无法连接更新服务器，请检查网络后重试',
+  E_UPDATE_NOT_FOUND: '更新源未找到（404）',
+  E_UPDATE_FORBIDDEN: '更新源拒绝访问（403）',
+  E_UPDATE_RATE_LIMITED: '请求过于频繁，请稍后重试',
+  E_UPDATE_UNKNOWN: '更新服务异常，请稍后重试',
+}
+
+/** 更新失败文案只由错误码决定；未知码同样回落到固定文案，不透出来自更新源或异常的文本。 */
+export function updateErrorText(code: UpdateErrorCode): string {
+  return ERROR_TEXT[code] ?? ERROR_TEXT.E_UPDATE_UNKNOWN ?? '更新服务异常，请稍后重试'
 }
 
 export function describeFailure(error: unknown): string {

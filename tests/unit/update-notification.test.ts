@@ -28,7 +28,7 @@ describe('更新系统通知策略', () => {
       { phase: 'idle' },
       { phase: 'checking' },
       { phase: 'up-to-date' },
-      { phase: 'error', stage: 'check', message: '网络错误' },
+      { phase: 'error', stage: 'check', code: 'E_UPDATE_NETWORK' },
       { phase: 'downloading', version: '1.2.3', percent: 20 },
       { phase: 'safety', version: '1.2.3', next: 'install' },
       { phase: 'countdown', version: '1.2.3', seconds: 5 },

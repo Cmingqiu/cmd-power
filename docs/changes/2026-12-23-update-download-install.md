@@ -100,7 +100,7 @@ sequenceDiagram
 
 - 没有执行真实 GitHub Releases 下载、真实 NSIS 安装或真实退出自启：按规格 E2E 全部走 `CMDPOWER_TEST_UPDATE=1` 假后端；真实适配器只由 `tests/unit/electron-update-backend.test.ts` 用 mock 的 `electron-updater` 核对配置、事件与调用参数，不代表真实安装成功。未签名安装包仍可能被 Windows 提示或拦截。
 - `beforeInstall` 与真实 `before-quit` 的两次交互没有在真实安装中跑过；单测验证了 `installing` 时先等待注入的落盘再调用安装，真实主进程只是把既有 `flushSessionState` 传进去。普通退出的落盘由 `tests/e2e/session-restore.spec.ts` 回归通过。
-- 本票未实现 05 的 blocker 上报与全局安全确认框，也未经由 IPC 暴露 `confirmSafety`/`later`/`setBlockers`；`safety` 阶段仍不可达，`confirm()` 在本票范围内直接按用户点击开始下载。06 的跨启动 `ready`、缓存复用与清理也未实现；因此本票取消倒计时后的 `ready` 只在当前进程内有效，普通退出不安装。 
+- 本票未实现 05 的 blocker 上报与全局安全确认框，也未经由 IPC 暴露 `confirmSafety`/`later`/`setBlockers`；`safety` 阶段仍不可达，`confirm()` 在本票范围内直接按用户点击开始下载。06 的跨启动 `ready`、缓存复用与清理也未实现；因此本票取消倒计时后的 `ready` 只在当前进程内有效，普通退出不安装。
 - `tests/e2e/packaged.spec.ts` 中「静默安装后的可执行文件可启动」仍因未设置 `CMDPOWER_INSTALLED_EXE` 跳过；`pnpm build` 生成的安装包未在真实安装流程中执行。
 
 ## 验证证据

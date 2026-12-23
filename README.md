@@ -121,7 +121,7 @@ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-
 pnpm build
 ```
 
-错误码一览（界面文案由错误码决定）：`E_UNREACHABLE` 不可达、`E_PORT_REFUSED` 端口无服务、`E_AUTH_REJECTED` 认证失败、`E_KEY_UNREADABLE` 私钥不可读、`E_KEY_PASSPHRASE` 私钥口令错误、`E_METHOD_REJECTED` 认证方式被拒绝、`E_HOSTKEY_MISMATCH` 主机公钥变化（已阻断）、`E_LOCAL_SHELL` 本地终端启动失败、`E_UNKNOWN` 未知。
+错误码一览（界面文案由错误码决定，主进程不向渲染层传中文原始文本）：`E_UNREACHABLE` 不可达、`E_PORT_REFUSED` 端口无服务、`E_AUTH_REJECTED` 认证失败、`E_KEY_UNREADABLE` 私钥不可读、`E_KEY_PASSPHRASE` 私钥口令错误、`E_METHOD_REJECTED` 认证方式被拒绝、`E_HOSTKEY_MISMATCH` 主机公钥变化（已阻断）、`E_LOCAL_SHELL` 本地终端启动失败、`E_UNKNOWN` 未知。客户端更新失败状态（`updates:state` 的 `error` 分支）只上报 `code`：`E_UPDATE_NETWORK` 网络不可达、`E_UPDATE_NOT_FOUND` 更新源未找到（404）、`E_UPDATE_FORBIDDEN` 更新源拒绝访问（403）、`E_UPDATE_RATE_LIMITED` 请求过于频繁、`E_UPDATE_UNKNOWN` 其他未知失败；中文文案由渲染层 `src/renderer/src/error-text.ts` 的 `updateErrorText` 统一映射。
 
 ## 发布
 

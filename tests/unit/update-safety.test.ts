@@ -301,7 +301,7 @@ describe('UpdateService 活跃终端与未保存草稿的安全确认', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'install',
-      message: '更新服务异常：安装器启动失败',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
     expect(backend.installs).toHaveLength(1)

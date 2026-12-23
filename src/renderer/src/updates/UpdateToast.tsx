@@ -1,4 +1,5 @@
 import type { UpdateState } from '../../../shared/ipc'
+import { updateActionVisibility } from './actions'
 import { confirmUpdateLabel, visibleUpdatePrompt } from './prompt'
 import { updateStatusText } from './status'
 
@@ -17,6 +18,8 @@ type Props = {
 export default function UpdateToast(props: Props) {
   const { state } = props
   if (visibleUpdatePrompt(state, props.dismissedVersion) === null) return null
+  const actions = updateActionVisibility(state)
+  const pendingVersion = state.phase === 'available' || state.phase === 'ready' ? state.version : ''
   return (
     <div className="update-toast" data-testid="update-toast" data-phase={state.phase}>
       <div className="update-toast__body" role="status" aria-live="polite">
@@ -33,27 +36,27 @@ export default function UpdateToast(props: Props) {
         )}
       </div>
       <div className="update-toast__actions">
-        {(state.phase === 'available' || state.phase === 'ready') && (
-          <button type="button" onClick={() => props.onLater(state.version)}>
+        {actions.later && (
+          <button type="button" onClick={() => props.onLater(pendingVersion)}>
             稍后
           </button>
         )}
-        {state.phase === 'available' && (
+        {actions.confirm && (
           <button type="button" className="primary" onClick={props.onConfirm}>
             {confirmUpdateLabel(props.autoUpdate)}
           </button>
         )}
-        {state.phase === 'ready' && (
+        {actions.installReady && (
           <button type="button" className="primary" onClick={props.onInstallReady}>
             重启并安装
           </button>
         )}
-        {state.phase === 'countdown' && (
+        {actions.cancelCountdown && (
           <button type="button" onClick={props.onCancelCountdown}>
             取消
           </button>
         )}
-        {state.phase === 'error' && state.stage !== 'check' && (
+        {actions.retry && (
           <button type="button" className="primary" onClick={props.onRetry}>
             重试
           </button>

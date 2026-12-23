@@ -3,6 +3,7 @@ import type { AppSettings, HostSummary, SettingsPatch, UiSize, UpdateState } fro
 import DialogShell from './DialogShell'
 import { api } from './api'
 import { LOCAL_HOST_ID } from './tabs'
+import { updateActionVisibility } from './updates/actions'
 import { confirmUpdateLabel } from './updates/prompt'
 import { updateStatusText } from './updates/status'
 
@@ -436,12 +437,7 @@ export default function SettingsDialog(props: Props) {
     </section>
   )
 
-  const updateBusy =
-    props.updateState.phase === 'checking' ||
-    props.updateState.phase === 'downloading' ||
-    props.updateState.phase === 'safety' ||
-    props.updateState.phase === 'countdown' ||
-    props.updateState.phase === 'installing'
+  const updateAction = updateActionVisibility(props.updateState)
 
   const aboutSection = (
     <section className="settings-section" aria-label="关于CmdPower">
@@ -488,25 +484,25 @@ export default function SettingsDialog(props: Props) {
         </label>
       </div>
       <div className="settings-row about-update-actions">
-        <button type="button" onClick={props.onCheckUpdate} disabled={updateBusy}>
+        <button type="button" onClick={props.onCheckUpdate} disabled={updateAction.busy}>
           检查更新
         </button>
-        {props.updateState.phase === 'available' && (
+        {updateAction.confirm && (
           <button type="button" className="primary" onClick={props.onConfirmUpdate}>
             {confirmUpdateLabel(settings.autoUpdate)}
           </button>
         )}
-        {props.updateState.phase === 'countdown' && (
+        {updateAction.cancelCountdown && (
           <button type="button" className="primary" onClick={props.onCancelCountdown}>
             取消
           </button>
         )}
-        {props.updateState.phase === 'ready' && (
+        {updateAction.installReady && (
           <button type="button" className="primary" onClick={props.onInstallReady}>
             重启并安装
           </button>
         )}
-        {props.updateState.phase === 'error' && props.updateState.stage !== 'check' && (
+        {updateAction.retry && (
           <button type="button" className="primary" onClick={props.onRetryUpdate}>
             重试
           </button>

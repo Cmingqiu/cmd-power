@@ -378,7 +378,8 @@ test('下载失败与安装失败：可读错误和全局重试，不自动循�
     await toast.getByRole('button', { name: '确认更新' }).click()
     await expect(toast).toHaveAttribute('data-phase', 'error', { timeout: 5000 })
     await expect(toast).toContainText('下载更新失败')
-    await expect(toast).toContainText('模拟更新下载失败')
+    await expect(toast).toContainText('更新服务异常，请稍后重试')
+    await expect(toast).not.toContainText('模拟更新下载失败')
     await expect(toast.getByRole('button', { name: '重试' })).toBeVisible()
 
     const { panel } = await openAbout(page)

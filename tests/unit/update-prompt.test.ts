@@ -21,7 +21,7 @@ describe('应用内更新提示可见性', () => {
       { phase: 'up-to-date' },
       { phase: 'safety', version: '1.3.0', next: 'download' },
       { phase: 'safety', version: '1.3.0', next: 'install' },
-      { phase: 'error', stage: 'check', message: '网络错误' },
+      { phase: 'error', stage: 'check', code: 'E_UPDATE_NETWORK' },
     ]
     for (const state of silent) expect(visibleUpdatePrompt(state, null)).toBeNull()
   })
@@ -31,11 +31,11 @@ describe('应用内更新提示可见性', () => {
       { phase: 'downloading', version: '1.3.0', percent: 10 },
       { phase: 'countdown', version: '1.3.0', seconds: 3 },
       { phase: 'installing', version: '1.3.0' },
-      { phase: 'error', stage: 'download', message: '下载失败', version: '1.3.0' },
-      { phase: 'error', stage: 'install', message: '安装失败', version: '1.3.0' },
+      { phase: 'error', stage: 'download', code: 'E_UPDATE_NETWORK', version: '1.3.0' },
+      { phase: 'error', stage: 'install', code: 'E_UPDATE_UNKNOWN', version: '1.3.0' },
     ]
     for (const state of active) expect(visibleUpdatePrompt(state, '1.3.0')).toBe('1.3.0')
-    expect(visibleUpdatePrompt({ phase: 'error', stage: 'download', message: '无版本字段' }, null)).toBe('')
+    expect(visibleUpdatePrompt({ phase: 'error', stage: 'download', code: 'E_UPDATE_UNKNOWN' }, null)).toBe('')
   })
 
   it('确认按钮随自动更新开关给出确认更新或下载并更新', () => {

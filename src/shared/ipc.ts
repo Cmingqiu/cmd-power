@@ -87,6 +87,13 @@ export type WindowMaximizedEvent = {
 }
 
 /** 主进程持有的唯一更新状态；跨进程每次都发完整快照。 */
+export type UpdateErrorCode =
+  | 'E_UPDATE_NETWORK'
+  | 'E_UPDATE_NOT_FOUND'
+  | 'E_UPDATE_FORBIDDEN'
+  | 'E_UPDATE_RATE_LIMITED'
+  | 'E_UPDATE_UNKNOWN'
+
 export type UpdateState =
   | { phase: 'idle' }
   | { phase: 'checking' }
@@ -97,7 +104,7 @@ export type UpdateState =
   | { phase: 'countdown'; version: string; seconds: number }
   | { phase: 'ready'; version: string }
   | { phase: 'installing'; version: string }
-  | { phase: 'error'; stage: 'check' | 'download' | 'install'; message: string; version?: string }
+  | { phase: 'error'; stage: 'check' | 'download' | 'install'; code: UpdateErrorCode; version?: string }
 
 /** 渲染层持续上报的安全计数；任一大于零即视为 blocked。 */
 export type UpdateBlockers = { connectedTerminals: number; unsavedDrafts: number }

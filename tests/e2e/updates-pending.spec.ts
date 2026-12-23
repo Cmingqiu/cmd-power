@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
@@ -96,6 +96,14 @@ async function pendingFile(userData: string): Promise<{ version: string; downloa
   }
 }
 
+async function seedPending(userData: string, version = '9.9.9'): Promise<void> {
+  const cacheDir = join(userData, 'fake-update-cache')
+  await mkdir(cacheDir, { recursive: true })
+  const downloadedFile = join(cacheDir, `cmdpower-fake-update-${version}.exe`)
+  await writeFile(downloadedFile, `cmdpower fake installer ${version}\n`, 'utf8')
+  await writeFile(join(userData, 'pending-update.json'), JSON.stringify({ version, downloadedFile }), 'utf8')
+}
+
 test('确认→下载→取消倒计时→普通退出不安装→同 userData 重启直接显示已下载待安装→点一次重启并安装（缓存命中不重下）', async () => {
   test.setTimeout(240_000)
   const { userData, log } = await tempWorkspace()
@@ -159,7 +167,16 @@ test('确认→下载→取消倒计时→普通退出不安装→同 userData �
     await expect(status).toHaveText('新版本 9.9.9 已下载，等待安装')
     const installButton = panel.getByRole('button', { name: '重启并安装' })
     await expect(installButton).toBeVisible()
-    await expect(panel.getByRole('button', { name: '检查更新' })).toBeEnabled()
+    const checkButton = panel.getByRole('button', { name: '检查更新' })
+    await expect(checkButton).toBeEnabled()
+    // ready 时手动检查必须真的向后端查询；同版本且缓存仍在时仍保持 ready，不重下也不安装。
+    await checkButton.click()
+    await expect.poll(async () => (await ops(log, 'check')).length).toBe(3)
+    await expect(status).toHaveText('新版本 9.9.9 已下载，等待安装')
+    await expect(installButton).toBeVisible()
+    expect(await pendingFile(userData)).toEqual(pendingBeforeExit)
+    expect(await ops(log, 'download-start')).toHaveLength(1)
+    expect(await ops(log, 'install')).toEqual([])
 
     await installButton.click()
     await expect(toast).toHaveAttribute('data-phase', 'countdown')
@@ -182,6 +199,85 @@ test('确认→下载→取消倒计时→普通退出不安装→同 userData �
     await app.close()
     app = undefined
     expect(await ops(log, 'install')).toHaveLength(1)
+  } finally {
+    await app?.close()
+    await rm(userData, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
+test('ready 时手动检查失败显示 error(check) 并保留记录，再次成功恢复 ready；发现更高版本清旧记录进入 available', async () => {
+  test.setTimeout(240_000)
+  const { userData, log } = await tempWorkspace()
+  await seedPending(userData)
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(
+      userData,
+      updateEnv(log, {
+        CMDPOWER_TEST_UPDATE_VERSION: '9.9.9',
+        CMDPOWER_TEST_UPDATE_FIRST_DELAY_MS: '600000',
+        CMDPOWER_TEST_UPDATE_FAIL_CHECKS: '1',
+        CMDPOWER_TEST_UPDATE_CHECK_DELAY_MS: '150',
+      }),
+    )
+    let page = await app.firstWindow()
+    await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    const { panel } = await openAbout(page)
+    const status = panel.getByTestId('about-update-status')
+    await expect(status).toHaveText('空闲')
+    const checkButton = panel.getByRole('button', { name: '检查更新' })
+
+    await checkButton.click()
+    await expect(status).toContainText('检查更新失败')
+    await expect(status).toContainText('无法连接更新服务器')
+    await expect(checkButton).toBeEnabled()
+    expect(existsSync(join(userData, 'pending-update.json'))).toBe(true)
+    expect(await ops(log, 'install')).toEqual([])
+
+    await checkButton.click()
+    await expect(status).toHaveText('新版本 9.9.9 已下载，等待安装')
+    expect(existsSync(join(userData, 'pending-update.json'))).toBe(true)
+    expect(await ops(log, 'download-start')).toEqual([])
+    expect(await ops(log, 'install')).toEqual([])
+
+    await checkButton.click()
+    await expect(status).toHaveText('新版本 9.9.9 已下载，等待安装')
+    await expect.poll(async () => (await ops(log, 'check')).length).toBe(3)
+    expect(existsSync(join(userData, 'pending-update.json'))).toBe(true)
+    expect(await ops(log, 'download-start')).toEqual([])
+    expect(await ops(log, 'install')).toEqual([])
+    await app.close()
+    app = undefined
+
+    app = await launch(userData, updateEnv(log, { CMDPOWER_TEST_UPDATE_VERSION: '10.0.0' }))
+    page = await app.firstWindow()
+    await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    const toast = page.getByTestId('update-toast')
+    await expect(toast).toHaveAttribute('data-phase', 'available', { timeout: 15_000 })
+    await expect(toast).toContainText('10.0.0')
+    expect(existsSync(join(userData, 'pending-update.json'))).toBe(false)
+    expect(await ops(log, 'download-start')).toEqual([])
+    expect(await ops(log, 'install')).toEqual([])
+  } finally {
+    await app?.close()
+    await rm(userData, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
+test('ready 后更新源不再提供该版本：自动检查清理待安装记录并进入 up-to-date，不弹提示不安装', async () => {
+  test.setTimeout(240_000)
+  const { userData, log } = await tempWorkspace()
+  await seedPending(userData)
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(userData, updateEnv(log, { CMDPOWER_TEST_UPDATE_VERSION: 'none' }))
+    const page = await app.firstWindow()
+    await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('update-toast')).toHaveCount(0)
+    const { panel } = await openAbout(page)
+    await expect(panel.getByTestId('about-update-status')).toHaveText('已是最新', { timeout: 15_000 })
+    expect(existsSync(join(userData, 'pending-update.json'))).toBe(false)
+    expect(await ops(log, 'install')).toEqual([])
   } finally {
     await app?.close()
     await rm(userData, { recursive: true, force: true, maxRetries: 3 })

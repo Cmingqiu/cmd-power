@@ -213,9 +213,9 @@ describe('UpdateService 检查状态机', () => {
     expect(states.map((state) => state.phase)).toEqual(['checking', 'up-to-date'])
   })
 
-  it('发现新版本进入 available 且不下载；待处理期间定时检查跳过，手动检查可刷新版本', async () => {
+  it('发现新版本进入 available 且不下载；待处理期间定时检查继续运行，同版本静默保留，更高版本进入新 available', async () => {
     let reply: UpdateCheckOutcome = { kind: 'available', version: '1.2.3' }
-    const { service, backend } = createService()
+    const { service, backend, states } = createService()
     backend.respond(async () => reply)
     service.start()
 
@@ -223,15 +223,119 @@ describe('UpdateService 检查状态机', () => {
     expect(backend.calls).toBe(1)
     expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
     expect(service.getState().phase).not.toBe('downloading')
+    expect(states.map((state) => state.phase)).toEqual(['checking', 'available'])
 
+    const emitted = states.length
     await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
-    expect(backend.calls).toBe(1)
+    expect(backend.calls).toBe(2)
     expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    // 待处理状态下的后台查询不闪 checking，同版本不重复推送。
+    expect(states).toHaveLength(emitted)
 
     reply = { kind: 'available', version: '1.3.0' }
-    await service.check()
-    expect(backend.calls).toBe(2)
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.calls).toBe(3)
     expect(service.getState()).toEqual({ phase: 'available', version: '1.3.0' })
+    expect(states.at(-1)).toEqual({ phase: 'available', version: '1.3.0' })
+    expect(states.filter((state) => state.phase === 'checking')).toHaveLength(1)
+
+    reply = { kind: 'available', version: '1.4.0' }
+    await service.check()
+    expect(backend.calls).toBe(4)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.4.0' })
+    expect(states.slice(-2)).toEqual([{ phase: 'checking' }, { phase: 'available', version: '1.4.0' }])
+  })
+
+  it('available 待处理期间自动检查失败保留原状态不弹错；源不再提供更新时进入 up-to-date', async () => {
+    let reply: UpdateCheckOutcome = { kind: 'available', version: '1.2.3' }
+    let fail = false
+    const { service, backend, states } = createService()
+    backend.respond(async () => {
+      if (fail) throw new Error('暂时无法连接更新服务器')
+      return reply
+    })
+    service.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    const emitted = states.length
+
+    fail = true
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.calls).toBe(2)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    expect(states).toHaveLength(emitted)
+    expect(states.some((state) => state.phase === 'error')).toBe(false)
+
+    fail = false
+    reply = { kind: 'not-available' }
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.calls).toBe(3)
+    expect(service.getState()).toEqual({ phase: 'up-to-date' })
+    expect(states.at(-1)).toEqual({ phase: 'up-to-date' })
+  })
+
+  it('待处理静默检查在途时忽略重复定时/手动检查与待处理动作，同版本结果不重复推送', async () => {
+    let first = true
+    const gate = deferred<UpdateCheckOutcome>()
+    const { service, backend, states } = createService()
+    backend.respond(async () => {
+      if (first) {
+        first = false
+        return { kind: 'available', version: '1.2.3' }
+      }
+      return gate.promise
+    })
+    service.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    const emitted = states.length
+
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.calls).toBe(2)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    await service.check()
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.calls).toBe(2)
+    expect(states).toHaveLength(emitted)
+
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    expect(backend.downloadCalls).toBe(0)
+
+    gate.resolve({ kind: 'available', version: '1.2.3' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    expect(states).toHaveLength(emitted)
+  })
+
+  it('下载/安全确认/倒计时/安装等忙碌阶段跳过定时检查', async () => {
+    const { service, backend } = createService({ firstCheckDelayMs: 10, intervalMs: 100, countdownSeconds: 30 })
+    backend.respond(async () => ({ kind: 'available', version: '2.0.0' }))
+    backend.respondDownload(() => new Promise<void>(() => {}))
+    service.start()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(service.getState()).toEqual({ phase: 'available', version: '2.0.0' })
+
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(backend.calls).toBe(1)
+
+    backend.emitDownloaded('2.0.0')
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 30 })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(backend.calls).toBe(1)
+
+    service.setBlockers({ connectedTerminals: 1, unsavedDrafts: 0 })
+    expect(service.getState()).toEqual({ phase: 'safety', version: '2.0.0', next: 'install' })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(backend.calls).toBe(1)
+
+    service.confirmSafety()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.getState()).toEqual({ phase: 'installing', version: '2.0.0' })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(backend.calls).toBe(1)
   })
 
   it('只接受正式稳定版：预发布版本按已是最新处理', async () => {
@@ -241,7 +345,7 @@ describe('UpdateService 检查状态机', () => {
     expect(service.getState()).toEqual({ phase: 'up-to-date' })
   })
 
-  it('检查失败进入 error(check)：网络错误给出中文提示、不暴露堆栈，且不卡住后续定时/手动检查', async () => {
+  it('检查失败进入 error(check)：只上报稳定错误码，不暴露原始异常，且不卡住后续定时/手动检查', async () => {
     const { service, backend } = createService()
     backend.respond(async (call) => {
       if (call === 1) {
@@ -257,7 +361,7 @@ describe('UpdateService 检查状态机', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'check',
-      message: '无法连接更新服务器，请检查网络后重试',
+      code: 'E_UPDATE_NETWORK',
     })
 
     await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000 - 1)
@@ -268,9 +372,11 @@ describe('UpdateService 检查状态机', () => {
     expect(failed.phase).toBe('error')
     if (failed.phase === 'error') {
       expect(failed.stage).toBe('check')
-      expect(failed.message).toContain('更新服务异常：boom')
-      expect(failed.message).not.toContain('secret-stack-frame')
-      expect(failed.message).not.toContain('\n')
+      expect(failed.code).toBe('E_UPDATE_UNKNOWN')
+      const serialized = JSON.stringify(failed)
+      expect(serialized).not.toContain('boom')
+      expect(serialized).not.toContain('secret-stack-frame')
+      expect(serialized).not.toContain('\n')
     }
 
     await service.check()
@@ -501,7 +607,7 @@ describe('UpdateService 下载、倒计时与安装', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'download',
-      message: '无法连接更新服务器，请检查网络后重试',
+      code: 'E_UPDATE_NETWORK',
       version: '2.0.0',
     })
     const errorEmissions = states.filter((state) => state.phase === 'error').length
@@ -535,7 +641,7 @@ describe('UpdateService 下载、倒计时与安装', () => {
     expect(failing.service.getState()).toEqual({
       phase: 'error',
       stage: 'download',
-      message: '更新服务异常：校验失败',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
     let completed = false
@@ -555,7 +661,7 @@ describe('UpdateService 下载、倒计时与安装', () => {
     expect(throwing.service.getState()).toEqual({
       phase: 'error',
       stage: 'download',
-      message: '更新服务异常：同步下载失败',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
   })
@@ -587,7 +693,7 @@ describe('UpdateService 下载、倒计时与安装', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'install',
-      message: '更新服务异常：安装器启动失败',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
     expect(backend.installs).toHaveLength(1)
@@ -629,7 +735,7 @@ describe('UpdateService 下载、倒计时与安装', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'install',
-      message: '更新服务异常：无法启动安装程序',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
     const errorEmissions = states.filter((state) => state.phase === 'error').length

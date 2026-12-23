@@ -86,6 +86,7 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
       'saveText',
       'setHostAlias',
       'updateSettings',
+      'updates',
       'upload',
       'uploadBytes',
       'window',
@@ -93,17 +94,30 @@ test('渲染进程没有 Node 能力，页面被 CSP 限制在自身来源', asy
     ])
     expect(globals.bridgeKeys).not.toEqual(expect.arrayContaining(['ipcRenderer', 'send', 'invoke']))
 
-    // 新增命名空间同样只暴露白名单方法（localFs / git / metrics / window）。
+    // 新增命名空间同样只暴露白名单方法（localFs / git / metrics / updates / window）。
     const namespaces = await page.evaluate(() => ({
       localFs: Object.keys(window.cmdpower.localFs).sort(),
       git: Object.keys(window.cmdpower.git).sort(),
       metrics: Object.keys(window.cmdpower.metrics).sort(),
+      updates: Object.keys(window.cmdpower.updates).sort(),
       window: Object.keys(window.cmdpower.window).sort(),
     }))
     expect(namespaces).toEqual({
       localFs: ['homeDir', 'listDir', 'mkdir', 'readDocument', 'remove', 'rename', 'saveText', 'writeFile'],
       git: ['status'],
       metrics: ['onUpdate', 'setTarget'],
+      updates: [
+        'cancelCountdown',
+        'check',
+        'confirm',
+        'confirmSafety',
+        'getState',
+        'installReady',
+        'later',
+        'onState',
+        'retry',
+        'setBlockers',
+      ],
       window: ['close', 'isMaximized', 'minimize', 'onMaximized', 'toggleMaximize'],
     })
 

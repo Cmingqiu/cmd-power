@@ -1,4 +1,5 @@
 import type { UpdateState } from '../../../shared/ipc'
+import { updateErrorText } from '../error-text'
 
 /** 关于页「更新状态」的一行中文推导；状态类型与主进程共享，后续阶段无需改字段名。 */
 export function updateStatusText(state: UpdateState): string {
@@ -26,7 +27,7 @@ export function updateStatusText(state: UpdateState): string {
     case 'error': {
       const prefix =
         state.stage === 'check' ? '检查更新失败' : state.stage === 'download' ? '下载更新失败' : '安装更新失败'
-      return `${prefix}：${state.message}`
+      return `${prefix}：${updateErrorText(state.code)}`
     }
   }
 }

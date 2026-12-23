@@ -147,7 +147,7 @@ test('自动发现新版本：关于页显示版本与状态、右下角提示�
   const env = {
     CMDPOWER_TEST_UPDATE_VERSION: '9.9.9',
     CMDPOWER_TEST_UPDATE_FIRST_DELAY_MS: '100',
-    CMDPOWER_TEST_UPDATE_INTERVAL_MS: '300',
+    CMDPOWER_TEST_UPDATE_INTERVAL_MS: '600000',
     CMDPOWER_TEST_UPDATE_CHECK_DELAY_MS: '400',
     CMDPOWER_TEST_UPDATE_LOG: log,
   }
@@ -309,13 +309,16 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
                 box.top >= rect.top &&
                 box.bottom <= rect.bottom,
               hit: Boolean(buttonHit && item.contains(buttonHit)),
+              pointerEvents: getComputedStyle(item).pointerEvents,
             }
           })
           const textElement = element.querySelector('.update-toast__text')
           const textRect = textElement?.getBoundingClientRect()
           const style = textElement ? getComputedStyle(textElement) : null
           const rootStyle = getComputedStyle(document.documentElement)
-          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          const textHit = textRect
+            ? document.elementFromPoint(textRect.left + textRect.width / 2, textRect.top + textRect.height / 2)
+            : null
           const outside = document.elementFromPoint(Math.max(0, rect.left - 32), rect.top + rect.height / 2)
           return {
             viewportWidth: innerWidth,
@@ -331,6 +334,11 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
             ink: style?.color ?? '',
             surface: rootStyle.getPropertyValue('--bg-raised').trim(),
             fontSize: style ? Number.parseFloat(style.fontSize) : 0,
+            rootPointerEvents: getComputedStyle(element).pointerEvents,
+            bodyPointerEvents: element.querySelector('.update-toast__body')
+              ? getComputedStyle(element.querySelector('.update-toast__body')!).pointerEvents
+              : '',
+            textPointerEvents: style?.pointerEvents ?? '',
             text: textElement?.textContent ?? '',
             buttonText: element.querySelector('button')?.textContent ?? '',
             buttonInside: Boolean(
@@ -347,7 +355,7 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
                 textRect.top >= rect.top &&
                 textRect.bottom <= rect.bottom,
             ),
-            hitToast: Boolean(hit && element.contains(hit)),
+            textHitToast: Boolean(textHit && element.contains(textHit)),
             outsideFree: Boolean(outside && !element.contains(outside)),
             dialogCount: document.querySelectorAll('.dialog-backdrop').length,
             buttons,
@@ -363,12 +371,16 @@ test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出�
         expect(metrics.buttonText).toBe('稍后')
         expect(metrics.buttonInside).toBe(true)
         expect(metrics.buttons.map((item) => item.text)).toEqual(['稍后', '确认更新'])
+        expect(metrics.rootPointerEvents, `${theme}/${sizes[index]} 容器穿透`).toBe('none')
+        expect(metrics.bodyPointerEvents, `${theme}/${sizes[index]} 非交互内容穿透`).toBe('none')
+        expect(metrics.textPointerEvents, `${theme}/${sizes[index]} 文案穿透`).toBe('none')
+        expect(metrics.textHitToast, `${theme}/${sizes[index]} 提示文案拦截终端命中`).toBe(false)
         for (const button of metrics.buttons) {
           expect(button.inside, `${theme}/${sizes[index]} ${button.text} 越界`).toBe(true)
           expect(button.hit, `${theme}/${sizes[index]} ${button.text} 被遮挡`).toBe(true)
+          expect(button.pointerEvents, `${theme}/${sizes[index]} ${button.text} 可点击`).toBe('auto')
         }
         expect(metrics.textInside).toBe(true)
-        expect(metrics.hitToast, `${theme}/${sizes[index]} 提示被普通界面遮挡`).toBe(true)
         expect(metrics.outsideFree).toBe(true)
         expect(metrics.dialogCount).toBe(0)
         expect(metrics.fontSize, `${theme}/${sizes[index]} 字号`).toBeGreaterThanOrEqual(12)

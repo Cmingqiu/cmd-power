@@ -21,6 +21,8 @@
   color: var(--ink);
   font-size: var(--ui-text-12);
   line-height: 1.45;
+  /* 浮层本身不截获终端鼠标输入；只有按钮恢复命中。 */
+  pointer-events: none;
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
 }
@@ -55,6 +57,7 @@
 }
 
 .update-toast button {
+  pointer-events: auto;
   flex: none;
   height: round(nearest, 28px * var(--ui-scale), 1px);
   padding: 0 12px;

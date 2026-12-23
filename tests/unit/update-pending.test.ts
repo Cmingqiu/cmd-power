@@ -235,7 +235,7 @@ describe('UpdateService 待安装记录持久化', () => {
     const store = new PendingUpdateStore(directory)
     const file = installerFile(directory)
     store.write({ version: '2.0.0', downloadedFile: file })
-    const { service, backend } = createService({ directory, store })
+    const { service, backend, states } = createService({ directory, store })
 
     service.start()
     await vi.advanceTimersByTimeAsync(5000)
@@ -245,13 +245,131 @@ describe('UpdateService 待安装记录持久化', () => {
     expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
     expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
 
-    // 待安装期间手动/定时检查都不能把 ready 丢掉。
+    // 待安装期间手动检查真的查询更新源；同版本且缓存有效时仍保持 ready。
     await service.check()
-    expect(backend.checkCalls).toBe(1)
-    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
-    expect(backend.checkCalls).toBe(1)
+    expect(backend.checkCalls).toBe(2)
     expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
     expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
+    expect(backend.downloadCalls).toBe(0)
+
+    // 4 小时定时检查同样继续运行，同版本不重复推送也不清掉待安装状态。
+    const emitted = states.length
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.checkCalls).toBe(3)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    expect(states).toHaveLength(emitted)
+    expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
+  })
+
+  it('ready 时手动检查发现更高版本或源不再提供该版本：清理旧待安装记录并进入对应结果', async () => {
+    const higherDirectory = tempDir()
+    const higherStore = new PendingUpdateStore(higherDirectory)
+    const higherFile = installerFile(higherDirectory)
+    higherStore.write({ version: '2.0.0', downloadedFile: higherFile })
+    const higher = createService({ directory: higherDirectory, store: higherStore })
+    higher.backend.checkResponder = async (call) =>
+      call === 1 ? { kind: 'available', version: '2.0.0' } : { kind: 'available', version: '3.0.0' }
+    await higher.service.check()
+    expect(higher.service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    await higher.service.check()
+    expect(higher.backend.checkCalls).toBe(2)
+    expect(higher.service.getState()).toEqual({ phase: 'available', version: '3.0.0' })
+    expect(higher.store.read()).toBeNull()
+    expect(higher.backend.downloadCalls).toBe(0)
+    expect(higher.backend.installs).toEqual([])
+
+    const noneDirectory = tempDir()
+    const noneStore = new PendingUpdateStore(noneDirectory)
+    const noneFile = installerFile(noneDirectory)
+    noneStore.write({ version: '2.0.0', downloadedFile: noneFile })
+    const none = createService({ directory: noneDirectory, store: noneStore })
+    none.backend.checkResponder = async (call) =>
+      call === 1 ? { kind: 'available', version: '2.0.0' } : { kind: 'not-available' }
+    await none.service.check()
+    expect(none.service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    await none.service.check()
+    expect(none.service.getState()).toEqual({ phase: 'up-to-date' })
+    expect(none.store.read()).toBeNull()
+    expect(none.backend.downloadCalls).toBe(0)
+    expect(none.backend.installs).toEqual([])
+  })
+
+  it('ready 时手动检查失败进入 error(check) 并保留待安装记录；再次成功检查恢复 ready，不自动安装', async () => {
+    const directory = tempDir()
+    const store = new PendingUpdateStore(directory)
+    const file = installerFile(directory)
+    store.write({ version: '2.0.0', downloadedFile: file })
+    const { service, backend } = createService({ directory, store })
+    backend.checkResponder = async (call) => {
+      if (call === 1) return { kind: 'available', version: '2.0.0' }
+      if (call === 2) throw Object.assign(new Error('net::ERR_INTERNET_DISCONNECTED'), { code: 'ENOTFOUND' })
+      return { kind: 'available', version: '2.0.0' }
+    }
+    await service.check()
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+
+    await service.check()
+    expect(service.getState()).toEqual({ phase: 'error', stage: 'check', code: 'E_UPDATE_NETWORK' })
+    expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
+    expect(backend.downloadCalls).toBe(0)
+    expect(backend.installs).toEqual([])
+
+    await service.check()
+    expect(backend.checkCalls).toBe(3)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(backend.downloadCalls).toBe(0)
+    expect(backend.installs).toEqual([])
+  })
+
+  it('ready 待处理期间定时检查：失败静默保留，发现更高版本清记录进入 available，源不再提供时进入 up-to-date', async () => {
+    const directory = tempDir()
+    const store = new PendingUpdateStore(directory)
+    const file = installerFile(directory)
+    store.write({ version: '2.0.0', downloadedFile: file })
+    const { service, backend, states } = createService({ directory, store })
+    let mode: 'same' | 'error' | 'higher' = 'same'
+    backend.checkResponder = async () => {
+      if (mode === 'error') throw new Error('暂时无法连接')
+      if (mode === 'higher') return { kind: 'available', version: '3.0.0' }
+      return { kind: 'available', version: '2.0.0' }
+    }
+    service.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    const emitted = states.length
+
+    mode = 'error'
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.checkCalls).toBe(2)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    expect(states).toHaveLength(emitted)
+    expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
+
+    mode = 'higher'
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.checkCalls).toBe(3)
+    expect(service.getState()).toEqual({ phase: 'available', version: '3.0.0' })
+    expect(states.at(-1)).toEqual({ phase: 'available', version: '3.0.0' })
+    expect(states.filter((state) => state.phase === 'checking')).toHaveLength(1)
+    expect(store.read()).toBeNull()
+    service.dispose()
+
+    const noneDirectory = tempDir()
+    const noneStore = new PendingUpdateStore(noneDirectory)
+    const noneFile = installerFile(noneDirectory)
+    noneStore.write({ version: '2.0.0', downloadedFile: noneFile })
+    const none = createService({ directory: noneDirectory, store: noneStore })
+    none.backend.checkResponder = async (call) =>
+      call === 1 ? { kind: 'available', version: '2.0.0' } : { kind: 'not-available' }
+    none.service.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(none.service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(none.backend.checkCalls).toBe(2)
+    expect(none.service.getState()).toEqual({ phase: 'up-to-date' })
+    expect(noneStore.read()).toBeNull()
   })
 
   it('自动更新关闭时重启不自动检查；手动检查仍能发现缓存待安装并进入 ready', async () => {
@@ -566,7 +684,7 @@ describe('UpdateService 待安装记录持久化', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'download',
-      message: '更新服务异常：缓存校验失败且无法重新下载',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
     expect(backend.installs).toEqual([])
@@ -640,7 +758,7 @@ describe('UpdateService 待安装记录持久化', () => {
     expect(service.getState()).toEqual({
       phase: 'error',
       stage: 'install',
-      message: '更新服务异常：安装器启动失败',
+      code: 'E_UPDATE_UNKNOWN',
       version: '2.0.0',
     })
     expect(backend.installs).toHaveLength(1)

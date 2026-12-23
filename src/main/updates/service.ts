@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import type { UpdateBlockers, UpdateState } from '../../shared/ipc'
-import type { UpdateBackend } from './backend'
-import { readableUpdateError } from './error'
+import type { UpdateBackend, UpdateCheckOutcome } from './backend'
+import { classifyUpdateError } from './error'
 import type { PendingUpdate, PendingUpdateStoreLike } from './pending-store'
 
 export const DEFAULT_FIRST_CHECK_DELAY_MS = 5000
@@ -61,6 +61,16 @@ export function isStableVersion(version: string): boolean {
   return versionTriple(version) !== null
 }
 
+type UpdateCheckMode = 'manual' | 'auto'
+
+/**
+ * 本次更新的授权意图，只有用户会推进它：
+ * - none：尚未授权或已撤销；
+ * - normal：一次确认后授权下载，完成后按最新安全计数决定倒计时或安全确认；
+ * - safety-confirmed：安全确认框里的再次明确确认，下载完成后直接安装，不再倒计时或确认。
+ */
+type UpdateAuthorization = 'none' | 'normal' | 'safety-confirmed'
+
 export type UpdateServiceOptions = {
   backend: UpdateBackend
   autoUpdateEnabled: boolean
@@ -92,10 +102,9 @@ export class UpdateService {
   private readonly unsubscribe: (() => void)[] = []
   private downloadToken = 0
   private installToken = 0
-  /** 确认更新/手动安装授予本次下载、安装与重启；关闭自动更新会撤销尚未开始的自动安装。 */
-  private installAuthorized = false
-  /** 安全确认框里的第二次确认：下载完成后直接安装，不再倒计时或确认。 */
-  private safetyConfirmed = false
+  private checkInFlight = false
+  /** 确认更新/手动安装授予本次下载、安装与重启；关闭自动更新与安全例外会撤销它。 */
+  private authorization: UpdateAuthorization = 'none'
   /** 本进程里真正收到过下载完成事件的版本；跨启动恢复的 ready 还没有这个标记，安装前必须先让后端装载缓存。 */
   private downloadedVersion: string | null = null
   /** 渲染层上报的最新工作现场计数；主进程只在关键节点读取，不据此清空当前状态。 */
@@ -120,32 +129,28 @@ export class UpdateService {
     return this.state
   }
 
-  /** 手动检查：不受自动更新开关限制；忙碌中（含检查在途）与已下载待安装时忽略。 */
+  /** 手动检查：不受自动更新开关限制；忙碌中（含检查在途）忽略，ready 也可刷新更新源结果。 */
   async check(): Promise<void> {
-    if (this.disposed || this.isBusy() || this.state.phase === 'ready') return
-    await this.runCheck()
+    if (this.disposed || this.isBusy()) return
+    await this.runCheck('manual')
   }
 
   /** 一次确认即授权下载、安装与重启；只在 available 有效，重复动作安全忽略。 */
   confirm(): void {
-    if (this.disposed || this.state.phase !== 'available') return
+    if (this.disposed || this.checkInFlight || this.state.phase !== 'available') return
     if (this.hasBlockers()) {
-      this.installAuthorized = false
-      this.safetyConfirmed = false
-      this.setState({ phase: 'safety', version: this.state.version, next: 'download' })
+      this.requireSafety(this.state.version, 'download')
       return
     }
-    this.installAuthorized = true
-    this.safetyConfirmed = false
+    this.authorization = 'normal'
     this.startDownload(this.state.version)
   }
 
   /** 安全确认框里的明确确认：授权下载或直接安装；之后计数变化不再重复确认。 */
   confirmSafety(): void {
-    if (this.disposed || this.state.phase !== 'safety') return
+    if (this.disposed || this.checkInFlight || this.state.phase !== 'safety') return
     const { version, next } = this.state
-    this.installAuthorized = true
-    this.safetyConfirmed = true
+    this.authorization = 'safety-confirmed'
     if (next === 'download') {
       this.startDownload(version)
       return
@@ -166,9 +171,7 @@ export class UpdateService {
     }
     if (this.state.phase === 'countdown' && this.hasBlockers()) {
       this.clearCountdownTimer()
-      this.installAuthorized = false
-      this.safetyConfirmed = false
-      this.setState({ phase: 'safety', version: this.state.version, next: 'install' })
+      this.requireSafety(this.state.version, 'install')
     }
   }
 
@@ -176,34 +179,39 @@ export class UpdateService {
     return this.blockers.connectedTerminals > 0 || this.blockers.unsavedDrafts > 0
   }
 
+  /** 进入安全确认或普通待处理前，先撤销上一次尚未完成的授权意图。 */
+  private clearAuthorization(): void {
+    this.authorization = 'none'
+  }
+
+  private requireSafety(version: string, next: 'download' | 'install'): void {
+    this.clearAuthorization()
+    this.setState({ phase: 'safety', version, next })
+  }
+
   /** 安全确认框选「稍后」：不删除已下载的包，只回到等待用户再次进入流程的状态。 */
   later(): void {
-    if (this.disposed || this.state.phase !== 'safety') return
+    if (this.disposed || this.checkInFlight || this.state.phase !== 'safety') return
     const { version, next } = this.state
-    this.installAuthorized = false
-    this.safetyConfirmed = false
+    this.clearAuthorization()
     this.setState(next === 'download' ? { phase: 'available', version } : { phase: 'ready', version })
   }
 
   /** 取消倒计时只保留已下载的包，不触发安装；之后可手动「重启并安装」。 */
   cancelCountdown(): void {
-    if (this.disposed || this.state.phase !== 'countdown') return
+    if (this.disposed || this.checkInFlight || this.state.phase !== 'countdown') return
     this.clearCountdownTimer()
-    this.installAuthorized = false
-    this.safetyConfirmed = false
+    this.clearAuthorization()
     this.setState({ phase: 'ready', version: this.state.version })
   }
 
   installReady(): void {
-    if (this.disposed || this.state.phase !== 'ready') return
+    if (this.disposed || this.checkInFlight || this.state.phase !== 'ready') return
     if (this.hasBlockers()) {
-      this.installAuthorized = false
-      this.safetyConfirmed = false
-      this.setState({ phase: 'safety', version: this.state.version, next: 'install' })
+      this.requireSafety(this.state.version, 'install')
       return
     }
-    this.installAuthorized = true
-    this.safetyConfirmed = false
+    this.authorization = 'normal'
     if (!this.hasDownloadedInProcess(this.state.version)) {
       // 跨启动 ready 首次安装：这次点击同时授权校验缓存与缓存缺失/损坏时的重新下载。
       this.startDownload(this.state.version)
@@ -218,9 +226,9 @@ export class UpdateService {
 
   /** 失败后只由用户或后续检查再次触发；重试下载沿用同一版本授权，重试安装重新走倒计时。 */
   async retry(): Promise<void> {
-    if (this.disposed || this.state.phase !== 'error') return
+    if (this.disposed || this.checkInFlight || this.state.phase !== 'error') return
     if (this.state.stage === 'check') {
-      await this.runCheck()
+      await this.runCheck('manual')
       return
     }
     const version = this.state.version
@@ -229,13 +237,11 @@ export class UpdateService {
       this.startDownload(version)
       return
     }
-    this.safetyConfirmed = false
     if (this.hasBlockers()) {
-      this.installAuthorized = false
-      this.setState({ phase: 'safety', version, next: 'install' })
+      this.requireSafety(version, 'install')
       return
     }
-    this.installAuthorized = true
+    this.authorization = 'normal'
     this.startCountdown(version)
   }
 
@@ -250,17 +256,14 @@ export class UpdateService {
     this.clearScheduleTimers()
     // 关闭自动更新会立即撤销尚未开始的自动安装；重新打开只恢复检查调度，不恢复这次授权。
     if (this.state.phase === 'downloading' || this.state.phase === 'ready') {
-      this.installAuthorized = false
-      this.safetyConfirmed = false
+      this.clearAuthorization()
     } else if (this.state.phase === 'countdown') {
-      this.installAuthorized = false
-      this.safetyConfirmed = false
+      this.clearAuthorization()
       this.clearCountdownTimer()
       this.setState({ phase: 'ready', version: this.state.version })
     } else if (this.state.phase === 'safety') {
       const { version, next } = this.state
-      this.installAuthorized = false
-      this.safetyConfirmed = false
+      this.clearAuthorization()
       this.setState(next === 'download' ? { phase: 'available', version } : { phase: 'ready', version })
     }
   }
@@ -298,12 +301,13 @@ export class UpdateService {
 
   private async scheduledCheck(): Promise<void> {
     if (this.disposed || !this.autoUpdateEnabled) return
-    if (this.isBusy() || this.isPending()) return
-    await this.runCheck()
+    if (this.isBusy()) return
+    await this.runCheck('auto')
   }
 
   private isBusy(): boolean {
     return (
+      this.checkInFlight ||
       this.state.phase === 'checking' ||
       this.state.phase === 'downloading' ||
       this.state.phase === 'safety' ||
@@ -322,33 +326,55 @@ export class UpdateService {
     this.options.onState(next)
   }
 
-  private async runCheck(): Promise<void> {
-    this.installAuthorized = false
-    this.safetyConfirmed = false
-    this.setState({ phase: 'checking' })
+  private async runCheck(mode: UpdateCheckMode): Promise<void> {
+    if (this.checkInFlight) return
+    const silent = mode === 'auto' && this.isPending()
+    const startedState = this.state
+    this.checkInFlight = true
+    this.clearAuthorization()
+    // 待处理期间的后台检查不覆盖可见的 available/ready，避免闪 checking 或重复提醒。
+    if (!silent) this.setState({ phase: 'checking' })
     try {
       const outcome = await this.options.backend.checkForUpdates()
       if (this.disposed) return
-      const pending = this.readPending()
-      const offered =
-        outcome.kind === 'available' &&
-        isStableVersion(outcome.version) &&
-        isNewerThanCurrent(outcome.version, this.currentVersion)
-      if (offered) {
-        if (pending && this.isUsablePending(pending, outcome.version)) {
-          this.setState({ phase: 'ready', version: pending.version })
-        } else {
-          if (pending) this.clearPending()
-          this.setState({ phase: 'available', version: outcome.version })
+      // 静默检查在途时用户已推进流程：丢弃过期结果，不覆盖新状态。
+      if (silent && this.state !== startedState) return
+      const next = this.resolveCheckOutcome(outcome)
+      if (silent) {
+        const current = this.state
+        if (
+          (current.phase === 'available' && next.phase === 'available' && next.version === current.version) ||
+          (current.phase === 'ready' && next.phase === 'ready' && next.version === current.version)
+        ) {
+          return
         }
-        return
       }
-      if (pending) this.clearPending()
-      this.setState({ phase: 'up-to-date' })
+      this.setState(next)
     } catch (error) {
       if (this.disposed) return
-      this.setState({ phase: 'error', stage: 'check', message: readableUpdateError(error) })
+      // 后台检查失败保留待处理状态；手动检查才显示 error(check)。
+      if (silent) return
+      this.setState({ phase: 'error', stage: 'check', code: classifyUpdateError(error) })
+    } finally {
+      this.checkInFlight = false
     }
+  }
+
+  private resolveCheckOutcome(outcome: UpdateCheckOutcome): UpdateState {
+    const pending = this.readPending()
+    if (
+      outcome.kind === 'available' &&
+      isStableVersion(outcome.version) &&
+      isNewerThanCurrent(outcome.version, this.currentVersion)
+    ) {
+      if (pending && this.isUsablePending(pending, outcome.version)) {
+        return { phase: 'ready', version: pending.version }
+      }
+      if (pending) this.clearPending()
+      return { phase: 'available', version: outcome.version }
+    }
+    if (pending) this.clearPending()
+    return { phase: 'up-to-date' }
   }
 
   private isUsablePending(record: PendingUpdate, offeredVersion: string): boolean {
@@ -431,20 +457,17 @@ export class UpdateService {
     // 写盘必须发生在任何安装/倒计时之前，且同步完成：直接安装路径不能因异步写丢失待安装记录。
     this.persistPending(version, downloadedFile)
     this.downloadedVersion = version
-    // 关闭自动更新撤销的是尚未开始的自动安装；手动开关关闭时的显式确认仍能走倒计时。
-    if (!this.installAuthorized) {
-      this.safetyConfirmed = false
+    // 授权已被撤销（例如下载期间关闭自动更新）：保留下载结果，但只能由用户再次手动安装。
+    if (this.authorization === 'none') {
       this.setState({ phase: 'ready', version })
       return
     }
-    if (this.safetyConfirmed) {
+    if (this.authorization === 'safety-confirmed') {
       void this.installNow(version)
       return
     }
     if (this.hasBlockers()) {
-      this.installAuthorized = false
-      this.safetyConfirmed = false
-      this.setState({ phase: 'safety', version, next: 'install' })
+      this.requireSafety(version, 'install')
       return
     }
     this.startCountdown(version)
@@ -461,7 +484,7 @@ export class UpdateService {
     }
     // 下载失败（含跨启动校验缓存失败）后不能把旧安装包当待安装；成功后重试会重新写入记录。
     this.clearPending()
-    this.setState({ phase: 'error', stage: 'download', message: readableUpdateError(error), version })
+    this.setState({ phase: 'error', stage: 'download', code: classifyUpdateError(error), version })
   }
 
   private handleBackendError(error: unknown): void {
@@ -525,7 +548,7 @@ export class UpdateService {
 
   private failInstall(error: unknown, version: string): void {
     if (this.disposed || this.state.phase !== 'installing' || this.state.version !== version) return
-    this.setState({ phase: 'error', stage: 'install', message: readableUpdateError(error), version })
+    this.setState({ phase: 'error', stage: 'install', code: classifyUpdateError(error), version })
   }
 
   dispose(): void {
