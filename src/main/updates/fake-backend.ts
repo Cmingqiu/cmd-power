@@ -80,6 +80,7 @@ export function createFakeUpdateBackend(
 ): UpdateBackend {
   const version = env['CMDPOWER_TEST_UPDATE_VERSION']?.trim() || FAKE_UPDATE_VERSION
   const failChecks = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_FAIL_CHECKS'], 0)
+  const failCheckIndex = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_FAIL_CHECK_INDEX'], 0)
   const failDownloads = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_FAIL_DOWNLOADS'], 0)
   const failInstalls = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_FAIL_INSTALLS'], 0)
   const delayMs = nonNegativeInt(env['CMDPOWER_TEST_UPDATE_CHECK_DELAY_MS'], 0)
@@ -109,7 +110,7 @@ export function createFakeUpdateBackend(
   return {
     async checkForUpdates(): Promise<UpdateCheckOutcome> {
       checks += 1
-      const fails = checks <= failChecks
+      const fails = checks <= failChecks || checks === failCheckIndex
       const outcome = fails ? 'error' : version === 'none' ? 'up-to-date' : 'available'
       log({ op: 'check', index: checks, outcome, ...(outcome === 'available' ? { version } : {}) })
       if (delayMs > 0) await sleep(delayMs)

@@ -63,6 +63,13 @@ export function isStableVersion(version: string): boolean {
 
 type UpdateCheckMode = 'manual' | 'auto'
 
+type InFlightCheck = {
+  mode: UpdateCheckMode
+  /** 待处理期间的自动检查不改变可见状态；这类检查不该吞掉已显示的用户动作。 */
+  silent: boolean
+  startedState: UpdateState
+}
+
 /**
  * 本次更新的授权意图，只有用户会推进它：
  * - none：尚未授权或已撤销；
@@ -102,7 +109,7 @@ export class UpdateService {
   private readonly unsubscribe: (() => void)[] = []
   private downloadToken = 0
   private installToken = 0
-  private checkInFlight = false
+  private checkInFlight: InFlightCheck | null = null
   /** 确认更新/手动安装授予本次下载、安装与重启；关闭自动更新与安全例外会撤销它。 */
   private authorization: UpdateAuthorization = 'none'
   /** 本进程里真正收到过下载完成事件的版本；跨启动恢复的 ready 还没有这个标记，安装前必须先让后端装载缓存。 */
@@ -137,7 +144,7 @@ export class UpdateService {
 
   /** 一次确认即授权下载、安装与重启；只在 available 有效，重复动作安全忽略。 */
   confirm(): void {
-    if (this.disposed || this.checkInFlight || this.state.phase !== 'available') return
+    if (this.disposed || this.state.phase !== 'available') return
     if (this.hasBlockers()) {
       this.requireSafety(this.state.version, 'download')
       return
@@ -148,7 +155,7 @@ export class UpdateService {
 
   /** 安全确认框里的明确确认：授权下载或直接安装；之后计数变化不再重复确认。 */
   confirmSafety(): void {
-    if (this.disposed || this.checkInFlight || this.state.phase !== 'safety') return
+    if (this.disposed || this.state.phase !== 'safety') return
     const { version, next } = this.state
     this.authorization = 'safety-confirmed'
     if (next === 'download') {
@@ -191,7 +198,7 @@ export class UpdateService {
 
   /** 安全确认框选「稍后」：不删除已下载的包，只回到等待用户再次进入流程的状态。 */
   later(): void {
-    if (this.disposed || this.checkInFlight || this.state.phase !== 'safety') return
+    if (this.disposed || this.state.phase !== 'safety') return
     const { version, next } = this.state
     this.clearAuthorization()
     this.setState(next === 'download' ? { phase: 'available', version } : { phase: 'ready', version })
@@ -199,14 +206,14 @@ export class UpdateService {
 
   /** 取消倒计时只保留已下载的包，不触发安装；之后可手动「重启并安装」。 */
   cancelCountdown(): void {
-    if (this.disposed || this.checkInFlight || this.state.phase !== 'countdown') return
+    if (this.disposed || this.state.phase !== 'countdown') return
     this.clearCountdownTimer()
     this.clearAuthorization()
     this.setState({ phase: 'ready', version: this.state.version })
   }
 
   installReady(): void {
-    if (this.disposed || this.checkInFlight || this.state.phase !== 'ready') return
+    if (this.disposed || this.state.phase !== 'ready') return
     if (this.hasBlockers()) {
       this.requireSafety(this.state.version, 'install')
       return
@@ -226,7 +233,7 @@ export class UpdateService {
 
   /** 失败后只由用户或后续检查再次触发；重试下载沿用同一版本授权，重试安装重新走倒计时。 */
   async retry(): Promise<void> {
-    if (this.disposed || this.checkInFlight || this.state.phase !== 'error') return
+    if (this.disposed || this.state.phase !== 'error') return
     if (this.state.stage === 'check') {
       await this.runCheck('manual')
       return
@@ -307,7 +314,7 @@ export class UpdateService {
 
   private isBusy(): boolean {
     return (
-      this.checkInFlight ||
+      this.checkInFlight !== null ||
       this.state.phase === 'checking' ||
       this.state.phase === 'downloading' ||
       this.state.phase === 'safety' ||
@@ -330,13 +337,19 @@ export class UpdateService {
     if (this.checkInFlight) return
     const silent = mode === 'auto' && this.isPending()
     const startedState = this.state
-    this.checkInFlight = true
+    const check: InFlightCheck = { mode, silent, startedState }
+    this.checkInFlight = check
     this.clearAuthorization()
     // 待处理期间的后台检查不覆盖可见的 available/ready，避免闪 checking 或重复提醒。
     if (!silent) this.setState({ phase: 'checking' })
     try {
       const outcome = await this.options.backend.checkForUpdates()
       if (this.disposed) return
+      // 关闭自动更新后不再接受任何自动检查结果；可见的 checking 回到检查前状态。
+      if (mode === 'auto' && !this.autoUpdateEnabled) {
+        if (!silent) this.setState(startedState)
+        return
+      }
       // 静默检查在途时用户已推进流程：丢弃过期结果，不覆盖新状态。
       if (silent && this.state !== startedState) return
       const next = this.resolveCheckOutcome(outcome)
@@ -346,17 +359,36 @@ export class UpdateService {
           (current.phase === 'available' && next.phase === 'available' && next.version === current.version) ||
           (current.phase === 'ready' && next.phase === 'ready' && next.version === current.version)
         ) {
+          // 同样的结果不重复推送，但成功检查必须清掉上一次失败留下的错误。
+          if (current.checkError !== undefined) {
+            this.setState(
+              current.phase === 'available'
+                ? { phase: 'available', version: current.version }
+                : { phase: 'ready', version: current.version },
+            )
+          }
           return
         }
       }
       this.setState(next)
     } catch (error) {
       if (this.disposed) return
-      // 后台检查失败保留待处理状态；手动检查才显示 error(check)。
-      if (silent) return
+      if (mode === 'auto' && !this.autoUpdateEnabled) {
+        if (!silent) this.setState(startedState)
+        return
+      }
+      if (silent) {
+        // 用户已推进流程后旧检查的失败也不能回写；仍在待处理时只附加错误码，保留阶段/版本与待安装记录。
+        if (this.state !== startedState) return
+        const current = this.state
+        if (current.phase === 'available' || current.phase === 'ready') {
+          this.setState({ ...current, checkError: classifyUpdateError(error) })
+        }
+        return
+      }
       this.setState({ phase: 'error', stage: 'check', code: classifyUpdateError(error) })
     } finally {
-      this.checkInFlight = false
+      if (this.checkInFlight === check) this.checkInFlight = null
     }
   }
 

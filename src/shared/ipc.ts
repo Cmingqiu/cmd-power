@@ -98,11 +98,12 @@ export type UpdateState =
   | { phase: 'idle' }
   | { phase: 'checking' }
   | { phase: 'up-to-date' }
-  | { phase: 'available'; version: string }
+  /** 待处理状态下的后台检查失败：只附加稳定错误码，不改变阶段/版本，也不触发 toast。 */
+  | { phase: 'available'; version: string; checkError?: UpdateErrorCode }
   | { phase: 'downloading'; version: string; percent: number }
   | { phase: 'safety'; version: string; next: 'download' | 'install' }
   | { phase: 'countdown'; version: string; seconds: number }
-  | { phase: 'ready'; version: string }
+  | { phase: 'ready'; version: string; checkError?: UpdateErrorCode }
   | { phase: 'installing'; version: string }
   | { phase: 'error'; stage: 'check' | 'download' | 'install'; code: UpdateErrorCode; version?: string }
 

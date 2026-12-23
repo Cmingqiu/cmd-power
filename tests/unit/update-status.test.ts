@@ -42,4 +42,13 @@ describe('关于页更新状态文案', () => {
       '新版本 1.2.3 等待确认安装',
     )
   })
+
+  it('待处理状态附带的后台检查错误不改变主状态文案，避免进入 toast', () => {
+    expect(updateStatusText({ phase: 'available', version: '1.2.3', checkError: 'E_UPDATE_NETWORK' })).toBe(
+      '发现新版本 1.2.3',
+    )
+    expect(updateStatusText({ phase: 'ready', version: '1.2.3', checkError: 'E_UPDATE_NETWORK' })).toBe(
+      '新版本 1.2.3 已下载，等待安装',
+    )
+  })
 })

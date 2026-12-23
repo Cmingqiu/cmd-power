@@ -257,6 +257,59 @@ test('自动检查失败不弹窗，只在关于页显示可读错误并可手�
   }
 })
 
+test('待处理更新期间后台自动检查失败：关于页保留待处理状态并显示错误，toast 不显示，手动检查成功清除错误', async () => {
+  test.setTimeout(180_000)
+  const { userData, log } = await tempWorkspace()
+  const env = {
+    CMDPOWER_TEST_UPDATE_VERSION: '9.9.9',
+    CMDPOWER_TEST_UPDATE_FIRST_DELAY_MS: '100',
+    CMDPOWER_TEST_UPDATE_INTERVAL_MS: '8000',
+    CMDPOWER_TEST_UPDATE_CHECK_DELAY_MS: '0',
+    CMDPOWER_TEST_UPDATE_FAIL_CHECK_INDEX: '2',
+    CMDPOWER_TEST_UPDATE_LOG: log,
+  }
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(userData, env)
+    const page = await app.firstWindow()
+    await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    const toast = page.getByTestId('update-toast')
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await expect(toast).toHaveAttribute('data-phase', 'available')
+    await expect.poll(async () => (await readChecks(log)).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+    expect((await readChecks(log)).some((entry) => entry.outcome === 'error')).toBe(true)
+
+    const dialog = await openAbout(page)
+    const panel = dialog.getByRole('tabpanel', { name: '关于CmdPower' })
+    const status = panel.getByTestId('about-update-status')
+    const checkError = panel.getByTestId('about-update-check-error')
+    await expect(status).toHaveText('发现新版本 9.9.9')
+    await expect(checkError).toBeVisible()
+    await expect(checkError).toContainText('检查更新失败：无法连接更新服务器，请检查网络后重试')
+    await expect(checkError).toBeInViewport()
+    await expect(panel.getByRole('button', { name: '确认更新' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: '检查更新' })).toBeEnabled()
+
+    // 后台错误只进入关于页，不进入右下角提示，也不改变阶段与版本。
+    await expect(toast).toBeVisible()
+    await expect(toast).toHaveAttribute('data-phase', 'available')
+    await expect(toast).toContainText('发现新版本 9.9.9')
+    await expect(toast).not.toContainText('检查更新失败')
+    await expect(toast).not.toContainText('无法连接更新服务器')
+
+    // 手动检查成功：错误消失，待处理状态保留，同版本不重复推送提示。
+    await panel.getByRole('button', { name: '检查更新' }).click()
+    await expect(checkError).toHaveCount(0)
+    await expect(status).toHaveText('发现新版本 9.9.9')
+    await expect(panel.getByRole('button', { name: '确认更新' })).toBeVisible()
+    await expect.poll(async () => (await readChecks(log)).length, { timeout: 5000 }).toBeGreaterThanOrEqual(3)
+    await expect(toast).toBeVisible()
+  } finally {
+    await app?.close()
+    await rm(userData, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
 test('应用内更新提示：深浅主题与三档尺寸下可读、不溢出且不被普通界面遮挡', async () => {
   test.setTimeout(180_000)
   const { userData, log } = await tempWorkspace()

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppSettings, HostSummary, SettingsPatch, UiSize, UpdateState } from '../../shared/ipc'
 import DialogShell from './DialogShell'
 import { api } from './api'
+import { updateErrorText } from './error-text'
 import { LOCAL_HOST_ID } from './tabs'
 import { updateActionVisibility } from './updates/actions'
 import { confirmUpdateLabel } from './updates/prompt'
@@ -438,6 +439,10 @@ export default function SettingsDialog(props: Props) {
   )
 
   const updateAction = updateActionVisibility(props.updateState)
+  const updateCheckError =
+    props.updateState.phase === 'available' || props.updateState.phase === 'ready'
+      ? props.updateState.checkError
+      : undefined
 
   const aboutSection = (
     <section className="settings-section" aria-label="关于CmdPower">
@@ -460,6 +465,12 @@ export default function SettingsDialog(props: Props) {
             {updateStatusText(props.updateState)}
           </dd>
         </div>
+        {updateCheckError && (
+          <div className="about-info__row about-info__row--error" data-testid="about-update-check-error">
+            <dt>后台检查</dt>
+            <dd aria-live="polite">检查更新失败：{updateErrorText(updateCheckError)}</dd>
+          </div>
+        )}
       </dl>
       {props.updateState.phase === 'downloading' && (
         <div className="about-update-progress">

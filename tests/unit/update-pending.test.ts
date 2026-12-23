@@ -74,6 +74,14 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   return { promise, resolve, reject }
 }
 
+type CheckGate = ReturnType<typeof deferred<UpdateCheckOutcome>>
+
+const staleCheckResults: { name: string; settle: (gate: CheckGate) => void }[] = [
+  { name: '更高版本', settle: (gate) => gate.resolve({ kind: 'available', version: '3.0.0' }) },
+  { name: '无更新', settle: (gate) => gate.resolve({ kind: 'not-available' }) },
+  { name: '失败', settle: (gate) => gate.reject(new Error('旧检查失败')) },
+]
+
 const directories: string[] = []
 
 function tempDir(): string {
@@ -323,7 +331,7 @@ describe('UpdateService 待安装记录持久化', () => {
     expect(backend.installs).toEqual([])
   })
 
-  it('ready 待处理期间定时检查：失败静默保留，发现更高版本清记录进入 available，源不再提供时进入 up-to-date', async () => {
+  it('ready 待处理期间定时检查：失败保留 ready 并附加错误码，成功同版本清除错误，更高版本清记录进入 available，源不再提供时进入 up-to-date', async () => {
     const directory = tempDir()
     const store = new PendingUpdateStore(directory)
     const file = installerFile(directory)
@@ -343,13 +351,23 @@ describe('UpdateService 待安装记录持久化', () => {
     mode = 'error'
     await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
     expect(backend.checkCalls).toBe(2)
+    const failed = { phase: 'ready', version: '2.0.0', checkError: 'E_UPDATE_UNKNOWN' } as const
+    expect(service.getState()).toEqual(failed)
+    expect(states).toHaveLength(emitted + 1)
+    expect(states.at(-1)).toEqual(failed)
+    expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
+
+    mode = 'same'
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.checkCalls).toBe(3)
     expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
-    expect(states).toHaveLength(emitted)
+    expect(states).toHaveLength(emitted + 2)
+    expect(states.at(-1)).toEqual({ phase: 'ready', version: '2.0.0' })
     expect(store.read()).toEqual({ version: '2.0.0', downloadedFile: file })
 
     mode = 'higher'
     await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
-    expect(backend.checkCalls).toBe(3)
+    expect(backend.checkCalls).toBe(4)
     expect(service.getState()).toEqual({ phase: 'available', version: '3.0.0' })
     expect(states.at(-1)).toEqual({ phase: 'available', version: '3.0.0' })
     expect(states.filter((state) => state.phase === 'checking')).toHaveLength(1)
@@ -370,6 +388,82 @@ describe('UpdateService 待安装记录持久化', () => {
     expect(none.backend.checkCalls).toBe(2)
     expect(none.service.getState()).toEqual({ phase: 'up-to-date' })
     expect(noneStore.read()).toBeNull()
+  })
+
+  it('跨启动 ready 静默检查在途时 installReady 立即开始校验缓存，旧检查的更高版本/无更新/失败都不覆盖也不清记录', async () => {
+    for (const stale of staleCheckResults) {
+      const directory = tempDir()
+      const store = new PendingUpdateStore(directory)
+      const file = installerFile(directory)
+      store.write({ version: '2.0.0', downloadedFile: file })
+      const gate = deferred<UpdateCheckOutcome>()
+      const { service, backend } = createService({ directory, store, firstCheckDelayMs: 10, intervalMs: 100 })
+      backend.checkResponder = async (call) => {
+        if (call === 1) return { kind: 'available', version: '2.0.0' }
+        return gate.promise
+      }
+      service.start()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(service.getState(), stale.name).toEqual({ phase: 'ready', version: '2.0.0' })
+
+      await vi.advanceTimersByTimeAsync(100)
+      expect(backend.checkCalls, stale.name).toBe(2)
+      expect(service.getState(), stale.name).toEqual({ phase: 'ready', version: '2.0.0' })
+
+      service.installReady()
+      expect(backend.downloadCalls, stale.name).toBe(1)
+      expect(service.getState(), stale.name).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+
+      stale.settle(gate)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(service.getState(), stale.name).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+      expect(store.read(), stale.name).toEqual({ version: '2.0.0', downloadedFile: file })
+
+      backend.emitDownloaded('2.0.0', file)
+      expect(service.getState(), stale.name).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(service.getState(), stale.name).toEqual({ phase: 'installing', version: '2.0.0' })
+      expect(backend.installs, stale.name).toHaveLength(1)
+      expect(store.read(), stale.name).toEqual({ version: '2.0.0', downloadedFile: file })
+      service.dispose()
+    }
+  })
+
+  it('ready 静默检查在途时关闭自动更新：旧检查的更高版本/无更新/失败都丢弃，保留待安装记录且不再自动检查；重新开启后新检查正常', async () => {
+    for (const stale of staleCheckResults) {
+      const directory = tempDir()
+      const store = new PendingUpdateStore(directory)
+      const file = installerFile(directory)
+      store.write({ version: '2.0.0', downloadedFile: file })
+      const gate = deferred<UpdateCheckOutcome>()
+      const { service, backend } = createService({ directory, store, firstCheckDelayMs: 10, intervalMs: 100 })
+      backend.checkResponder = async (call) => {
+        if (call === 1) return { kind: 'available', version: '2.0.0' }
+        if (call === 2) return gate.promise
+        return { kind: 'available', version: '3.0.0' }
+      }
+      service.start()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(service.getState(), stale.name).toEqual({ phase: 'ready', version: '2.0.0' })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(backend.checkCalls, stale.name).toBe(2)
+
+      service.setAutoUpdateEnabled(false)
+      stale.settle(gate)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(service.getState(), stale.name).toEqual({ phase: 'ready', version: '2.0.0' })
+      expect(store.read(), stale.name).toEqual({ version: '2.0.0', downloadedFile: file })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(backend.checkCalls, stale.name).toBe(2)
+      expect(store.read(), stale.name).toEqual({ version: '2.0.0', downloadedFile: file })
+
+      service.setAutoUpdateEnabled(true)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(backend.checkCalls, stale.name).toBe(3)
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '3.0.0' })
+      expect(store.read(), stale.name).toBeNull()
+      service.dispose()
+    }
   })
 
   it('自动更新关闭时重启不自动检查；手动检查仍能发现缓存待安装并进入 ready', async () => {

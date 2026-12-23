@@ -75,6 +75,14 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   return { promise, resolve, reject }
 }
 
+type CheckGate = ReturnType<typeof deferred<UpdateCheckOutcome>>
+
+const staleCheckResults: { name: string; settle: (gate: CheckGate) => void }[] = [
+  { name: '更高版本', settle: (gate) => gate.resolve({ kind: 'available', version: '9.9.9' }) },
+  { name: '无更新', settle: (gate) => gate.resolve({ kind: 'not-available' }) },
+  { name: '失败', settle: (gate) => gate.reject(new Error('旧检查失败')) },
+]
+
 function createService(
   options: {
     backend?: FakeBackend
@@ -246,7 +254,7 @@ describe('UpdateService 检查状态机', () => {
     expect(states.slice(-2)).toEqual([{ phase: 'checking' }, { phase: 'available', version: '1.4.0' }])
   })
 
-  it('available 待处理期间自动检查失败保留原状态不弹错；源不再提供更新时进入 up-to-date', async () => {
+  it('available 待处理期间自动检查失败保留原状态并附加错误码；后续成功检查清除错误，源不再提供更新时进入 up-to-date', async () => {
     let reply: UpdateCheckOutcome = { kind: 'available', version: '1.2.3' }
     let fail = false
     const { service, backend, states } = createService()
@@ -262,19 +270,28 @@ describe('UpdateService 检查状态机', () => {
     fail = true
     await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
     expect(backend.calls).toBe(2)
-    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
-    expect(states).toHaveLength(emitted)
+    const failed = { phase: 'available', version: '1.2.3', checkError: 'E_UPDATE_NETWORK' } as const
+    expect(service.getState()).toEqual(failed)
+    expect(states).toHaveLength(emitted + 1)
+    expect(states.at(-1)).toEqual(failed)
     expect(states.some((state) => state.phase === 'error')).toBe(false)
 
     fail = false
-    reply = { kind: 'not-available' }
+    reply = { kind: 'available', version: '1.2.3' }
     await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
     expect(backend.calls).toBe(3)
+    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
+    expect(states).toHaveLength(emitted + 2)
+    expect(states.at(-1)).toEqual({ phase: 'available', version: '1.2.3' })
+
+    reply = { kind: 'not-available' }
+    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+    expect(backend.calls).toBe(4)
     expect(service.getState()).toEqual({ phase: 'up-to-date' })
     expect(states.at(-1)).toEqual({ phase: 'up-to-date' })
   })
 
-  it('待处理静默检查在途时忽略重复定时/手动检查与待处理动作，同版本结果不重复推送', async () => {
+  it('待处理静默检查在途时忽略重复定时/手动检查；确认更新在途生效并丢弃过期结果', async () => {
     let first = true
     const gate = deferred<UpdateCheckOutcome>()
     const { service, backend, states } = createService()
@@ -299,13 +316,184 @@ describe('UpdateService 检查状态机', () => {
     expect(states).toHaveLength(emitted)
 
     service.confirm()
-    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
-    expect(backend.downloadCalls).toBe(0)
+    expect(backend.downloadCalls).toBe(1)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '1.2.3', percent: 0 })
+    const afterConfirm = states.length
 
     gate.resolve({ kind: 'available', version: '1.2.3' })
     await vi.advanceTimersByTimeAsync(0)
-    expect(service.getState()).toEqual({ phase: 'available', version: '1.2.3' })
-    expect(states).toHaveLength(emitted)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '1.2.3', percent: 0 })
+    expect(states).toHaveLength(afterConfirm)
+  })
+
+  it('available 静默检查在途时确认更新立即生效，旧检查随后返回更高版本/无更新/失败都不覆盖下载与重启流程', async () => {
+    for (const stale of staleCheckResults) {
+      const gate = deferred<UpdateCheckOutcome>()
+      const { service, backend, states } = createService({ countdownSeconds: 2 })
+      backend.respond(async (call) => {
+        if (call === 1) return { kind: 'available', version: '1.2.3' }
+        return gate.promise
+      })
+      service.start()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '1.2.3' })
+
+      await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+      expect(backend.calls, stale.name).toBe(2)
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '1.2.3' })
+
+      service.confirm()
+      expect(backend.downloadCalls, stale.name).toBe(1)
+      expect(service.getState(), stale.name).toEqual({ phase: 'downloading', version: '1.2.3', percent: 0 })
+
+      stale.settle(gate)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(service.getState(), stale.name).toEqual({ phase: 'downloading', version: '1.2.3', percent: 0 })
+      expect(states.some((state) => state.phase === 'error'), stale.name).toBe(false)
+
+      backend.emitDownloaded('1.2.3')
+      expect(service.getState(), stale.name).toEqual({ phase: 'countdown', version: '1.2.3', seconds: 2 })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(service.getState(), stale.name).toEqual({ phase: 'installing', version: '1.2.3' })
+      expect(backend.installs, stale.name).toHaveLength(1)
+      service.dispose()
+    }
+  })
+
+  it('ready 静默检查在途时 installReady 立即生效，旧检查随后返回更高版本/无更新/失败都不打断重启倒计时', async () => {
+    for (const stale of staleCheckResults) {
+      const gate = deferred<UpdateCheckOutcome>()
+      const { service, backend } = createService({ firstCheckDelayMs: 10, intervalMs: 100, countdownSeconds: 2 })
+      backend.respond(async (call) => {
+        if (call === 1) return { kind: 'available', version: '2.0.0' }
+        return gate.promise
+      })
+      service.start()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '2.0.0' })
+      service.confirm()
+      backend.emitDownloaded('2.0.0')
+      expect(service.getState(), stale.name).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+      service.cancelCountdown()
+      expect(service.getState(), stale.name).toEqual({ phase: 'ready', version: '2.0.0' })
+
+      await vi.advanceTimersByTimeAsync(100)
+      expect(backend.calls, stale.name).toBe(2)
+      expect(service.getState(), stale.name).toEqual({ phase: 'ready', version: '2.0.0' })
+
+      service.installReady()
+      expect(service.getState(), stale.name).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+
+      stale.settle(gate)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(service.getState(), stale.name).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(service.getState(), stale.name).toEqual({ phase: 'installing', version: '2.0.0' })
+      expect(backend.installs, stale.name).toHaveLength(1)
+      service.dispose()
+    }
+  })
+
+  it('静默检查在途时进入安全确认：稍后与再次确认不被忽略，旧检查结果仍被丢弃', async () => {
+    const gate = deferred<UpdateCheckOutcome>()
+    const { service, backend } = createService({ firstCheckDelayMs: 10, intervalMs: 100, countdownSeconds: 2 })
+    backend.respond(async (call) => (call === 1 ? { kind: 'available', version: '2.0.0' } : gate.promise))
+    service.start()
+    await vi.advanceTimersByTimeAsync(10)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(backend.calls).toBe(2)
+
+    service.setBlockers({ connectedTerminals: 1, unsavedDrafts: 0 })
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'safety', version: '2.0.0', next: 'download' })
+    service.later()
+    expect(service.getState()).toEqual({ phase: 'available', version: '2.0.0' })
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'safety', version: '2.0.0', next: 'download' })
+    service.confirmSafety()
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+
+    gate.resolve({ kind: 'available', version: '9.9.9' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+    service.dispose()
+  })
+
+  it('available 静默检查在途时关闭自动更新：旧检查成功/失败都丢弃并停止后续自动检查；重新开启后新检查正常', async () => {
+    for (const stale of staleCheckResults) {
+      const gate = deferred<UpdateCheckOutcome>()
+      const { service, backend, states } = createService({ firstCheckDelayMs: 10, intervalMs: 100 })
+      backend.respond(async (call) => {
+        if (call === 1) return { kind: 'available', version: '2.0.0' }
+        if (call === 2) return gate.promise
+        return { kind: 'available', version: '3.0.0' }
+      })
+      service.start()
+      await vi.advanceTimersByTimeAsync(10)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(backend.calls, stale.name).toBe(2)
+      service.setAutoUpdateEnabled(false)
+      stale.settle(gate)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '2.0.0' })
+      const emitted = states.length
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(backend.calls, stale.name).toBe(2)
+      expect(states, stale.name).toHaveLength(emitted)
+
+      service.setAutoUpdateEnabled(true)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(backend.calls, stale.name).toBe(3)
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '3.0.0' })
+      service.dispose()
+    }
+  })
+
+  it('非静默自动检查在途时关闭自动更新：丢弃结果并退出 checking，手动检查仍可用', async () => {
+    for (const stale of staleCheckResults) {
+      const gate = deferred<UpdateCheckOutcome>()
+      const { service, backend, states } = createService()
+      backend.respond(async (call) => (call === 1 ? gate.promise : { kind: 'available', version: '2.0.0' }))
+      service.start()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(service.getState(), stale.name).toEqual({ phase: 'checking' })
+      service.setAutoUpdateEnabled(false)
+      stale.settle(gate)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(service.getState(), stale.name).toEqual({ phase: 'idle' })
+      expect(states.some((state) => state.phase === 'available' || state.phase === 'error'), stale.name).toBe(false)
+      await service.check()
+      expect(service.getState(), stale.name).toEqual({ phase: 'available', version: '2.0.0' })
+      service.dispose()
+    }
+  })
+
+  it('静默检查失败附加的 checkError 在确认更新/取消倒计时后安装时清除', async () => {
+    let failNext = false
+    const { service, backend } = createService({ firstCheckDelayMs: 10, intervalMs: 100, countdownSeconds: 2 })
+    backend.respond(async (call) => {
+      if (call === 1) return { kind: 'available', version: '2.0.0' }
+      if (failNext) throw new Error('后台检查失败')
+      return { kind: 'available', version: '2.0.0' }
+    })
+    service.start()
+    await vi.advanceTimersByTimeAsync(10)
+    failNext = true
+    await vi.advanceTimersByTimeAsync(100)
+    expect(service.getState()).toEqual({ phase: 'available', version: '2.0.0', checkError: 'E_UPDATE_UNKNOWN' })
+
+    service.confirm()
+    expect(service.getState()).toEqual({ phase: 'downloading', version: '2.0.0', percent: 0 })
+    backend.emitDownloaded('2.0.0')
+    service.cancelCountdown()
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0' })
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(service.getState()).toEqual({ phase: 'ready', version: '2.0.0', checkError: 'E_UPDATE_UNKNOWN' })
+    service.installReady()
+    expect(service.getState()).toEqual({ phase: 'countdown', version: '2.0.0', seconds: 2 })
+    service.dispose()
   })
 
   it('下载/安全确认/倒计时/安装等忙碌阶段跳过定时检查', async () => {

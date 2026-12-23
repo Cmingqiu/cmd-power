@@ -70,6 +70,16 @@ describe('测试假更新后端', () => {
     await expect(backend.checkForUpdates()).resolves.toEqual({ kind: 'available', version: '2.0.0' })
   })
 
+  it('FAIL_CHECK_INDEX 只让指定那一次检查失败，用于待处理期间静默检查失败后恢复', async () => {
+    const backend = createFakeUpdateBackend({
+      CMDPOWER_TEST_UPDATE_VERSION: '2.0.0',
+      CMDPOWER_TEST_UPDATE_FAIL_CHECK_INDEX: '2',
+    })
+    await expect(backend.checkForUpdates()).resolves.toEqual({ kind: 'available', version: '2.0.0' })
+    await expect(backend.checkForUpdates()).rejects.toThrow('模拟更新检查失败')
+    await expect(backend.checkForUpdates()).resolves.toEqual({ kind: 'available', version: '2.0.0' })
+  })
+
   it('假模式默认首检 100ms、周期 4h，可由环境变量覆盖；非法值回落默认', () => {
     expect(fakeUpdateTiming({})).toEqual({ firstCheckDelayMs: 100, intervalMs: DEFAULT_CHECK_INTERVAL_MS })
     expect(
