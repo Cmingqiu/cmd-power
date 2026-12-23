@@ -1,10 +1,9 @@
-import { readFile, rm, writeFile } from 'node:fs/promises'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { HostSummary, SessionSnapshot } from '../../src/shared/ipc'
-import { normalizeSessionSnapshot, SessionsStore } from '../../src/main/store/session-state'
+import { normalizeSessionSnapshot, SessionStateStore } from '../../src/main/store/session-state'
 
 async function tempDir(): Promise<string> {
   return await mkdtemp(join(tmpdir(), 'cmdpower-session-state-'))
@@ -90,15 +89,15 @@ describe('normalizeSessionSnapshot', () => {
   })
 })
 
-describe('SessionsStore', () => {
-  it('没有存档时读到 null；保存后重建实例仍能读回', async () => {
+describe('SessionStateStore', () => {
+  it('没有快照时读到 null；保存后重建实例仍能读回', async () => {
     const directory = await tempDir()
     try {
-      const store = new SessionsStore(directory)
+      const store = new SessionStateStore(directory)
       expect(await store.read()).toBeNull()
 
       await store.save(snapshot())
-      const reopened = new SessionsStore(directory)
+      const reopened = new SessionStateStore(directory)
       expect(await reopened.read()).toEqual(snapshot())
 
       const raw = JSON.parse(await readFile(join(directory, 'sessions.json'), 'utf8')) as Record<string, unknown>
@@ -112,9 +111,9 @@ describe('SessionsStore', () => {
   it('空清单保存后是可区分的合法状态，不会读回 null', async () => {
     const directory = await tempDir()
     try {
-      const store = new SessionsStore(directory)
+      const store = new SessionStateStore(directory)
       await store.save({ tabs: [], activeId: null })
-      expect(await new SessionsStore(directory).read()).toEqual({ tabs: [], activeId: null })
+      expect(await new SessionStateStore(directory).read()).toEqual({ tabs: [], activeId: null })
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -123,7 +122,7 @@ describe('SessionsStore', () => {
   it('连续保存按调用顺序串行落盘，最后一个是最终值', async () => {
     const directory = await tempDir()
     try {
-      const store = new SessionsStore(directory)
+      const store = new SessionStateStore(directory)
       const first = snapshot()
       const second: SessionSnapshot = {
         tabs: [{ id: 't9', kind: 'local', title: '第二次', group: 'Local' }],
@@ -135,7 +134,7 @@ describe('SessionsStore', () => {
       await store.flush()
       await Promise.all([p1, p2])
       expect(order).toEqual(['first', 'second'])
-      expect(await new SessionsStore(directory).read()).toEqual(second)
+      expect(await new SessionStateStore(directory).read()).toEqual(second)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -144,24 +143,67 @@ describe('SessionsStore', () => {
   it('flush 等到队列里最后一笔写完', async () => {
     const directory = await tempDir()
     try {
-      const store = new SessionsStore(directory)
+      const store = new SessionStateStore(directory)
       void store.save(snapshot())
       await store.flush()
-      expect(await new SessionsStore(directory).read()).toEqual(snapshot())
+      expect(await new SessionStateStore(directory).read()).toEqual(snapshot())
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
   })
 
-  it('文件损坏回到 null 并备份；结构不可用同样当作没有存档', async () => {
+  it('flush 期间追加的写入也要等完', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SessionStateStore(directory)
+      const first = store.save(snapshot())
+      const flushing = store.flush()
+      const second: SessionSnapshot = {
+        tabs: [{ id: 't2', kind: 'local', title: '第二笔', group: 'Local' }],
+        activeId: 't2',
+      }
+      const secondSave = store.save(second)
+      await flushing
+      expect(await new SessionStateStore(directory).read()).toEqual(second)
+      await Promise.all([first, secondSave])
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('某一笔写入失败不打断队列：下一笔保存仍成功', async () => {
+    const directory = await tempDir()
+    try {
+      const store = new SessionStateStore(directory)
+      await store.save(snapshot())
+      // 用目录占住目标文件，让这一笔的 rename 失败。
+      await rm(join(directory, 'sessions.json'))
+      await mkdir(join(directory, 'sessions.json'))
+      const next: SessionSnapshot = { tabs: [], activeId: null }
+      await expect(store.save(next)).rejects.toThrow()
+      await rm(join(directory, 'sessions.json'), { recursive: true, force: true })
+      await store.save(next)
+      expect(await new SessionStateStore(directory).read()).toEqual(next)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('缺版本号或未来版本当作没有快照；当前版本且结构不可用也回到 null', async () => {
     const directory = await tempDir()
     try {
       await writeFile(join(directory, 'sessions.json'), '{broken', 'utf8')
-      expect(await new SessionsStore(directory).read()).toBeNull()
+      expect(await new SessionStateStore(directory).read()).toBeNull()
       expect(await readFile(join(directory, 'sessions.json.corrupt'), 'utf8')).toBe('{broken')
 
       await writeFile(join(directory, 'sessions.json'), JSON.stringify({ schemaVersion: 1, snapshot: { tabs: 7 } }), 'utf8')
-      expect(await new SessionsStore(directory).read()).toBeNull()
+      expect(await new SessionStateStore(directory).read()).toBeNull()
+
+      await writeFile(join(directory, 'sessions.json'), JSON.stringify({ schemaVersion: 2, snapshot: snapshot() }), 'utf8')
+      expect(await new SessionStateStore(directory).read()).toBeNull()
+
+      await writeFile(join(directory, 'sessions.json'), JSON.stringify({ snapshot: snapshot() }), 'utf8')
+      expect(await new SessionStateStore(directory).read()).toBeNull()
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

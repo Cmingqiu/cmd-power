@@ -71,7 +71,7 @@ import { SessionManager, type TerminalSink } from './ssh/sessions'
 import { SftpError } from './ssh/sftp'
 import type { HostsStore } from './store/hosts'
 import type { HistoryStore } from './store/history'
-import { normalizeSessionSnapshot, type SessionsStore } from './store/session-state'
+import { normalizeSessionSnapshot, type SessionStateStore } from './store/session-state'
 import type { SettingsStore } from './store/settings'
 import { applyWindowTheme } from './window-theme'
 
@@ -82,7 +82,7 @@ export type IpcDependencies = {
   catalog: HostCatalog
   knownHosts: KnownHostsFile
   pool: SshPool
-  sessionState: SessionsStore
+  sessionState: SessionStateStore
   getWindow: () => BrowserWindow | undefined
 }
 

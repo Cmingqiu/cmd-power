@@ -548,7 +548,7 @@ test('强杀进程后仍恢复最后清单；当前页是本地时不自动连 S
   }
 })
 
-test('主机已不在清单：保留标签并写明原因，没有重连入口；损坏存档回退为首次启动', async () => {
+test('主机已不在清单：保留标签并写明原因，没有重连入口；损坏快照回退为首次启动', async () => {
   test.setTimeout(180_000)
   const userData = await tempUserData()
   let app: ElectronApplication | undefined
@@ -607,5 +607,49 @@ test('主机已不在清单：保留标签并写明原因，没有重连入口�
   } finally {
     await closeQuietly(app)
     await rm(userData, { recursive: true, force: true })
+  }
+})
+
+test('主机清单读取失败：不清空已有会话快照，退回快照里的主机信息恢复', async () => {
+  test.setTimeout(240_000)
+  const server = await startTestSshServer()
+  const userData = await tempUserData()
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(userData)
+    const page = await app.firstWindow()
+    await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible({ timeout: 20_000 })
+    await expectConnected(page)
+    await addRememberedHost(page, '清单失败主机', server.port)
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    await waitForSnapshot(
+      userData,
+      (snapshot) =>
+        snapshot.tabs.length === 2 &&
+        snapshot.tabs[1]?.title === '清单失败主机' &&
+        snapshot.activeId === snapshot.tabs[1]?.id,
+    )
+    await app.close()
+    app = undefined
+
+    // 让 hosts:list 的 IPC 失败：hosts.json 变成目录，主进程读取主机存储时会抛错。
+    await rm(join(userData, 'hosts.json'))
+    await mkdir(join(userData, 'hosts.json'))
+
+    app = await launch(userData)
+    const page2 = await app.firstWindow()
+    await expect(page2.getByRole('tab')).toHaveCount(2, { timeout: 20_000 })
+    await expect(page2.getByRole('tab', { name: '清单失败主机', exact: true })).toBeVisible()
+    // 快照没有被「首次启动兜底」的单个本地终端覆盖。
+    await expect
+      .poll(
+        async () => (await readSnapshot(userData))?.tabs.map((tab) => tab.title).join('|') ?? '',
+        { timeout: 5_000 },
+      )
+      .toBe('本地终端|清单失败主机')
+  } finally {
+    await closeQuietly(app)
+    await server.close()
+    await rm(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

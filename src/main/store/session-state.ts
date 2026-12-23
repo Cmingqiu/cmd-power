@@ -40,7 +40,7 @@ function normalizeHost(value: unknown): HostSummary | undefined {
 }
 
 /**
- * 存档可能被手改或来自旧版本：整体结构不对当作没有存档；单条标签坏了只丢那一条，
+ * 快照可能被手改或来自旧版本：整体结构不对当作没有快照；单条标签坏了只丢那一条，
  * 不让一份坏数据把应用拦在启动前。
  */
 export function normalizeSessionSnapshot(raw: unknown): SessionSnapshot | null {
@@ -69,12 +69,14 @@ export function normalizeSessionSnapshot(raw: unknown): SessionSnapshot | null {
 }
 
 function normalizeFile(raw: unknown): SessionStateFile {
-  const snapshot = isRecord(raw) ? normalizeSessionSnapshot(raw.snapshot) : null
+  // 只认当前版本：缺版本号或未来版本不硬套这套结构，当作没有快照。
+  const snapshot =
+    isRecord(raw) && raw.schemaVersion === SCHEMA_VERSION ? normalizeSessionSnapshot(raw.snapshot) : null
   return { schemaVersion: SCHEMA_VERSION, snapshot }
 }
 
-/** 会话清单存档：每次变更写一版；并发保存按到达顺序串行，最后一次调用一定是最终值。 */
-export class SessionsStore {
+/** 会话快照存储：每次变更写一版；并发保存按到达顺序串行，最后一次调用一定是最终值。 */
+export class SessionStateStore {
   private readonly store: JsonStore<SessionStateFile>
   private pending: Promise<void> = Promise.resolve()
 
@@ -97,8 +99,12 @@ export class SessionsStore {
     return run
   }
 
-  /** 等当前已排队的写入全部落定（退出前用）。 */
+  /** 等当前已排队的写入全部落定（退出前用）；等待期间新追加的写入也一起等。 */
   async flush(): Promise<void> {
-    await this.pending
+    for (;;) {
+      const pending = this.pending
+      await pending
+      if (pending === this.pending) return
+    }
   }
 }

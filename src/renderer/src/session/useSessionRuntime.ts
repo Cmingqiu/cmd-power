@@ -69,13 +69,17 @@ export function useSessionRuntime() {
         } else if (snapshot.tabs.length === 0) {
           next = { tabs: [], activeId: undefined }
         } else {
-          next = restoreTabs(snapshot, await api.listHosts())
+          // 主机清单读不到时退回快照里的主机信息：一次清单读取失败不能把这批会话冲掉。
+          const hosts = await api
+            .listHosts()
+            .catch(() => snapshot.tabs.flatMap((tab) => (tab.host ? [tab.host] : [])))
+          next = restoreTabs(snapshot, hosts)
         }
       } catch {
-        // 读不到存档或主机清单就按首次启动处理：应用照常可用，下一次变化会重新写盘。
+        // 只有快照本身读不到才按首次启动处理：应用照常可用，下一次变化会重新写盘。
         next = addLocalTab(initialTabs())
       }
-      // 恢复完成前用户已经新建了标签的话，不拿旧存档盖掉它。
+      // 恢复完成前用户已经新建了标签的话，不拿旧快照盖掉它。
       setTabs((current) => (current.tabs.length > 0 ? current : next))
       setHydrated(true)
     })()

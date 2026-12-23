@@ -122,7 +122,7 @@ describe('启动恢复 restoreTabs', () => {
     expect(restored.tabs[1]).toMatchObject({ status: 'connecting', autoConnect: true })
     expect(restored.tabs[1]?.host).toEqual(h2)
     expect(restored.tabs[2]).toMatchObject({ kind: 'local', host: LOCAL_HOST, status: 'connecting' })
-    // 恢复结果再取快照应与原快照一致：瞬态字段不会污染存档。
+    // 恢复结果再取快照应与原快照一致：瞬态字段不会污染快照。
     expect(snapshotOf(restored)).toEqual(snapshot)
   })
 
