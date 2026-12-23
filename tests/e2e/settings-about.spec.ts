@@ -63,7 +63,8 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
       expect(panelText, `关于面板不应包含「${forbidden}」`).not.toContain(forbidden)
     }
 
-    await toggle.uncheck()
+    // 受控 checkbox 要等 IPC 写完并回流；与 hints.spec 的现有写法一致用 click 再断言状态。
+    await toggle.click()
     await expect(toggle).not.toBeChecked()
     await expect.poll(async () => await readAutoUpdate(userData)).toBe(false)
 
@@ -90,7 +91,7 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
     expect(await readAutoUpdate(userData)).toBe(false)
 
     // 重新开启同样立即写入。
-    await panel.getByLabel('自动更新').check()
+    await panel.getByLabel('自动更新').click()
     await expect(panel.getByLabel('自动更新')).toBeChecked()
     await expect.poll(async () => await readAutoUpdate(userData)).toBe(true)
   } finally {
