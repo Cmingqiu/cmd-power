@@ -13,6 +13,8 @@ type DialogShellProps = {
   footer?: ReactNode
   /** 保存进行中等不能离开的流程里禁用头部关闭键；Esc 仍由调用方按同一状态拒绝。 */
   closeDisabled?: boolean
+  /** 默认不响应遮罩点击（防误触）；只有需要把遮罩点击视为取消的弹框才显式开启。 */
+  closeOnBackdrop?: boolean
   onClose: () => void
   children: ReactNode
 }
@@ -52,7 +54,19 @@ function removeLayer(entry: Layer): void {
  * 挂到 body：磨砂与 fixed 遮罩不能被带 backdrop-filter 的侧栏包含块裁住。
  */
 export default function DialogShell(props: DialogShellProps) {
-  const { title, ariaLabel, narrow, className, bodyClassName, headerActions, footer, closeDisabled, onClose, children } = props
+  const {
+    title,
+    ariaLabel,
+    narrow,
+    className,
+    bodyClassName,
+    headerActions,
+    footer,
+    closeDisabled,
+    closeOnBackdrop,
+    onClose,
+    children,
+  } = props
   const backdropRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
 
@@ -77,6 +91,9 @@ export default function DialogShell(props: DialogShellProps) {
       className="dialog-backdrop"
       role="dialog"
       aria-label={ariaLabel ?? title}
+      onMouseDown={(event) => {
+        if (closeOnBackdrop && event.target === event.currentTarget && !closeDisabled) onClose()
+      }}
     >
       <div className={classes}>
         <header className="dialog__header">

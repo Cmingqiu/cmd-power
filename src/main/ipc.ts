@@ -118,6 +118,11 @@ const sessionOpenLocalSchema = z.object({
   rows: z.number().int().positive(),
 })
 
+const updateBlockersSchema = z.object({
+  connectedTerminals: z.number().int().min(0),
+  unsavedDrafts: z.number().int().min(0),
+})
+
 const setAliasSchema = z.object({
   hostId: z.string().min(1),
   name: z.string(),
@@ -517,6 +522,23 @@ export function registerIpc(deps: IpcDependencies): {
 
   ipcMain.handle(IPC.updatesConfirm, (): IpcResult<null> => {
     deps.updates.confirm()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.updatesConfirmSafety, (): IpcResult<null> => {
+    deps.updates.confirmSafety()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.updatesLater, (): IpcResult<null> => {
+    deps.updates.later()
+    return ok(null)
+  })
+
+  ipcMain.handle(IPC.updatesSetBlockers, (_event, raw: unknown): IpcResult<null> => {
+    const parsed = updateBlockersSchema.safeParse(raw)
+    if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    deps.updates.setBlockers(parsed.data)
     return ok(null)
   })
 

@@ -68,6 +68,8 @@ type Props = {
   onRefreshGit?: () => void
   /** 收起面板成窄条；入口在底部状态条，头部保持恰好五操作。 */
   onCollapse?: () => void
+  /** 本面板当前打开的文件弹框是否有未保存草稿；同一面板最多一个编辑弹框。 */
+  onDraftChange?: (dirty: boolean) => void
 }
 
 /**
@@ -824,6 +826,7 @@ export default function FilesPane(props: Props) {
           file={openFile}
           source={source}
           onClose={() => setOpenFile(null)}
+          onDirtyChange={props.onDraftChange}
           onSaved={() => {
             props.onRefreshGit?.()
             void load(parentOf(openFile.path, root))

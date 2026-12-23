@@ -106,6 +106,31 @@
   color: var(--err);
 }
 
+.update-safety__content {
+  display: grid;
+  gap: 10px;
+}
+
+.update-safety__content p,
+.update-safety__reasons {
+  margin: 0;
+}
+
+.update-safety__reasons {
+  display: grid;
+  gap: 4px;
+  padding-left: 20px;
+  color: var(--ink);
+}
+
+.update-safety__next {
+  padding: 10px 12px;
+  border-left: 2px solid var(--accent);
+  border-radius: var(--r-ctl);
+  background: var(--accent-wash);
+  color: var(--ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .update-progress::-webkit-progress-value {
     transition: none;

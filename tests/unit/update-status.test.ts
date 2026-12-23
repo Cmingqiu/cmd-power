@@ -29,4 +29,13 @@ describe('关于页更新状态文案', () => {
     expect(updateStatusText({ phase: 'ready', version: '1.2.3' })).toBe('新版本 1.2.3 已下载，等待安装')
     expect(updateStatusText({ phase: 'installing', version: '1.2.3' })).toBe('正在安装 1.2.3')
   })
+
+  it('安全确认状态区分下一步是下载还是安装', () => {
+    expect(updateStatusText({ phase: 'safety', version: '1.2.3', next: 'download' })).toBe(
+      '新版本 1.2.3 等待确认下载',
+    )
+    expect(updateStatusText({ phase: 'safety', version: '1.2.3', next: 'install' })).toBe(
+      '新版本 1.2.3 等待确认安装',
+    )
+  })
 })

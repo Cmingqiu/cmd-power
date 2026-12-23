@@ -1,10 +1,14 @@
-import type { UpdateState } from '../../shared/ipc'
+import type { UpdateBlockers, UpdateState } from '../../shared/ipc'
 import type { UpdateBackend } from './backend'
 import { readableUpdateError } from './error'
 
 export const DEFAULT_FIRST_CHECK_DELAY_MS = 5000
 export const DEFAULT_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 export const DEFAULT_COUNTDOWN_SECONDS = 10
+
+function sanitizeCount(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+}
 
 /** 只接受正式稳定版：带预发布后缀（-beta/-rc）的版本不进入可用更新。 */
 export function isStableVersion(version: string): boolean {
@@ -40,6 +44,10 @@ export class UpdateService {
   private installToken = 0
   /** 确认更新/手动安装授予本次下载、安装与重启；关闭自动更新会撤销尚未开始的自动安装。 */
   private installAuthorized = false
+  /** 安全确认框里的第二次确认：下载完成后直接安装，不再倒计时或确认。 */
+  private safetyConfirmed = false
+  /** 渲染层上报的最新工作现场计数；主进程只在关键节点读取，不据此清空当前状态。 */
+  private blockers: UpdateBlockers = { connectedTerminals: 0, unsavedDrafts: 0 }
 
   constructor(private readonly options: UpdateServiceOptions) {
     this.autoUpdateEnabled = options.autoUpdateEnabled
@@ -68,8 +76,55 @@ export class UpdateService {
   /** 一次确认即授权下载、安装与重启；只在 available 有效，重复动作安全忽略。 */
   confirm(): void {
     if (this.disposed || this.state.phase !== 'available') return
+    if (this.hasBlockers()) {
+      this.installAuthorized = false
+      this.safetyConfirmed = false
+      this.setState({ phase: 'safety', version: this.state.version, next: 'download' })
+      return
+    }
     this.installAuthorized = true
+    this.safetyConfirmed = false
     this.startDownload(this.state.version)
+  }
+
+  /** 安全确认框里的明确确认：授权下载或直接安装；之后计数变化不再重复确认。 */
+  confirmSafety(): void {
+    if (this.disposed || this.state.phase !== 'safety') return
+    const { version, next } = this.state
+    this.installAuthorized = true
+    this.safetyConfirmed = true
+    if (next === 'download') {
+      this.startDownload(version)
+      return
+    }
+    this.clearCountdownTimer()
+    void this.installNow(version)
+  }
+
+  setBlockers(blockers: UpdateBlockers): void {
+    this.blockers = {
+      connectedTerminals: sanitizeCount(blockers.connectedTerminals),
+      unsavedDrafts: sanitizeCount(blockers.unsavedDrafts),
+    }
+    if (this.state.phase === 'countdown' && this.hasBlockers()) {
+      this.clearCountdownTimer()
+      this.installAuthorized = false
+      this.safetyConfirmed = false
+      this.setState({ phase: 'safety', version: this.state.version, next: 'install' })
+    }
+  }
+
+  private hasBlockers(): boolean {
+    return this.blockers.connectedTerminals > 0 || this.blockers.unsavedDrafts > 0
+  }
+
+  /** 安全确认框选「稍后」：不删除已下载的包，只回到等待用户再次进入流程的状态。 */
+  later(): void {
+    if (this.disposed || this.state.phase !== 'safety') return
+    const { version, next } = this.state
+    this.installAuthorized = false
+    this.safetyConfirmed = false
+    this.setState(next === 'download' ? { phase: 'available', version } : { phase: 'ready', version })
   }
 
   /** 取消倒计时只保留已下载的包，不触发安装；之后可手动「重启并安装」。 */
@@ -77,12 +132,20 @@ export class UpdateService {
     if (this.disposed || this.state.phase !== 'countdown') return
     this.clearCountdownTimer()
     this.installAuthorized = false
+    this.safetyConfirmed = false
     this.setState({ phase: 'ready', version: this.state.version })
   }
 
   installReady(): void {
     if (this.disposed || this.state.phase !== 'ready') return
+    if (this.hasBlockers()) {
+      this.installAuthorized = false
+      this.safetyConfirmed = false
+      this.setState({ phase: 'safety', version: this.state.version, next: 'install' })
+      return
+    }
     this.installAuthorized = true
+    this.safetyConfirmed = false
     this.startCountdown(this.state.version)
   }
 
@@ -97,6 +160,12 @@ export class UpdateService {
     if (!version) return
     if (this.state.stage === 'download') {
       this.startDownload(version)
+      return
+    }
+    this.safetyConfirmed = false
+    if (this.hasBlockers()) {
+      this.installAuthorized = false
+      this.setState({ phase: 'safety', version, next: 'install' })
       return
     }
     this.installAuthorized = true
@@ -115,10 +184,17 @@ export class UpdateService {
     // 关闭自动更新会立即撤销尚未开始的自动安装；重新打开只恢复检查调度，不恢复这次授权。
     if (this.state.phase === 'downloading' || this.state.phase === 'ready') {
       this.installAuthorized = false
+      this.safetyConfirmed = false
     } else if (this.state.phase === 'countdown') {
       this.installAuthorized = false
+      this.safetyConfirmed = false
       this.clearCountdownTimer()
       this.setState({ phase: 'ready', version: this.state.version })
+    } else if (this.state.phase === 'safety') {
+      const { version, next } = this.state
+      this.installAuthorized = false
+      this.safetyConfirmed = false
+      this.setState(next === 'download' ? { phase: 'available', version } : { phase: 'ready', version })
     }
   }
 
@@ -181,6 +257,7 @@ export class UpdateService {
 
   private async runCheck(): Promise<void> {
     this.installAuthorized = false
+    this.safetyConfirmed = false
     this.setState({ phase: 'checking' })
     try {
       const outcome = await this.options.backend.checkForUpdates()
@@ -235,7 +312,18 @@ export class UpdateService {
     }
     // 关闭自动更新撤销的是尚未开始的自动安装；手动开关关闭时的显式确认仍能走倒计时。
     if (!this.installAuthorized) {
+      this.safetyConfirmed = false
       this.setState({ phase: 'ready', version })
+      return
+    }
+    if (this.safetyConfirmed) {
+      void this.installNow(version)
+      return
+    }
+    if (this.hasBlockers()) {
+      this.installAuthorized = false
+      this.safetyConfirmed = false
+      this.setState({ phase: 'safety', version, next: 'install' })
       return
     }
     this.startCountdown(version)

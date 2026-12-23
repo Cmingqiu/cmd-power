@@ -17,6 +17,7 @@ import type {
   SessionSnapshot,
   SettingsPatch,
   TextFileFormat,
+  UpdateBlockers,
   UpdateState,
   WindowMaximizedEvent,
 } from '../../shared/ipc'
@@ -101,6 +102,9 @@ export const api = {
     getState: (): Promise<UpdateState> => unwrap(window.cmdpower.updates.getState()),
     check: (): Promise<null> => unwrap(window.cmdpower.updates.check()),
     confirm: (): Promise<null> => unwrap(window.cmdpower.updates.confirm()),
+    confirmSafety: (): Promise<null> => unwrap(window.cmdpower.updates.confirmSafety()),
+    later: (): Promise<null> => unwrap(window.cmdpower.updates.later()),
+    setBlockers: (blockers: UpdateBlockers): Promise<null> => unwrap(window.cmdpower.updates.setBlockers(blockers)),
     cancelCountdown: (): Promise<null> => unwrap(window.cmdpower.updates.cancelCountdown()),
     installReady: (): Promise<null> => unwrap(window.cmdpower.updates.installReady()),
     retry: (): Promise<null> => unwrap(window.cmdpower.updates.retry()),

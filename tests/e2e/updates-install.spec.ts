@@ -84,6 +84,16 @@ async function openAbout(page: Page): Promise<{ dialog: Locator; panel: Locator 
   return { dialog, panel }
 }
 
+/** 这些用例验证无工作现场时的自动下载链路；先关掉默认本地终端，避免进入 05 的安全确认。 */
+async function ensureNoConnectedTerminal(page: Page): Promise<void> {
+  const tab = page.getByRole('tab', { name: '本地终端', exact: true })
+  await expect(tab).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: '关闭 本地终端', exact: true }).click()
+  await expect(tab).toHaveCount(0)
+  await expect(page.locator('[data-status="connected"]')).toHaveCount(0)
+  await page.waitForTimeout(200)
+}
+
 async function toastMetrics(toast: Locator) {
   return await toast.evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -162,6 +172,7 @@ test('确认一次→下载进度→开着设置用提示取消倒计时→ready
     app = await launch(userData, env)
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    await ensureNoConnectedTerminal(page)
     const toast = page.getByTestId('update-toast')
     await expect(toast).toBeVisible({ timeout: 15_000 })
     await expect(toast).toHaveAttribute('data-phase', 'available')
@@ -248,6 +259,7 @@ test('下载中关闭再打开自动更新：完成仍进 ready 不自动安装�
     app = await launch(userData, env)
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    await ensureNoConnectedTerminal(page)
     const toast = page.getByTestId('update-toast')
     await expect(toast).toBeVisible({ timeout: 15_000 })
     await toast.getByRole('button', { name: '确认更新' }).click()
@@ -310,6 +322,7 @@ test('自动更新关闭时手动检查：按钮为下载并更新，点一次�
     app = await launch(userData, env)
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    await ensureNoConnectedTerminal(page)
     const { panel } = await openAbout(page)
     const toggle = panel.getByLabel('自动更新')
     const status = panel.getByTestId('about-update-status')
@@ -359,6 +372,7 @@ test('下载失败与安装失败：可读错误和全局重试，不自动循�
     app = await launch(userData, env)
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    await ensureNoConnectedTerminal(page)
     const toast = page.getByTestId('update-toast')
     await expect(toast).toBeVisible({ timeout: 15_000 })
     await toast.getByRole('button', { name: '确认更新' }).click()
@@ -423,6 +437,7 @@ test('倒计时 UI 在深浅主题与三档尺寸下不溢出不遮挡，可键�
     app = await launch(userData, env)
     const page = await app.firstWindow()
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
+    await ensureNoConnectedTerminal(page)
     const toast = page.getByTestId('update-toast')
     await expect(toast).toBeVisible({ timeout: 15_000 })
     await toast.getByRole('button', { name: '确认更新' }).click()

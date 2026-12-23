@@ -8,6 +8,8 @@ export type UpdateUi = {
   check: () => void
   dismiss: (version: string) => void
   confirm: () => void
+  confirmSafety: () => void
+  later: (version: string) => void
   cancelCountdown: () => void
   installReady: () => void
   retry: () => void
@@ -52,9 +54,26 @@ export function useUpdateUi(): UpdateUi {
   }, [])
 
   const confirm = useCallback((): void => request(api.updates.confirm), [])
+  const confirmSafety = useCallback((): void => request(api.updates.confirmSafety), [])
+  /** 安全框的「稍后」（含 Esc/关闭）：主进程回到待处理状态，同时本次运行不再自动提示该版本。 */
+  const later = useCallback((version: string): void => {
+    setDismissedVersion(version)
+    request(api.updates.later)
+  }, [])
   const cancelCountdown = useCallback((): void => request(api.updates.cancelCountdown), [])
   const installReady = useCallback((): void => request(api.updates.installReady), [])
   const retry = useCallback((): void => request(api.updates.retry), [])
 
-  return { state, dismissedVersion, check, dismiss, confirm, cancelCountdown, installReady, retry }
+  return {
+    state,
+    dismissedVersion,
+    check,
+    dismiss,
+    confirm,
+    confirmSafety,
+    later,
+    cancelCountdown,
+    installReady,
+    retry,
+  }
 }

@@ -40,6 +40,7 @@ import {
   type SettingsPatch,
   type TerminalPortHandoff,
   type TransferProgress,
+  type UpdateBlockers,
   type UpdateState,
   type WindowMaximizedEvent,
 } from '../shared/ipc'
@@ -216,6 +217,10 @@ const api = {
     getState: (): Promise<IpcResult<UpdateState>> => ipcRenderer.invoke(IPC.updatesGetState),
     check: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesCheck),
     confirm: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesConfirm),
+    confirmSafety: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesConfirmSafety),
+    later: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesLater),
+    setBlockers: (blockers: UpdateBlockers): Promise<IpcResult<null>> =>
+      ipcRenderer.invoke(IPC.updatesSetBlockers, blockers),
     cancelCountdown: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesCancelCountdown),
     installReady: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesInstallReady),
     retry: (): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.updatesRetry),

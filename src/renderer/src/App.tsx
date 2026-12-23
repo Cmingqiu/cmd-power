@@ -43,6 +43,7 @@ import {
   setStatus,
 } from './tabs'
 import TerminalView from './terminal/TerminalView'
+import SafetyDialog from './updates/SafetyDialog'
 import UpdateToast from './updates/UpdateToast'
 import { useUpdateUi } from './updates/useUpdateUi'
 
@@ -110,6 +111,23 @@ export default function App() {
   /** 会话栏宽度：拖动中随预览更新，松手/键盘/双击才写盘。 */
   const [railWidth, setRailWidth] = useState(DEFAULT_APP_SETTINGS.railWidth)
   const updates = useUpdateUi()
+  /** 每个文件面板各自报告当前编辑弹框的草稿状态；多个主机/本地面板并存时按键汇总。 */
+  const [dirtyPanes, setDirtyPanes] = useState<Set<string>>(() => new Set())
+  const reportDraft = useCallback((paneKey: string, dirty: boolean): void => {
+    setDirtyPanes((previous) => {
+      if (previous.has(paneKey) === dirty) return previous
+      const next = new Set(previous)
+      if (dirty) next.add(paneKey)
+      else next.delete(paneKey)
+      return next
+    })
+  }, [])
+  const connectedTerminals = tabs.tabs.filter((tab) => tab.status === 'connected').length
+  const unsavedDrafts = dirtyPanes.size
+
+  useEffect(() => {
+    void api.updates.setBlockers({ connectedTerminals, unsavedDrafts }).catch(() => {})
+  }, [connectedTerminals, unsavedDrafts])
 
   const historyRef = useRef(history)
   // ref 只给事件回调读：跟着 state 走，避免渲染期写 ref。
@@ -455,6 +473,7 @@ export default function App() {
       : `minmax(0, 1fr) auto ${effectivePanelWidth}px`
   /** 文件面板列宽：外壳只负责挂样式，宽度计算仍留在 App。 */
   const workspaceStyle = hasFilePanel ? { gridTemplateColumns: filePanelColumns } : undefined
+  const safetyState = updates.state.phase === 'safety' ? updates.state : null
 
   return (
     <>
@@ -608,6 +627,7 @@ export default function App() {
                           onRefreshGit={activeForHost ? git.refresh : undefined}
                           onCollapse={toggleFilesCollapsed}
                           onPathsVisited={(visits) => pathHistoryRef.current.record(hostId, visits)}
+                          onDraftChange={(dirty) => reportDraft(`ssh:${hostId}`, dirty)}
                         />
                       </div>
                     )
@@ -629,6 +649,7 @@ export default function App() {
                         onRefreshGit={git.refresh}
                         onCollapse={toggleFilesCollapsed}
                         onPathsVisited={(visits) => pathHistoryRef.current.record(LOCAL_HOST_ID, visits)}
+                        onDraftChange={(dirty) => reportDraft(LOCAL_HOST_ID, dirty)}
                       />
                     </div>
                   )}
@@ -677,6 +698,16 @@ export default function App() {
           onCancelCountdown={updates.cancelCountdown}
           onInstallReady={updates.installReady}
           onRetryUpdate={updates.retry}
+        />
+      )}
+
+      {safetyState && (
+        <SafetyDialog
+          state={safetyState}
+          connectedTerminals={connectedTerminals}
+          unsavedDrafts={unsavedDrafts}
+          onLater={() => updates.later(safetyState.version)}
+          onConfirm={updates.confirmSafety}
         />
       )}
 

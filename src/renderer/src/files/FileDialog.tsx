@@ -10,12 +10,14 @@ type Props = {
   source: FileSource | undefined
   onClose: () => void
   onSaved?: () => void
+  /** 草稿是否偏离已保存内容；App 用它汇总全局未保存草稿数量。 */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 type DiscardAction = 'close' | 'preview'
 
 /** 文件弹框：默认只读预览；可编辑文本通过显式动作进入编辑，草稿只存在组件内存。 */
-export default function FileDialog({ file, source, onClose, onSaved }: Props) {
+export default function FileDialog({ file, source, onClose, onSaved, onDirtyChange }: Props) {
   const sourceRef = useRef(source)
   const [doc, setDoc] = useState<FileDocumentDto>()
   const [loadError, setLoadError] = useState<string>()
@@ -58,6 +60,18 @@ export default function FileDialog({ file, source, onClose, onSaved }: Props) {
   }, [imageUrl])
 
   const dirty = doc?.kind === 'text' && draft !== doc.text
+  const onDirtyChangeRef = useRef(onDirtyChange)
+
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange
+  }, [onDirtyChange])
+
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty)
+    return () => {
+      onDirtyChangeRef.current?.(false)
+    }
+  }, [dirty])
 
   const retry = (): void => {
     setDoc(undefined)
