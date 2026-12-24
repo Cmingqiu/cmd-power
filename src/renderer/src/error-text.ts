@@ -32,6 +32,8 @@ export const ERROR_TEXT: Record<string, string> = {
   E_UPDATE_NOT_FOUND: '更新源未找到（404）',
   E_UPDATE_FORBIDDEN: '更新源拒绝访问（403）',
   E_UPDATE_RATE_LIMITED: '请求过于频繁，请稍后重试',
+  E_UPDATE_NO_RELEASE: '尚未发布可用版本，请稍后重试',
+  E_UPDATE_RELEASE_INCOMPLETE: '更新源发布不完整，请稍后重试',
   E_UPDATE_UNKNOWN: '更新服务异常，请稍后重试',
 }
 

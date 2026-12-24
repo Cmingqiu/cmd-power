@@ -92,6 +92,8 @@ export type UpdateErrorCode =
   | 'E_UPDATE_NOT_FOUND'
   | 'E_UPDATE_FORBIDDEN'
   | 'E_UPDATE_RATE_LIMITED'
+  | 'E_UPDATE_NO_RELEASE'
+  | 'E_UPDATE_RELEASE_INCOMPLETE'
   | 'E_UPDATE_UNKNOWN'
 
 export type UpdateState =

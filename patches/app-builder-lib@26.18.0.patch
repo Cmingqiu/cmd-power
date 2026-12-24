@@ -1,0 +1,29 @@
+diff --git a/out/publish/PublishManager.js b/out/publish/PublishManager.js
+index 6e8918f5276519a25bcfa34fc4de449e1da3fd29..9d978a5665721470d3f2ac6ed59df9b94d19b59b 100644
+--- a/out/publish/PublishManager.js
++++ b/out/publish/PublishManager.js
+@@ -163,14 +163,21 @@ class PublishManager {
+             this.taskManager.addTask((0, updateInfoBuilder_1.createUpdateInfoTasks)(event, publishConfigs).then(it => this.updateFileWriteTask.push(...it)));
+         }
+     }
+-    async getOrCreatePublisher(publishConfig, appInfo) {
++    getOrCreatePublisher(publishConfig, appInfo) {
+         // to not include token into cache key
+         const providerCacheKey = (0, builder_util_1.safeStringifyJson)(publishConfig);
+         let publisher = this.nameToPublisher.get(providerCacheKey);
+         if (publisher == null) {
+-            publisher = await createPublisher(this, appInfo.version, publishConfig, this.publishOptions, this.packager);
++            publisher = createPublisher(this, appInfo.version, publishConfig, this.publishOptions, this.packager).then(it => {
++                if (it != null) {
++                    builder_util_1.log.info({ publisher: it.toString() }, "publishing");
++                }
++                return it;
++            });
++            // cache the pending promise synchronously: concurrent uploads must share one publisher (and one release)
+             this.nameToPublisher.set(providerCacheKey, publisher);
+-            builder_util_1.log.info({ publisher: publisher.toString() }, "publishing");
++            // evict on failure so a later retry can create a fresh publisher
++            publisher.catch(() => this.nameToPublisher.delete(providerCacheKey));
+         }
+         return publisher;
+     }
