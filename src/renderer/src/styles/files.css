@@ -181,6 +181,8 @@
 }
 
 .files .file-row {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -194,6 +196,26 @@
   color: var(--ink-2);
   font-size: var(--ui-text-12-5);
   cursor: default;
+}
+
+/* 引导线（祖先竖线、普通横向指引与圆角收尾）在行底色之上、箭头/文字之下；绝对定位不参与 flex 布局，也不接收指针。 */
+.files .file-row__guide {
+  position: absolute;
+  z-index: -1;
+  width: 1px;
+  background: var(--tree-guide);
+  pointer-events: none;
+}
+
+.files .file-row__guide--horizontal {
+  height: 1px;
+}
+
+.files .file-row__guide--elbow {
+  border-left: 1px solid var(--tree-guide);
+  border-bottom: 1px solid var(--tree-guide);
+  border-bottom-left-radius: 4px;
+  background: transparent;
 }
 
 .files .file-row:hover {
@@ -305,7 +327,6 @@
 
 /* 选中：低饱和青绿底 + 文字提亮，并沿用会话栏/设置分类的 2px 强调条给出非文本选中指示。 */
 .files .file-row--selected {
-  position: relative;
   background: var(--accent-wash);
 }
 

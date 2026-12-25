@@ -79,6 +79,7 @@
   /* ---- boundaries ---- */
   --line: rgba(255, 255, 255, 0.055);
   --line-strong: rgba(255, 255, 255, 0.085);
+  --tree-guide: rgba(255, 255, 255, 0.18);
   --control-border: #24282f;
   --control-border-hover: rgba(255, 255, 255, 0.16);
   --glass-border: rgba(255, 255, 255, 0.1);
@@ -147,6 +148,7 @@
 
   --line: #d7e1de;
   --line-strong: #c3d0cc;
+  --tree-guide: #a7bab5;
   --control-border: #788c88;
   --control-border-hover: #5b6e6a;
   --glass-border: #c3d0cc;

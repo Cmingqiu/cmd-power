@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react'
+import type { UiSize } from '../../../shared/ipc'
 import { computeWindow } from '../virtual-window'
 import type { TreeEntry } from './source'
+import {
+  TREE_INDENT,
+  TREE_PADDING_LEFT,
+  treeBranchForRow,
+  treeBranchMode,
+  treeGuidesForRow,
+  treeRowHeight,
+  type TreeBranchMode,
+} from './tree-guides'
 
-export const ROW_HEIGHT = 24
 const OVERSCAN = 6
-const INDENT = 14
 
 /** 展平后的一行：目录态由 FilesPane 提供，树视图只负责画。 */
 export type TreeRow = {
@@ -23,6 +31,7 @@ type Props = {
   cwdPath?: string
   loadingPaths: ReadonlySet<string>
   errorPaths: ReadonlyMap<string, string>
+  uiSize: UiSize
   /** 拖拽上传的可达性；false 时不拦截 drop，避免本地源出现假上传。 */
   acceptsDrop: boolean
   onActivate(entry: TreeEntry): void
@@ -40,6 +49,7 @@ export default function TreeView(props: Props) {
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(360)
   const listRef = useRef<HTMLDivElement>(null)
+  const rowHeight = treeRowHeight(props.uiSize)
 
   useEffect(() => {
     const element = listRef.current
@@ -53,7 +63,7 @@ export default function TreeView(props: Props) {
     rowCount: props.rows.length,
     scrollTop,
     viewportHeight,
-    rowHeight: ROW_HEIGHT,
+    rowHeight,
     overscan: OVERSCAN,
   })
 
@@ -80,32 +90,39 @@ export default function TreeView(props: Props) {
       }}
       onDrop={handleDrop}
     >
-      <div style={{ height: props.rows.length * ROW_HEIGHT, position: 'relative' }}>
-        {props.rows.slice(first, last).map(({ entry, depth }, index) => (
-          <div
-            key={entry.path}
-            role="treeitem"
-            aria-expanded={entry.type === 'dir' ? props.expanded.has(entry.path) : undefined}
-            aria-selected={props.selectedPath === entry.path}
-            style={{ position: 'absolute', top: (first + index) * ROW_HEIGHT, left: 0, right: 0, height: ROW_HEIGHT }}
-          >
-            <TreeRowButton
-              entry={entry}
-              depth={depth}
-              expanded={props.expanded.has(entry.path)}
-              selected={props.selectedPath === entry.path}
-              isCwd={props.cwdPath === entry.path}
-              loading={props.loadingPaths.has(entry.path)}
-              error={props.errorPaths.get(entry.path)}
-              acceptsDrop={props.acceptsDrop}
-              onActivate={props.onActivate}
-              onOpenFile={props.onOpenFile}
-              onSelect={props.onSelect}
-              onContextMenu={props.onContextMenu}
-              onDrop={props.onDrop}
-            />
-          </div>
-        ))}
+      <div style={{ height: props.rows.length * rowHeight, position: 'relative' }}>
+        {props.rows.slice(first, last).map(({ entry, depth }, index) => {
+          const absoluteIndex = first + index
+          const nextRow = props.rows[absoluteIndex + 1]
+          return (
+            <div
+              key={entry.path}
+              role="treeitem"
+              aria-expanded={entry.type === 'dir' ? props.expanded.has(entry.path) : undefined}
+              aria-selected={props.selectedPath === entry.path}
+              style={{ position: 'absolute', top: absoluteIndex * rowHeight, left: 0, right: 0, height: rowHeight }}
+            >
+              <TreeRowButton
+                entry={entry}
+                depth={depth}
+                expanded={props.expanded.has(entry.path)}
+                selected={props.selectedPath === entry.path}
+                isCwd={props.cwdPath === entry.path}
+                loading={props.loadingPaths.has(entry.path)}
+                error={props.errorPaths.get(entry.path)}
+                uiSize={props.uiSize}
+                hasVisibleDescendants={nextRow !== undefined && nextRow.depth > depth}
+                branchMode={treeBranchMode(depth, entry.type === 'dir', nextRow?.depth)}
+                acceptsDrop={props.acceptsDrop}
+                onActivate={props.onActivate}
+                onOpenFile={props.onOpenFile}
+                onSelect={props.onSelect}
+                onContextMenu={props.onContextMenu}
+                onDrop={props.onDrop}
+              />
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -119,6 +136,9 @@ type RowProps = {
   isCwd: boolean
   loading: boolean
   error?: string
+  uiSize: UiSize
+  hasVisibleDescendants: boolean
+  branchMode: TreeBranchMode
   acceptsDrop: boolean
   onActivate(entry: TreeEntry): void
   onOpenFile(entry: TreeEntry): void
@@ -129,8 +149,10 @@ type RowProps = {
 
 /** 单行：目录/文件/其它三种线性图标 + 名称 + 大小 + 加载与错误提示。 */
 function TreeRowButton(props: RowProps) {
-  const { entry } = props
+  const { entry, depth, uiSize } = props
   const isDir = entry.type === 'dir'
+  const guides = treeGuidesForRow(depth, uiSize, props.hasVisibleDescendants)
+  const branch = props.branchMode === 'none' ? undefined : treeBranchForRow(depth, uiSize)
   return (
     <button
       type="button"
@@ -138,7 +160,7 @@ function TreeRowButton(props: RowProps) {
         props.isCwd ? ' file-row--cwd' : ''
       }`}
       data-testid={`tree-row-${entry.path}`}
-      style={{ paddingLeft: 8 + props.depth * INDENT }}
+      style={{ paddingLeft: TREE_PADDING_LEFT + depth * TREE_INDENT }}
       title={entry.path}
       onClick={() => {
         props.onSelect(entry)
@@ -166,6 +188,33 @@ function TreeRowButton(props: RowProps) {
         props.onDrop(Array.from(event.dataTransfer.files), entry)
       }}
     >
+      {guides.map((guide, level) => {
+        if (props.branchMode === 'elbow' && level === depth - 1) return null
+        return (
+          <span
+            key={level}
+            className="file-row__guide file-row__guide--vertical"
+            data-guide-level={level}
+            aria-hidden="true"
+            style={{ left: guide.left, top: guide.top, bottom: 0 }}
+          />
+        )
+      })}
+      {branch && props.branchMode === 'plain' && (
+        <span
+          className="file-row__guide file-row__guide--horizontal"
+          aria-hidden="true"
+          style={{ left: branch.left, top: branch.top, width: branch.width }}
+        />
+      )}
+      {branch && props.branchMode === 'elbow' && (
+        <span
+          className="file-row__guide file-row__guide--elbow"
+          data-guide-level={depth - 1}
+          aria-hidden="true"
+          style={{ left: branch.left, top: 0, width: branch.width, height: branch.top + 1 }}
+        />
+      )}
       <span className="file-row__caret" aria-hidden="true">
         {isDir && (
           <svg viewBox="0 0 24 24" focusable="false" className={props.expanded ? 'is-open' : undefined}>

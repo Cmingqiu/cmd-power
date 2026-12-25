@@ -622,6 +622,7 @@ export default function App() {
                           input={input}
                           sessionId={sessionId}
                           connectionState={activeForHost?.status ?? 'connecting'}
+                          uiSize={settings.uiSize}
                           followEnabled={settings.followEnabled}
                           gitChanges={activeForHost ? git.changes : null}
                           onRefreshGit={activeForHost ? git.refresh : undefined}
@@ -644,6 +645,7 @@ export default function App() {
                         input={paneInputFor(active, active.sessionId, localRoot)}
                         sessionId={active.sessionId}
                         connectionState={active.status}
+                        uiSize={settings.uiSize}
                         followEnabled={settings.followEnabled}
                         gitChanges={git.changes}
                         onRefreshGit={git.refresh}

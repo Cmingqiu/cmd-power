@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { UiSize } from '../../../shared/ipc'
 import { describeFailure } from '../error-text'
 import type { PathVisit } from '../path-history'
 import { ConfirmDialog, ConflictDialog, PromptDialog } from '../dialogs'
@@ -60,6 +61,7 @@ type Props = {
   /** SSH 会话 id；传输进度与取消只按它过滤，本地源为 undefined。 */
   sessionId?: string
   connectionState: TabStatus
+  uiSize: UiSize
   followEnabled?: boolean
   /** Task 14 注入 git 标记；缺省不显示任何标记。键已由主进程换算成相对面板根。 */
   gitChanges?: Record<string, GitMark> | null
@@ -707,6 +709,7 @@ export default function FilesPane(props: Props) {
           cwdPath={followCwd}
           loadingPaths={loadingPaths}
           errorPaths={errorPaths}
+          uiSize={props.uiSize}
           acceptsDrop={Boolean(source?.supportsTransfer)}
           onSelect={(entry) => setSelectedPath(entry.path)}
           onActivate={(entry) => {
