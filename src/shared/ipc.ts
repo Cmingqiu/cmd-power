@@ -447,4 +447,7 @@ export type TerminalPortCommand =
   | { t: 'input'; data: ArrayBuffer }
   | { t: 'resize'; cols: number; rows: number }
 
-export type IpcResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string }
+/** 失败可附带与语言无关的定位信息（上传时为目标相对路径），文案仍只由 code 决定。 */
+export type IpcResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message: string; path?: string }

@@ -35,7 +35,7 @@ type ConflictState = {
   upload: ConflictableUpload
 }
 
-type TransferState = { id: string; text: string }
+type TransferState = { id: string; text: string; settled?: boolean }
 
 /**
  * 搜索视图：输入在头部下一行，结果替换树；`cancelled` / `truncated` 都表示「未搜完」。
@@ -55,14 +55,10 @@ type SearchView =
 /** 一次进行中的搜索：取消只翻自己的标记并 abort，晚到的旧搜索靠引用比对丢弃。 */
 type SearchRun = { controller: AbortController; cancelled: boolean }
 
-/** 上传失败比普通文件操作多一段带出错路径的 message，保留它便于定位。 */
+/** 上传失败的结构化 path 拼到错误码文案后；界面文案仍只由 code 决定。 */
 function describeUploadFailure(caught: unknown): string {
-  if (caught instanceof ApiError) {
-    if (caught.code === 'E_UPLOAD_TYPE_CONFLICT') return caught.message
-    if (caught.code === 'E_SFTP_CANCELLED') return describeFailure(caught)
-    return caught.message ? `${describeFailure(caught)}（${caught.message}）` : describeFailure(caught)
-  }
-  return describeFailure(caught)
+  const base = describeFailure(caught)
+  return caught instanceof ApiError && caught.path ? `${base}：${caught.path}` : base
 }
 
 type Props = {
@@ -248,11 +244,17 @@ export default function FilesPane(props: Props) {
         id: progress.transferId,
         text: `${progress.direction === 'upload' ? '上传' : '下载'} ${progress.name} ${percent}%`,
       })
-      if (progress.total > 0 && progress.transferred >= progress.total) {
-        setTimeout(() => setTransfer(null), 600)
-      }
     })
   }, [props.sessionId])
+
+  // 整次传输结束后保留 600ms 再收；新进度会清掉 settled，effect 随之取消旧计时器。
+  useEffect(() => {
+    if (!transfer?.settled) return
+    const timer = window.setTimeout(() => {
+      setTransfer((current) => (current?.settled ? null : current))
+    }, 600)
+    return () => window.clearTimeout(timer)
+  }, [transfer])
 
   const followTo = useCallback(
     (path: string): void => {
@@ -446,6 +448,10 @@ export default function FilesPane(props: Props) {
     return entry.type === 'dir' ? entry.path : parentOf(entry.path, root)
   }
 
+  const settleTransfer = (): void => {
+    setTransfer((current) => (current ? { ...current, settled: true } : current))
+  }
+
   const showSkipped = (skipped: string[]): void => {
     if (skipped.length > 0) setActionNotice(`已跳过 ${skipped.length} 项：${skipped.join('、')}`)
   }
@@ -533,7 +539,7 @@ export default function FilesPane(props: Props) {
       await upload(conflictChoice)
       await load(remoteDir)
     }, describeUploadFailure)
-    setTransfer(null)
+    settleTransfer()
   }
 
   const startDownload = async (entry: TreeEntry | undefined): Promise<void> => {
@@ -544,6 +550,7 @@ export default function FilesPane(props: Props) {
     await runAction(async () => {
       await transferApi.download(props.sessionId ?? '', target.path, path).then(() => undefined)
     })
+    settleTransfer()
   }
 
   /** 右键菜单项：隐藏文件开关常驻；文件操作只在选中节点时出现。 */

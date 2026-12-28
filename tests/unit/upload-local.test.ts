@@ -42,6 +42,7 @@ class FakeRemote implements UploadRemote {
   readonly uploadCalls: string[] = []
   readonly uploadAttempts: string[] = []
   failAt: string | undefined
+  rawFailAt: string | undefined
 
   seedDir(path: string): void {
     let current = ''
@@ -89,6 +90,7 @@ class FakeRemote implements UploadRemote {
     if (signal?.aborted) throw new SftpError('E_SFTP_CANCELLED', '传输已取消')
     this.uploadAttempts.push(remotePath)
     if (this.failAt === remotePath) throw new SftpError('E_SFTP_PERMISSION', 'Permission denied')
+    if (this.rawFailAt === remotePath) throw Object.assign(new Error('read failed'), { code: 'EACCES' })
     const data = await readFile(localPath, 'utf8')
     this.files.set(remotePath, data)
     this.uploadCalls.push(remotePath)
@@ -205,10 +207,10 @@ describe('uploadLocalPaths', () => {
 
     await expect(
       uploadLocalPaths(remote, '/dst', [join(local, 'F')], 'overwrite'),
-    ).rejects.toMatchObject({ code: 'E_UPLOAD_TYPE_CONFLICT' })
+    ).rejects.toMatchObject({ code: 'E_UPLOAD_TYPE_CONFLICT', path: 'F' })
     await expect(
       uploadLocalPaths(remote, '/dst', [join(local, 'note.txt')], 'overwrite'),
-    ).rejects.toMatchObject({ code: 'E_UPLOAD_TYPE_CONFLICT' })
+    ).rejects.toMatchObject({ code: 'E_UPLOAD_TYPE_CONFLICT', path: 'note.txt' })
 
     expect(remote.files.get('/dst/F')).toBe('remote-file')
     expect(remote.files.get('/dst/note.txt/inside.txt')).toBe('remote-inside')
@@ -268,7 +270,7 @@ describe('uploadLocalPaths', () => {
 
     await expect(
       uploadLocalPaths(remote, '/dst', [join(local, 'F')], 'overwrite'),
-    ).rejects.toMatchObject({ code: 'E_SFTP_PERMISSION', message: expect.stringContaining('F/b.txt') })
+    ).rejects.toMatchObject({ code: 'E_SFTP_PERMISSION', path: 'F/b.txt' })
 
     expect(remote.files.get('/dst/F/a.txt')).toBe('new-a')
     expect(remote.files.get('/dst/F/b.txt')).toBe('old-b')
@@ -290,6 +292,27 @@ describe('uploadLocalPaths', () => {
     ).rejects.toMatchObject({ code: 'E_SFTP_CANCELLED' })
 
     expect(remote.uploadAttempts).toEqual(['/dst/F/a.txt'])
+    expect(remote.files.has('/dst/F/a.txt')).toBe(true)
+    expect(remote.files.has('/dst/F/b.txt')).toBe(false)
+  })
+
+  it('本地路径消失时报本地读取错误并带路径', async () => {
+    const local = await tempDir()
+    const remote = new FakeRemote()
+
+    await expect(
+      uploadLocalPaths(remote, '/dst', [join(local, 'missing.txt')], 'overwrite'),
+    ).rejects.toMatchObject({ code: 'E_UPLOAD_LOCAL', path: 'missing.txt' })
+  })
+
+  it('读取本地文件流失败归为 E_UPLOAD_LOCAL 并带路径，不伪装成远端失败', async () => {
+    const local = await tempTree({ 'F/a.txt': 'a', 'F/b.txt': 'b' })
+    const remote = new FakeRemote()
+    remote.rawFailAt = '/dst/F/b.txt'
+
+    await expect(
+      uploadLocalPaths(remote, '/dst', [join(local, 'F')], 'overwrite'),
+    ).rejects.toMatchObject({ code: 'E_UPLOAD_LOCAL', path: 'F/b.txt' })
     expect(remote.files.has('/dst/F/a.txt')).toBe(true)
     expect(remote.files.has('/dst/F/b.txt')).toBe(false)
   })

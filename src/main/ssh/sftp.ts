@@ -202,6 +202,8 @@ export class RemoteFs {
         source.destroy()
         throw new SftpError('E_SFTP_CANCELLED', '传输已取消')
       }
+      // Node 本地读取错误的 code 是字符串（如 EACCES/EISDIR），不能拿去映射 SFTP 状态码。
+      if (typeof (error as { code?: unknown }).code === 'string') throw error
       throw new SftpError(mapSftpErrorCode((error as { code?: number }).code), (error as Error).message)
     }
   }

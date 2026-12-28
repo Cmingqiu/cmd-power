@@ -215,8 +215,8 @@ function ok<T>(value: T): IpcResult<T> {
   return { ok: true, value }
 }
 
-function failure(code: string, message: string): IpcResult<never> {
-  return { ok: false, code, message }
+function failure(code: string, message: string, path?: string): IpcResult<never> {
+  return path === undefined ? { ok: false, code, message } : { ok: false, code, message, path }
 }
 
 /** SFTP 失败统一走稳定错误码；未知异常不伪装成某个具体原因。 */
@@ -229,7 +229,7 @@ function fsFailure(error: unknown): IpcResult<never> {
 /** 上传的本地读取错误与远端错误分开；类型冲突在覆盖前就被主进程拒绝。 */
 function uploadFailure(error: unknown): IpcResult<never> {
   if (error instanceof SftpError) return failure(error.code, error.message)
-  if (error instanceof UploadError) return failure(error.code, error.message)
+  if (error instanceof UploadError) return failure(error.code, error.message, error.path)
   const message = error instanceof Error ? error.message : String(error)
   return failure('E_UPLOAD_LOCAL', message)
 }
@@ -785,11 +785,15 @@ export function registerIpc(deps: IpcDependencies): {
     const transferId = randomUUID()
     try {
       const fs = await sessions.remoteFs(input.sessionId)
-      const existing = new Set((await fs.listDir(input.remoteDir)).map((entry) => entry.name))
+      const existing = new Map((await fs.listDir(input.remoteDir)).map((entry) => [entry.name, entry.type]))
       let targetName = input.name
-      if (existing.has(input.name)) {
+      const existingType = existing.get(input.name)
+      if (existingType !== undefined) {
         if (input.conflict === 'skip') return ok(null)
-        if (input.conflict === 'rename') targetName = uniqueName(input.name, existing)
+        if (input.conflict === 'rename') targetName = uniqueName(input.name, new Set(existing.keys()))
+        else if (existingType !== 'file') {
+          return failure('E_UPLOAD_TYPE_CONFLICT', 'cannot overwrite a different entry type', input.name)
+        }
       }
       const remotePath = input.remoteDir === '/' ? `/${targetName}` : `${input.remoteDir}/${targetName}`
       const data = Buffer.from(input.data)

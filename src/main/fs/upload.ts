@@ -1,7 +1,7 @@
 import { lstat, readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { ConflictChoice } from '../../shared/ipc'
-import { SftpError, type RemoteEntryType } from '../ssh/sftp'
+import type { ConflictChoice, FsConflict, FsUploadCandidate, FsUploadResult } from '../../shared/ipc'
+import { SftpError, type RemoteEntryType, type SftpErrorCode } from '../ssh/sftp'
 import { uniqueName } from './unique-name'
 
 export type UploadRemote = {
@@ -20,16 +20,17 @@ export type UploadHooks = {
   signal?: AbortSignal
 }
 
-export type UploadOutcome = { skipped: string[] }
-export type UploadCandidate = { localPath: string } | { name: string }
-export type UploadConflict = { name: string; mismatch: boolean }
+export type UploadOutcome = FsUploadResult
+export type UploadCandidate = FsUploadCandidate
+export type UploadConflict = FsConflict
 
-export type UploadErrorCode = 'E_UPLOAD_LOCAL' | 'E_UPLOAD_TYPE_CONFLICT'
+export type UploadErrorCode = 'E_UPLOAD_LOCAL' | 'E_UPLOAD_TYPE_CONFLICT' | SftpErrorCode
 
 export class UploadError extends Error {
   constructor(
     readonly code: UploadErrorCode,
     message: string,
+    readonly path?: string,
   ) {
     super(message)
     this.name = 'UploadError'
@@ -47,7 +48,7 @@ function relativeChild(dir: string, name: string): string {
 }
 
 function checkAbort(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new SftpError('E_SFTP_CANCELLED', '传输已取消')
+  if (signal?.aborted) throw new SftpError('E_SFTP_CANCELLED', 'transfer cancelled')
 }
 
 function sameKind(local: 'file' | 'dir', remote: RemoteEntryType): boolean {
@@ -63,12 +64,14 @@ function entryMap(entries: readonly { name: string; type: RemoteEntryType }[]): 
 }
 
 function annotateError(error: unknown, path: string): Error {
+  if (error instanceof UploadError) {
+    return error.path ? error : new UploadError(error.code, error.message, path)
+  }
   if (error instanceof SftpError) {
     if (error.code === 'E_SFTP_CANCELLED') return error
-    return new SftpError(error.code, `${path}：${error.message}`)
+    return new UploadError(error.code, error.message, path)
   }
-  if (error instanceof UploadError) return error
-  return new UploadError('E_UPLOAD_LOCAL', `${path}：${error instanceof Error ? error.message : String(error)}`)
+  return new UploadError('E_UPLOAD_LOCAL', error instanceof Error ? error.message : String(error), path)
 }
 
 async function withPath<T>(path: string, action: () => Promise<T>): Promise<T> {
@@ -77,6 +80,18 @@ async function withPath<T>(path: string, action: () => Promise<T>): Promise<T> {
   } catch (error) {
     throw annotateError(error, path)
   }
+}
+
+async function resolveCandidate(candidate: UploadCandidate): Promise<{ name: string; kind: LocalKind }> {
+  if ('localPath' in candidate) {
+    const name = basename(candidate.localPath)
+    try {
+      return { name, kind: statsKind(await lstat(candidate.localPath)) }
+    } catch (error) {
+      throw annotateError(error, name)
+    }
+  }
+  return { name: candidate.name, kind: 'file' }
 }
 
 /**
@@ -149,14 +164,7 @@ export async function uploadLocalPaths(
   const existing = entryMap(await remote.listDir(remoteDir))
   for (const localPath of localPaths) {
     checkAbort(hooks.signal)
-    const name = basename(localPath)
-    let info
-    try {
-      info = await lstat(localPath)
-    } catch (error) {
-      throw annotateError(error, name)
-    }
-    const kind: LocalKind = statsKind(info)
+    const { name, kind } = await resolveCandidate({ localPath })
     if (kind === 'other') {
       skipped.push(name)
       continue
@@ -170,7 +178,7 @@ export async function uploadLocalPaths(
         targetName = uniqueName(name, new Set(existing.keys()))
       } else {
         if (!sameKind(kind, remoteType)) {
-          throw new UploadError('E_UPLOAD_TYPE_CONFLICT', `目标已有类型不同的同名项，无法覆盖：${name}`)
+          throw new UploadError('E_UPLOAD_TYPE_CONFLICT', 'cannot overwrite a different entry type', name)
         }
         merge = kind === 'dir' && remoteType === 'dir'
       }
@@ -209,21 +217,7 @@ export async function checkUploadConflicts(
   const existing = entryMap(await remote.listDir(remoteDir))
   const conflicts: UploadConflict[] = []
   for (const candidate of candidates) {
-    let name: string
-    let kind: LocalKind
-    if ('localPath' in candidate) {
-      name = basename(candidate.localPath)
-      let info
-      try {
-        info = await lstat(candidate.localPath)
-      } catch (error) {
-        throw annotateError(error, name)
-      }
-      kind = statsKind(info)
-    } else {
-      name = candidate.name
-      kind = 'file'
-    }
+    const { name, kind } = await resolveCandidate(candidate)
     if (kind === 'other') continue
     const remoteType = existing.get(name)
     if (remoteType === undefined) continue

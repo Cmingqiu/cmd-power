@@ -24,7 +24,11 @@ import type {
 } from '../../shared/ipc'
 
 export class ApiError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly path?: string,
+  ) {
     super(message)
     this.name = 'ApiError'
   }
@@ -32,7 +36,7 @@ export class ApiError extends Error {
 
 async function unwrap<T>(pending: Promise<IpcResult<T>>): Promise<T> {
   const result = await pending
-  if (!result.ok) throw new ApiError(result.code, result.message)
+  if (!result.ok) throw new ApiError(result.code, result.message, result.path)
   return result.value
 }
 

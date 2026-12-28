@@ -55,6 +55,7 @@ describe('文件夹上传（真实 RemoteFs）', () => {
     expect(vfs.isDir('/dst/F/empty')).toBe(true)
     expect(vfs.get('/dst/keep.txt')?.content.toString('utf8')).toBe('keep')
     expect(new Set(progress)).toEqual(new Set(['F/a.txt', 'F/sub/.hidden', 'F/sub/deep/b.txt']))
+    await expect(fs.upload(folder, '/dst/as-file')).rejects.toMatchObject({ code: 'EISDIR' })
     fs.close()
   })
 })
