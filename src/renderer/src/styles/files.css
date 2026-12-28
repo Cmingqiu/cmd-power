@@ -147,6 +147,13 @@
   font-size: var(--ui-text-12);
 }
 
+.files__notice {
+  padding: 8px 14px;
+  color: var(--ink-2);
+  font-size: var(--ui-text-12);
+  overflow-wrap: anywhere;
+}
+
 .files__transfer {
   flex: none;
   display: flex;

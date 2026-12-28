@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { UiSize } from '../../../shared/ipc'
+import type { ConflictChoice, FsConflict, FsUploadCandidate, UiSize } from '../../../shared/ipc'
 import { describeFailure } from '../error-text'
 import type { PathVisit } from '../path-history'
 import { ConfirmDialog, ConflictDialog, PromptDialog } from '../dialogs'
 import Menu, { type MenuItem } from '../shell/Menu'
 import type { TabStatus } from '../tabs'
-import { transferApi } from '../api'
+import { ApiError, transferApi } from '../api'
 import { createSourceGuard } from './guard'
 import FileDialog from './FileDialog'
 import { useDerivedState } from './use-derived-state'
 import { gitMarkOf, type PaneInput } from './pane-input'
-import { baseNameOf, cwdChain, joinPath, parentOf } from './path'
+import { cwdChain, joinPath, parentOf } from './path'
 import SearchResults from './SearchResults'
 import { SEARCH_MAX_RESULTS } from './search'
 import type { GitMark, TreeEntry } from './source'
@@ -31,7 +31,7 @@ type ConflictableUpload = (conflictChoice: 'overwrite' | 'skip' | 'rename') => P
 type ConflictState = {
   remoteDir: string
   /** 冲突弹窗只列出重名的几个。 */
-  names: string[]
+  conflicts: FsConflict[]
   upload: ConflictableUpload
 }
 
@@ -54,6 +54,16 @@ type SearchView =
 
 /** 一次进行中的搜索：取消只翻自己的标记并 abort，晚到的旧搜索靠引用比对丢弃。 */
 type SearchRun = { controller: AbortController; cancelled: boolean }
+
+/** 上传失败比普通文件操作多一段带出错路径的 message，保留它便于定位。 */
+function describeUploadFailure(caught: unknown): string {
+  if (caught instanceof ApiError) {
+    if (caught.code === 'E_UPLOAD_TYPE_CONFLICT') return caught.message
+    if (caught.code === 'E_SFTP_CANCELLED') return describeFailure(caught)
+    return caught.message ? `${describeFailure(caught)}（${caught.message}）` : describeFailure(caught)
+  }
+  return describeFailure(caught)
+}
 
 type Props = {
   /** 由 paneInputFor 决定的活动会话：远端数据源或「挂载但隐藏」。 */
@@ -102,10 +112,12 @@ export default function FilesPane(props: Props) {
   const [confirmRemove, setConfirmRemove] = useState<TreeEntry | null>(null)
   const [conflict, setConflict] = useState<ConflictState | null>(null)
   const [transfer, setTransfer] = useState<TransferState | null>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [pausedFollow, setPausedFollow] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [openFile, setOpenFile] = useState<TreeEntry | null>(null)
   const [menu, setMenu] = useState<{ entry?: TreeEntry; x: number; y: number } | null>(null)
+  const [uploadMenu, setUploadMenu] = useState<{ x: number; y: number } | null>(null)
 
   /**
    * 数据源令牌是唯一的「当前代」口径：换会话 / 重连后旧结果晚到时丢弃，避免串到新会话的树上。
@@ -409,12 +421,16 @@ export default function FilesPane(props: Props) {
     setSelectedPath(entry.path)
   }
 
-  const runAction = async (action: () => Promise<void>): Promise<void> => {
+  const runAction = async (
+    action: () => Promise<void>,
+    describeError: (caught: unknown) => string = describeFailure,
+  ): Promise<void> => {
     setActionError(null)
+    setActionNotice(null)
     try {
       await action()
     } catch (caught) {
-      setActionError(describeFailure(caught))
+      setActionError(describeError(caught))
     }
   }
 
@@ -430,59 +446,94 @@ export default function FilesPane(props: Props) {
     return entry.type === 'dir' ? entry.path : parentOf(entry.path, root)
   }
 
-  const startUpload = async (entry: TreeEntry | undefined): Promise<void> => {
-    if (!source || !props.sessionId) return
-    const remoteDir = uploadTarget(entry)
-    const { paths } = await transferApi.pickUploadFiles()
-    if (paths.length === 0) return
-    await acceptFiles(remoteDir, paths.map(baseNameOf), async (conflictChoice) => {
-      await transferApi.upload(props.sessionId ?? '', remoteDir, paths, conflictChoice)
-    })
+  const showSkipped = (skipped: string[]): void => {
+    if (skipped.length > 0) setActionNotice(`已跳过 ${skipped.length} 项：${skipped.join('、')}`)
   }
 
-  /** 拖拽上传：渲染进程只能拿到字节，逐份走 uploadBytes。 */
+  const startUpload = async (entry: TreeEntry | undefined, mode: 'files' | 'folders'): Promise<void> => {
+    if (!source || !props.sessionId) return
+    const sessionId = props.sessionId
+    const remoteDir = uploadTarget(entry)
+    try {
+      const { paths } =
+        mode === 'files' ? await transferApi.pickUploadFiles() : await transferApi.pickUploadFolders()
+      if (paths.length === 0) return
+      const candidates: FsUploadCandidate[] = paths.map((localPath) => ({ localPath }))
+      await acceptUpload(remoteDir, candidates, async (conflictChoice) => {
+        const { skipped } = await transferApi.upload(sessionId, remoteDir, paths, conflictChoice)
+        showSkipped(skipped)
+      })
+    } catch (caught) {
+      setActionNotice(null)
+      setActionError(describeUploadFailure(caught))
+    }
+  }
+
+  /** 有真实磁盘路径的拖入项走路径上传；拿不到路径的内存 File 退回字节上传。 */
   const startDropUpload = async (remoteDir: string, files: File[]): Promise<void> => {
-    if (files.length === 0) return
-    await acceptFiles(remoteDir, files.map((file) => file.name), async (conflictChoice) => {
+    if (files.length === 0 || !props.sessionId) return
+    const sessionId = props.sessionId
+    try {
+      const localPaths: string[] = []
+      const memoryFiles: File[] = []
       for (const file of files) {
-        await transferApi.uploadBytes({
-          sessionId: props.sessionId ?? '',
-          remoteDir,
-          name: file.name,
-          data: await file.arrayBuffer(),
-          conflict: conflictChoice,
-        })
+        const localPath = transferApi.getPathForFile(file)
+        if (localPath) localPaths.push(localPath)
+        else memoryFiles.push(file)
       }
-    })
+      const candidates: FsUploadCandidate[] = [
+        ...localPaths.map((localPath) => ({ localPath })),
+        ...memoryFiles.map((file) => ({ name: file.name })),
+      ]
+      await acceptUpload(remoteDir, candidates, async (conflictChoice) => {
+        if (localPaths.length > 0) {
+          const { skipped } = await transferApi.upload(sessionId, remoteDir, localPaths, conflictChoice)
+          showSkipped(skipped)
+        }
+        for (const file of memoryFiles) {
+          await transferApi.uploadBytes({
+            sessionId,
+            remoteDir,
+            name: file.name,
+            data: await file.arrayBuffer(),
+            conflict: conflictChoice,
+          })
+        }
+      })
+    } catch (caught) {
+      setActionNotice(null)
+      setActionError(describeUploadFailure(caught))
+    }
   }
 
   /**
-   * 上传（选文件/拖拽）共用的冲突检测：有同名文件先弹窗，否则直接按覆盖走。
+   * 上传（选文件/选文件夹/拖拽）共用的冲突检测：有同名项先弹窗，否则直接按覆盖走。
    * `upload` 只管真正落盘，冲突判定的口径因此只有一份。
    */
-  const acceptFiles = async (
+  const acceptUpload = async (
     remoteDir: string,
-    names: string[],
+    candidates: FsUploadCandidate[],
     upload: ConflictableUpload,
   ): Promise<void> => {
     if (!props.sessionId) return
-    const { conflicts } = await transferApi.checkConflicts(props.sessionId, remoteDir, names)
+    const { conflicts } = await transferApi.checkConflicts(props.sessionId, remoteDir, candidates)
     if (conflicts.length === 0) {
       await runUpload(upload, 'overwrite', remoteDir)
       return
     }
-    setConflict({ remoteDir, names: conflicts, upload })
+    setConflict({ remoteDir, conflicts, upload })
   }
 
   const runUpload = async (
     upload: ConflictableUpload,
-    conflictChoice: 'overwrite' | 'skip' | 'rename',
+    conflictChoice: ConflictChoice,
     remoteDir: string,
   ): Promise<void> => {
     await runAction(async () => {
       await upload(conflictChoice)
       await load(remoteDir)
-    })
+    }, describeUploadFailure)
+    setTransfer(null)
   }
 
   const startDownload = async (entry: TreeEntry | undefined): Promise<void> => {
@@ -517,7 +568,12 @@ export default function FilesPane(props: Props) {
       items.push({ label: '删除', testid: 'menu-delete', onSelect: () => setConfirmRemove(entry) })
     }
     if (source?.supportsTransfer) {
-      items.push({ label: '上传', testid: 'menu-upload', onSelect: () => void startUpload(entry) })
+      items.push({ label: '上传文件…', testid: 'menu-upload', onSelect: () => void startUpload(entry, 'files') })
+      items.push({
+        label: '上传文件夹…',
+        testid: 'menu-upload-folder',
+        onSelect: () => void startUpload(entry, 'folders'),
+      })
       if (entry.type !== 'dir') items.push({ label: '下载', testid: 'menu-download', onSelect: () => void startDownload(entry) })
     }
     items.push(toggleHidden)
@@ -674,6 +730,11 @@ export default function FilesPane(props: Props) {
         </div>
       )}
       {actionError && <div className="files__error">{actionError}</div>}
+      {actionNotice && (
+        <div className="files__notice" data-testid="files-upload-skipped">
+          {actionNotice}
+        </div>
+      )}
       {!source && props.connectionState === 'connecting' && <div className="files__empty">正在连接主机…</div>}
       {!source && (props.connectionState === 'closed' || props.connectionState === 'failed') && (
         <div className="files__error">连接已断开：未完成的读取与传输已取消，重连后自动恢复</div>
@@ -738,7 +799,14 @@ export default function FilesPane(props: Props) {
         </StatusButton>
         {source?.supportsTransfer && (
           <>
-            <StatusButton testid="files-status-upload" label="上传" onClick={() => void startUpload(undefined)}>
+            <StatusButton
+              testid="files-status-upload"
+              label="上传"
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                setUploadMenu({ x: rect.left, y: rect.top - 4 })
+              }}
+            >
               <UploadIcon />
             </StatusButton>
             <StatusButton
@@ -761,6 +829,27 @@ export default function FilesPane(props: Props) {
 
       {menu && (
         <Menu x={menu.x} y={menu.y} items={menuItems(menu.entry)} onClose={() => setMenu(null)} />
+      )}
+
+      {uploadMenu && (
+        <Menu
+          x={uploadMenu.x}
+          y={uploadMenu.y}
+          placement="above"
+          items={[
+            {
+              label: '上传文件…',
+              testid: 'files-upload-file',
+              onSelect: () => void startUpload(undefined, 'files'),
+            },
+            {
+              label: '上传文件夹…',
+              testid: 'files-upload-folder',
+              onSelect: () => void startUpload(undefined, 'folders'),
+            },
+          ]}
+          onClose={() => setUploadMenu(null)}
+        />
       )}
 
       {prompt && (
@@ -794,7 +883,8 @@ export default function FilesPane(props: Props) {
 
       {conflict && (
         <ConflictDialog
-          names={conflict.names}
+          names={conflict.conflicts.map((item) => item.name)}
+          overwriteDisabled={conflict.conflicts.some((item) => item.mismatch)}
           onCancel={() => setConflict(null)}
           onChoose={(choice) => {
             const current = conflict
@@ -870,7 +960,7 @@ function StatusButton(props: {
   testid: string
   label: string
   disabled?: boolean
-  onClick: () => void
+  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
   children: React.ReactNode
 }) {
   return (

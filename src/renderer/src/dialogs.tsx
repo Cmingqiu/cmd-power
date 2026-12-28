@@ -392,13 +392,15 @@ export function ConfirmDialog(props: {
 
 export function ConflictDialog(props: {
   names: string[]
+  /** 同名项里有类型不同的项时，一个批次共用的「覆盖」不能安全应用。 */
+  overwriteDisabled?: boolean
   onChoose: (choice: 'overwrite' | 'skip' | 'rename') => void
   onCancel: () => void
 }) {
   return (
     <DialogShell
-      title="目标目录已有同名文件"
-      ariaLabel="同名文件"
+      title="目标目录已有同名项"
+      ariaLabel="同名项"
       narrow
       onClose={props.onCancel}
       footer={
@@ -412,13 +414,23 @@ export function ConflictDialog(props: {
           <button type="button" onClick={() => props.onChoose('rename')}>
             重命名
           </button>
-          <button type="button" className="primary" onClick={() => props.onChoose('overwrite')}>
+          <button
+            type="button"
+            className="primary"
+            disabled={props.overwriteDisabled}
+            onClick={() => props.onChoose('overwrite')}
+          >
             覆盖
           </button>
         </div>
       }
     >
       <p className="dialog__hint">{props.names.join('、')}</p>
+      {props.overwriteDisabled && (
+        <p data-testid="conflict-overwrite-disabled-hint">
+          其中包含类型不同的同名项，不能覆盖，只能跳过或重命名。
+        </p>
+      )}
     </DialogShell>
   )
 }

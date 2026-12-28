@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -15,9 +15,11 @@ type Props = {
   y: number
   items: readonly MenuItem[]
   onClose: () => void
+  /** 状态条菜单从触发器上方展开；右键菜单保持贴着指针。 */
+  placement?: 'cursor' | 'above'
 }
 
-/** 贴边翻转用的预估值：菜单最多三项，尺寸固定，不依赖挂载后测量。 */
+/** 首帧测量前的贴边翻转估值；挂载后按实际尺寸定位。 */
 const MENU_WIDTH = 176
 const MENU_HEIGHT = 112
 
@@ -25,8 +27,16 @@ const MENU_HEIGHT = 112
  * 右键菜单：绝对定位在视口坐标上，Esc 与菜单外点击都关闭。
  * 挂在窗口而不是触发器上，右键位置贴着指针，滚出会话栏也不会被裁掉。
  */
-export default function Menu({ x, y, items, onClose }: Props) {
+export default function Menu({ x, y, items, onClose, placement = 'cursor' }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const element = menuRef.current
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    setSize({ width: rect.width, height: rect.height })
+  }, [items.length])
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent): void => {
@@ -46,8 +56,11 @@ export default function Menu({ x, y, items, onClose }: Props) {
     }
   }, [onClose])
 
-  const left = Math.max(8, Math.min(x, window.innerWidth - MENU_WIDTH - 8))
-  const top = Math.max(8, Math.min(y, window.innerHeight - MENU_HEIGHT - 8))
+  const width = size?.width ?? MENU_WIDTH
+  const height = size?.height ?? MENU_HEIGHT
+  const left = Math.max(8, Math.min(x, window.innerWidth - width - 8))
+  const preferredTop = placement === 'above' ? y - height - 4 : y
+  const top = Math.max(8, Math.min(preferredTop, window.innerHeight - height - 8))
 
   /** 上下键在菜单项之间循环移动焦点，保持与系统右键菜单一致的键盘习惯。 */
   const moveFocus = (event: ReactKeyboardEvent<HTMLButtonElement>): void => {
