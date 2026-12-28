@@ -6,7 +6,7 @@ Windows 桌面 SSH 终端工作台：SSH 终端 + 右侧远程文件面板 + 输
 
 **方式一：安装包**
 
-- 产物在 `release/cmdpower Setup 0.1.0.exe`（由 `pnpm build` 生成，未签名）。
+- 产物在 `release/cmdpower Setup 0.2.0.exe`（由 `pnpm build` 生成，未签名）。
 - 首次运行 Windows 会弹 SmartScreen：点「更多信息」→「仍要运行」。
 - 安装/卸载不会删除数据目录。
 
