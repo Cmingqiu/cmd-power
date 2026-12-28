@@ -27,6 +27,8 @@ export const ERROR_TEXT: Record<string, string> = {
   E_SFTP_EOF: '远端文件读取中断',
   E_SFTP_CANCELLED: '传输已取消',
   E_SFTP_UNKNOWN: '远端文件操作失败：连接可能已断开或出现未知异常',
+  E_UPLOAD_LOCAL: '读取本地文件失败',
+  E_UPLOAD_TYPE_CONFLICT: '目标已有类型不同的同名项，无法覆盖',
   E_UNKNOWN: '连接失败：未知原因',
   E_UPDATE_NETWORK: '无法连接更新服务器，请检查网络后重试',
   E_UPDATE_NOT_FOUND: '更新源未找到（404）',

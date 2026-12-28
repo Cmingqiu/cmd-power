@@ -2,6 +2,7 @@ import type {
   AddHostInput,
   AppSettings,
   FsUploadBytesInput,
+  FsUploadCandidate,
   FileDocumentDto,
   GitStatusInput,
   HistoryEntryDto,
@@ -127,9 +128,11 @@ export const api = {
 
 export const transferApi = {
   pickUploadFiles: () => unwrap(window.cmdpower.pickUploadFiles()),
+  pickUploadFolders: () => unwrap(window.cmdpower.pickUploadFolders()),
+  getPathForFile: (file: File): string => window.cmdpower.getPathForFile(file),
   pickDownloadDir: () => unwrap(window.cmdpower.pickDownloadDir()),
-  checkConflicts: (sessionId: string, remoteDir: string, names: string[]) =>
-    unwrap(window.cmdpower.checkConflicts(sessionId, remoteDir, names)),
+  checkConflicts: (sessionId: string, remoteDir: string, candidates: FsUploadCandidate[]) =>
+    unwrap(window.cmdpower.checkConflicts(sessionId, remoteDir, candidates)),
   upload: (sessionId: string, remoteDir: string, localPaths: string[], conflict: 'overwrite' | 'skip' | 'rename') =>
     unwrap(window.cmdpower.upload(sessionId, remoteDir, localPaths, conflict)),
   uploadBytes: (input: FsUploadBytesInput) => unwrap(window.cmdpower.uploadBytes(input)),

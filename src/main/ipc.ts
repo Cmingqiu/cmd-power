@@ -22,6 +22,7 @@ import {
   type FsSaveTextInput,
   type FsUploadBytesInput,
   type FsUploadInput,
+  type FsUploadResult,
   type HistoryEntryDto,
   type RemoteEntryDto,
   type GitStatusDto,
@@ -50,6 +51,7 @@ import {
   type UpdateState,
 } from '../shared/ipc'
 import { decodeDocument, encodeTextDocument, FILE_DOCUMENT_LIMIT, FileDocumentError } from './fs/document'
+import { checkUploadConflicts, uploadLocalPaths, UploadError } from './fs/upload'
 import { uniqueName } from './fs/unique-name'
 import { gitStatusOf } from './git/status'
 import { HostCatalog, type ResolvedHost } from './hosts/catalog'
@@ -157,7 +159,14 @@ const fsRemoveSchema = z.object({
 const fsConflictsSchema = z.object({
   sessionId: z.string().min(1),
   remoteDir: z.string().min(1),
-  names: z.array(z.string()),
+  candidates: z
+    .array(
+      z.union([
+        z.object({ localPath: z.string().min(1) }).strict(),
+        z.object({ name: z.string().min(1) }).strict(),
+      ]),
+    )
+    .min(1),
 })
 
 const fsUploadSchema = z.object({
@@ -215,6 +224,14 @@ function fsFailure(error: unknown): IpcResult<never> {
   if (error instanceof SftpError) return failure(error.code, error.message)
   const message = error instanceof Error ? error.message : String(error)
   return failure('E_SFTP_UNKNOWN', message)
+}
+
+/** 上传的本地读取错误与远端错误分开；类型冲突在覆盖前就被主进程拒绝。 */
+function uploadFailure(error: unknown): IpcResult<never> {
+  if (error instanceof SftpError) return failure(error.code, error.message)
+  if (error instanceof UploadError) return failure(error.code, error.message)
+  const message = error instanceof Error ? error.message : String(error)
+  return failure('E_UPLOAD_LOCAL', message)
 }
 
 /** 本地文件系统失败同样走稳定错误码；非法参数在 localfs 模块已收敛为 E_LOCALFS_PATH。 */
@@ -704,6 +721,13 @@ export function registerIpc(deps: IpcDependencies): {
     return ok({ paths: result.canceled ? [] : result.filePaths })
   })
 
+  ipcMain.handle(IPC.fsPickUploadFolders, async (): Promise<IpcResult<FsPickUploadResult>> => {
+    const seam = process.env['CMDPOWER_TEST_UPLOAD_FOLDER_PATH']
+    if (seam) return ok({ paths: seam.split(';').filter((path) => path.length > 0) })
+    const result = await dialog.showOpenDialog({ properties: ['openDirectory', 'multiSelections'] })
+    return ok({ paths: result.canceled ? [] : result.filePaths })
+  })
+
   ipcMain.handle(IPC.fsPickDownloadDir, async (): Promise<IpcResult<FsPickDownloadDirResult>> => {
     const seam = process.env['CMDPOWER_TEST_DOWNLOAD_DIR']
     if (seam) return ok({ path: seam })
@@ -717,14 +741,14 @@ export function registerIpc(deps: IpcDependencies): {
     const input = parsed.data as FsCheckConflictsInput
     try {
       const fs = await sessions.remoteFs(input.sessionId)
-      const existing = new Set((await fs.listDir(input.remoteDir)).map((entry) => entry.name))
-      return ok({ conflicts: input.names.filter((name) => existing.has(name)) })
+      const conflicts = await checkUploadConflicts(fs, input.remoteDir, input.candidates)
+      return ok({ conflicts })
     } catch (error) {
-      return fsFailure(error)
+      return uploadFailure(error)
     }
   })
 
-  ipcMain.handle(IPC.fsUpload, async (_event, raw: unknown): Promise<IpcResult<null>> => {
+  ipcMain.handle(IPC.fsUpload, async (_event, raw: unknown): Promise<IpcResult<FsUploadResult>> => {
     const parsed = fsUploadSchema.safeParse(raw)
     if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
     const input = parsed.data as FsUploadInput
@@ -733,35 +757,22 @@ export function registerIpc(deps: IpcDependencies): {
     transfers.set(transferId, { sessionId: input.sessionId, controller })
     try {
       const fs = await sessions.remoteFs(input.sessionId)
-      const existing = new Set((await fs.listDir(input.remoteDir)).map((entry) => entry.name))
-      for (const localPath of input.localPaths) {
-        const name = basename(localPath)
-        let targetName = name
-        if (existing.has(name)) {
-          if (input.conflict === 'skip') continue
-          if (input.conflict === 'rename') targetName = uniqueName(name, existing)
-        }
-        const remotePath = input.remoteDir === '/' ? `/${targetName}` : `${input.remoteDir}/${targetName}`
-        await fs.upload(
-          localPath,
-          remotePath,
-          (transferred, total) => {
-            emitProgress({
-              transferId,
-              sessionId: input.sessionId,
-              direction: 'upload',
-              name: targetName,
-              transferred,
-              total,
-            })
-          },
-          controller.signal,
-        )
-        existing.add(targetName)
-      }
-      return ok(null)
+      const result = await uploadLocalPaths(fs, input.remoteDir, input.localPaths, input.conflict, {
+        onProgress: (name, transferred, total) => {
+          emitProgress({
+            transferId,
+            sessionId: input.sessionId,
+            direction: 'upload',
+            name,
+            transferred,
+            total,
+          })
+        },
+        signal: controller.signal,
+      })
+      return ok(result)
     } catch (error) {
-      return fsFailure(error)
+      return uploadFailure(error)
     } finally {
       transfers.delete(transferId)
     }

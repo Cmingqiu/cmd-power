@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   IPC,
   TERMINAL_PORT_CHANNEL,
@@ -11,6 +11,8 @@ import {
   type FsPickDownloadDirResult,
   type FsPickUploadResult,
   type FsSaveTextInput,
+  type FsUploadCandidate,
+  type FsUploadResult,
   type FileDocumentDto,
   type FsUploadBytesInput,
   type GitStatusDto,
@@ -146,19 +148,23 @@ const api = {
   remove: (sessionId: string, path: string, kind: 'dir' | 'file'): Promise<IpcResult<null>> =>
     ipcRenderer.invoke(IPC.fsRemove, { sessionId, path, kind }),
   pickUploadFiles: (): Promise<IpcResult<FsPickUploadResult>> => ipcRenderer.invoke(IPC.fsPickUpload),
+  pickUploadFolders: (): Promise<IpcResult<FsPickUploadResult>> => ipcRenderer.invoke(IPC.fsPickUploadFolders),
+  /** 真实拖入的 File 才能拿到磁盘路径；JS 构造的内存 File 返回空串。 */
+  getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   pickDownloadDir: (): Promise<IpcResult<FsPickDownloadDirResult>> => ipcRenderer.invoke(IPC.fsPickDownloadDir),
   checkConflicts: (
     sessionId: string,
     remoteDir: string,
-    names: string[],
+    candidates: FsUploadCandidate[],
   ): Promise<IpcResult<FsCheckConflictsResult>> =>
-    ipcRenderer.invoke(IPC.fsCheckConflicts, { sessionId, remoteDir, names }),
+    ipcRenderer.invoke(IPC.fsCheckConflicts, { sessionId, remoteDir, candidates }),
   upload: (
     sessionId: string,
     remoteDir: string,
     localPaths: string[],
     conflict: ConflictChoice,
-  ): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.fsUpload, { sessionId, remoteDir, localPaths, conflict }),
+  ): Promise<IpcResult<FsUploadResult>> =>
+    ipcRenderer.invoke(IPC.fsUpload, { sessionId, remoteDir, localPaths, conflict }),
   uploadBytes: (input: FsUploadBytesInput): Promise<IpcResult<null>> => ipcRenderer.invoke(IPC.fsUploadBytes, input),
   cancelTransfer: (transferId: string): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.fsCancel, transferId),
   download: (sessionId: string, remotePath: string, localDir: string): Promise<IpcResult<null>> =>

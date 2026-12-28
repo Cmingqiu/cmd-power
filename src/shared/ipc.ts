@@ -41,6 +41,7 @@ export const IPC = {
   fsRemove: 'fs:remove',
   fsHomeDir: 'fs:homeDir',
   fsPickUpload: 'fs:pickUpload',
+  fsPickUploadFolders: 'fs:pickUploadFolders',
   fsPickDownloadDir: 'fs:pickDownloadDir',
   fsCheckConflicts: 'fs:checkConflicts',
   fsUpload: 'fs:upload',
@@ -286,8 +287,12 @@ export type ConflictChoice = 'overwrite' | 'skip' | 'rename'
 export type FsPickUploadResult = { paths: string[] }
 export type FsPickDownloadDirResult = { path?: string }
 
-export type FsCheckConflictsInput = { sessionId: string; remoteDir: string; names: string[] }
-export type FsCheckConflictsResult = { conflicts: string[] }
+/** 待上传的顶层项：来自本机路径的由主进程 lstat 判类型，无路径的字节文件按普通文件。 */
+export type FsUploadCandidate = { localPath: string } | { name: string }
+export type FsConflict = { name: string; mismatch: boolean }
+
+export type FsCheckConflictsInput = { sessionId: string; remoteDir: string; candidates: FsUploadCandidate[] }
+export type FsCheckConflictsResult = { conflicts: FsConflict[] }
 
 export type FsUploadInput = {
   sessionId: string
@@ -295,9 +300,10 @@ export type FsUploadInput = {
   localPaths: string[]
   conflict: ConflictChoice
 }
+export type FsUploadResult = { skipped: string[] }
 export type FsDownloadInput = { sessionId: string; remotePath: string; localDir: string }
 
-/** 拖拽上传：渲染进程只能拿到文件字节，拿不到真实本地路径。 */
+/** 拿不到磁盘路径的拖拽 File（如脚本构造的内存文件）退回字节上传。 */
 export type FsUploadBytesInput = {
   sessionId: string
   remoteDir: string
