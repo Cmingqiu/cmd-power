@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
@@ -8,12 +8,21 @@ import { VirtualFs } from '../fixtures/virtual-fs'
 let server: TestServer
 let userData: string
 let uploadSource: string
+let uploadFolder: string
 let downloadDir: string
 
 test.beforeAll(async () => {
   userData = await mkdtemp(join(tmpdir(), 'cmdpower-e2e-'))
   uploadSource = join(userData, 'incoming.txt')
   await writeFile(uploadSource, 'uploaded-by-e2e', 'utf8')
+  uploadFolder = join(userData, 'upload-folder', 'incoming.txt')
+  await mkdir(join(uploadFolder, 'nested', 'empty'), { recursive: true })
+  await writeFile(join(uploadFolder, 'top.txt'), 'top-by-e2e', 'utf8')
+  await writeFile(join(uploadFolder, 'nested', 'deep.txt'), 'deep-by-e2e', 'utf8')
+  const linkTarget = join(userData, 'outside-upload-link')
+  await mkdir(linkTarget, { recursive: true })
+  await writeFile(join(linkTarget, 'secret.txt'), 'must-not-upload', 'utf8')
+  await symlink(linkTarget, join(uploadFolder, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
   downloadDir = join(userData, 'downloads')
   await mkdir(downloadDir, { recursive: true })
 
@@ -52,6 +61,7 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
       HOME: userData,
       // 绕开原生文件对话框：主进程在测试模式下直接使用这两个路径。
       CMDPOWER_TEST_UPLOAD_PATH: uploadSource,
+      CMDPOWER_TEST_UPLOAD_FOLDER_PATH: uploadFolder,
       CMDPOWER_TEST_DOWNLOAD_DIR: downloadDir,
     },
   })
@@ -149,7 +159,8 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await expect(uploadedRow).toBeVisible({ timeout: 10_000 })
 
   await page.getByTestId('files-status-upload').click()
-  const conflictDialog = page.getByRole('dialog', { name: '同名文件', exact: true })
+  await page.getByTestId('files-upload-file').click()
+  const conflictDialog = page.getByRole('dialog', { name: '同名项', exact: true })
   await expect(conflictDialog).toBeVisible({ timeout: 10_000 })
   await conflictDialog.getByRole('button', { name: '跳过' }).click()
   await expect(filePanel.getByTestId('tree-row-/etc/incoming.txt')).toHaveCount(1)
@@ -170,6 +181,39 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }))
   })
   await expect(filePanel.getByTestId('tree-row-/etc/dropped.txt')).toBeVisible({ timeout: 10_000 })
+
+  // —— 文件夹上传：右键 /var 入口，保留所选文件夹自身、层级与空目录 ——
+  await filePanel.getByTestId('tree-row-/var').click({ button: 'right' })
+  await expect(page.getByTestId('menu-upload')).toHaveText('上传文件…')
+  await expect(page.getByTestId('menu-upload-folder')).toHaveText('上传文件夹…')
+  await page.getByTestId('menu-upload-folder').click()
+  const uploadedFolderRow = filePanel.getByTestId('tree-row-/var/incoming.txt')
+  await expect(uploadedFolderRow).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByTestId('files-upload-skipped')).toContainText('incoming.txt/linked')
+  await expect(filePanel.getByTestId('tree-row-/var/incoming.txt/linked')).toHaveCount(0)
+  await uploadedFolderRow.click()
+  await expect(filePanel.getByTestId('tree-row-/var/incoming.txt/top.txt')).toBeVisible({ timeout: 10_000 })
+  await filePanel.getByTestId('tree-row-/var/incoming.txt/nested').click()
+  await expect(filePanel.getByTestId('tree-row-/var/incoming.txt/nested/deep.txt')).toBeVisible({
+    timeout: 10_000,
+  })
+  await expect(filePanel.getByTestId('tree-row-/var/incoming.txt/nested/empty')).toBeVisible()
+
+  // —— 状态条上传菜单 → 上传文件夹 → 与远端同名文件类型不同：禁用覆盖，重命名后可传 ——
+  await filePanel.getByTestId('tree-row-/etc').click({ button: 'right' })
+  await page.keyboard.press('Escape')
+  await page.getByTestId('files-status-upload').click()
+  await expect(page.getByTestId('files-upload-file')).toHaveText('上传文件…')
+  await expect(page.getByTestId('files-upload-folder')).toHaveText('上传文件夹…')
+  await page.getByTestId('files-upload-folder').click()
+  const mismatchDialog = page.getByRole('dialog', { name: '同名项', exact: true })
+  await expect(mismatchDialog).toBeVisible({ timeout: 10_000 })
+  await expect(mismatchDialog.getByRole('button', { name: '覆盖' })).toBeDisabled()
+  await expect(mismatchDialog.getByTestId('conflict-overwrite-disabled-hint')).toContainText('类型不同')
+  await mismatchDialog.getByRole('button', { name: '重命名' }).click()
+  await expect(filePanel.getByTestId('tree-row-/etc/incoming-1.txt')).toBeVisible({ timeout: 10_000 })
+  await expect(filePanel.getByTestId('tree-row-/etc/incoming.txt')).toHaveCount(1)
+  await expect(filePanel.getByTestId('files-upload-skipped')).toContainText('incoming-1.txt/linked')
 
   // —— 隐藏文件开关：从右键菜单切换（头部不再有开关按钮）——
   await filePanel.getByTestId('tree-row-/etc').click({ button: 'right' })

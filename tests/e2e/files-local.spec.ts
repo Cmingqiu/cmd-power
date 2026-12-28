@@ -48,6 +48,7 @@ test('本地会话显示本机目录树，右键只有重命名/删除且没有�
     await expect(page.getByTestId('menu-rename')).toBeVisible()
     await expect(page.getByTestId('menu-delete')).toBeVisible()
     await expect(page.getByTestId('menu-upload')).toHaveCount(0)
+    await expect(page.getByTestId('menu-upload-folder')).toHaveCount(0)
     await expect(page.getByTestId('menu-download')).toHaveCount(0)
 
     // 底部状态条同样不出现上传/下载入口。
