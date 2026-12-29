@@ -498,8 +498,10 @@ export default function FilesPane(props: Props) {
 
   /** 新建目录的落点：选中的目录，选中文件时取其父目录，都没有就用根。 */
   const targetParent = (): string => {
-    if (!anchorEntry) return root
-    return anchorEntry.type === 'dir' ? anchorEntry.path : parentOf(anchorEntry.path, root)
+    // 单选沿用「选中项」；多选时没有右键命中项才退回锚点（锚点可能已被 Ctrl 切换成未选中）。
+    const target = selection.entries.size > 1 ? anchorEntry : singleSelected
+    if (!target) return root
+    return target.type === 'dir' ? target.path : parentOf(target.path, root)
   }
 
   /** 上传落点：右键的那一项优先，否则沿用「选中目录优先」的既有规则。 */
