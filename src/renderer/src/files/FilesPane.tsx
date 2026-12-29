@@ -386,13 +386,16 @@ export default function FilesPane(props: Props) {
     return result
   }, [dirs, root])
   const deleteTargets = useMemo(
-    () => normalizeDeleteTargets(selection.entries.values(), loadedEntries),
-    [selection, loadedEntries],
+    () => normalizeDeleteTargets(selection.entries.values(), loadedEntries, root),
+    [selection, loadedEntries, root],
   )
   const selectedPaths = useMemo(() => new Set(selection.entries.keys()), [selection])
   const soleSelectedPath = selection.entries.size === 1 ? selection.entries.keys().next().value : undefined
   const singleSelected = soleSelectedPath === undefined ? undefined : visibleByPath.get(soleSelectedPath)
-  const anchorEntry = selection.anchor === undefined ? undefined : visibleByPath.get(selection.anchor)
+  const visibleAnchorEntry = selection.anchor === undefined ? undefined : visibleByPath.get(selection.anchor)
+  // 落点按锚点：折叠/隐藏后锚点行不再可见，但选中时记录的条目仍在选择集合里。
+  const anchorEntry =
+    selection.anchor === undefined ? undefined : (selection.entries.get(selection.anchor) ?? visibleAnchorEntry)
   const rootState = dirs[root]
 
   const refreshTree = async (): Promise<void> => {
@@ -652,24 +655,30 @@ export default function FilesPane(props: Props) {
         }
       }
     } finally {
-      const insideAny = (path: string): boolean => targets.some((target) => isAtOrUnder(path, target.path))
-      setSelection((current) => withoutSelected(current, insideAny))
-      setExpanded((current) => {
-        const next = new Set(current)
-        for (const path of current) if (insideAny(path)) next.delete(path)
-        return next
-      })
-      setDirs((current) => {
-        const next = { ...current }
-        for (const path of Object.keys(next)) if (insideAny(path)) delete next[path]
-        return next
-      })
+      const stillCurrent = guard.isCurrent(activeToken)
+      if (stillCurrent) {
+        const insideAny = (path: string): boolean =>
+          targets.some((target) => isAtOrUnder(path, target.path, root))
+        setSelection((current) => withoutSelected(current, insideAny))
+        setExpanded((current) => {
+          const next = new Set(current)
+          for (const path of current) if (insideAny(path)) next.delete(path)
+          return next
+        })
+        setDirs((current) => {
+          const next = { ...current }
+          for (const path of Object.keys(next)) if (insideAny(path)) delete next[path]
+          return next
+        })
+      }
       removingRef.current = false
       setRemoving(null)
-      if (!guard.isCurrent(activeToken)) {
+      if (!stillCurrent) {
+        // 旧一代的删除收尾不得改写新一代的选择/展开/缓存；只触发当前数据源重新校准。
         setReloadNonce((current) => current + 1)
       } else if (request.kind === 'batch') {
-        // 只移除确认已不存在的失败目标；父目录读失败时不能断定它消失，仍保留为选中。
+        // 只保留确认已不存在的失败目标；父目录读失败时不能断定它消失，仍保留为选中。
+        // 全部成功时无论删除期间如何点选，最终选择都收敛为空。
         const parents = [...new Set(targets.map((target) => parentOf(target.path, root)))]
         const result = await reloadTree(parents)
         if (!result || !guard.isCurrent(activeToken)) {
@@ -681,16 +690,11 @@ export default function FilesPane(props: Props) {
               return !result.read.has(parent) || result.present.has(target.path)
             })
             .map(({ target }) => target)
-          if (survivors.length > 0) {
-            setSelection((current) => {
-              const next = withoutSelected(current, insideAny)
-              const entries = new Map(next.entries)
-              for (const survivor of survivors) {
-                if (!entries.has(survivor.path)) entries.set(survivor.path, survivor)
-              }
-              return { entries, anchor: next.anchor }
-            })
-          }
+          const entries = new Map(survivors.map((target) => [target.path, target]))
+          setSelection((current) => ({
+            entries,
+            anchor: current.anchor !== undefined && entries.has(current.anchor) ? current.anchor : undefined,
+          }))
         }
       } else {
         await load(parentOf(request.target.path, root))
@@ -980,7 +984,7 @@ export default function FilesPane(props: Props) {
           acceptsDrop={Boolean(source?.supportsTransfer) && !mutationsDisabled}
           onSelect={(entry, gesture) => {
             // Shift 的锚点不可见时退化为普通单击：也要像普通单击目录那样展开/折叠。
-            const degraded = gesture === 'range' && anchorEntry === undefined
+            const degraded = gesture === 'range' && visibleAnchorEntry === undefined
             setSelection((current) =>
               applySelectGesture(current, entry, degraded ? 'single' : gesture, visibleEntries),
             )

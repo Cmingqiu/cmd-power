@@ -15,8 +15,10 @@ test('远端多选批量删除：部分失败继续其余目标并保留失败�
       '/ms/b.txt': 'b',
       '/ms/c.txt': 'c',
       '/ms/after.txt': 'after',
+      '/lock-dir': 'dir',
+      '/lock-dir/locked.txt': 'locked',
     },
-    { readOnlyPrefixes: ['/ms/b.txt'] },
+    { readOnlyPrefixes: ['/ms/b.txt', '/lock-dir/locked.txt'] },
   )
   let server: TestServer | undefined
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -36,7 +38,7 @@ test('远端多选批量删除：部分失败继续其余目标并保留失败�
         CMDPOWER_NO_WEBGL: '1',
         USERPROFILE: userData,
         HOME: userData,
-        CMDPOWER_TEST_REMOVE_DELAY_MS: '150',
+        CMDPOWER_TEST_REMOVE_DELAY_MS: '1500',
       },
     })
     const page = await app.firstWindow()
@@ -109,6 +111,22 @@ test('远端多选批量删除：部分失败继续其余目标并保留失败�
     await page.getByRole('tab', { name: /imported-box/ }).click()
     await expect(row('/ms')).toBeVisible({ timeout: 15_000 })
     await expect(panel.locator('.file-tree .file-row--selected')).toHaveCount(0)
+
+    // 删除进行中切走再切回：旧一代的收尾不得清掉新一代已展开的目录与缓存。
+    await row('/lock-dir').click()
+    await expect(row('/lock-dir/locked.txt')).toBeVisible({ timeout: 10_000 })
+    await row('/lock-dir').click({ button: 'right' })
+    await expect(page.getByTestId('menu-delete')).toHaveText('删除')
+    await page.getByTestId('menu-delete').click()
+    const lockDialog = page.getByRole('dialog', { name: '删除目录' })
+    await lockDialog.getByRole('button', { name: '删除' }).click()
+    await expect(panel.getByTestId('files-deleting')).toContainText('正在删除目录：/lock-dir')
+    await page.getByRole('tab', { name: '本地终端', exact: true }).click()
+    await page.getByRole('tab', { name: /imported-box/ }).click()
+    await expect(row('/lock-dir')).toBeVisible({ timeout: 15_000 })
+    await expect(panel.getByTestId('files-deleting')).toHaveCount(0, { timeout: 20_000 })
+    await expect(panel.locator('.files__error')).toContainText('/lock-dir/locked.txt')
+    await expect(row('/lock-dir/locked.txt')).toBeVisible({ timeout: 10_000 })
   } finally {
     await app?.close()
     await server?.close()

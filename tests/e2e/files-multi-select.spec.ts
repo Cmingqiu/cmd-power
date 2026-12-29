@@ -161,6 +161,21 @@ test('多选交互、选择保留与生命周期', async () => {
     await expect(row('kept.txt')).toHaveClass(/file-row--selected/)
     await row('z.txt').click({ modifiers: ['Shift'] })
     await expect(selectedNames).toHaveText(['kept.txt', 'z.txt'])
+
+    // 多选时按锚点定新建落点：锚点行被隐藏后，仍落到隐藏锚点的父目录而不是根。
+    await row('a.txt').click()
+    await row('.hidden.txt').click({ modifiers: ['Control'] })
+    await expect(count).toHaveText('已选择 2 项')
+    await panel.getByTestId('files-status-hidden').click()
+    await expect(row('.hidden.txt')).toHaveCount(0)
+    await expect(count).toHaveText('已选择 2 项')
+    await panel.getByTestId('files-new-file').click()
+    const newFileDialog = page.getByRole('dialog', { name: '新建文件' })
+    await newFileDialog.getByLabel('文件名').fill('anchor-child.txt')
+    await newFileDialog.getByRole('button', { name: '创建' }).click()
+    await expect(row('anchor-child.txt')).toBeVisible({ timeout: 10_000 })
+    await expect(count).toHaveText('已选择 2 项')
+    expect((await stat(ws.path('anchor-child.txt'))).isFile()).toBe(true)
   } finally {
     await app?.close()
     await rm(userData, { recursive: true, force: true })
@@ -249,6 +264,8 @@ test('多选右键批量删除：目标归一、确认、进度与成功收尾',
     await expect(deleting).toContainText(`正在删除 1/3：${ws.path('nested')}…`)
     await expect(panel.getByTestId('files-new-file')).toBeDisabled()
     await expect(panel.getByTestId('files-new-folder')).toBeDisabled()
+    // 删除中允许改选择；全部成功结束后选择仍必须收敛为空。
+    await row('c.txt').click()
     await expect(deleting).toContainText(`正在删除 2/3：${ws.path('a.txt')}…`, { timeout: 10_000 })
     await expect(deleting).toContainText(`正在删除 3/3：${ws.path('b.txt')}…`, { timeout: 10_000 })
     await expect(row('nested')).toHaveCount(0, { timeout: 10_000 })

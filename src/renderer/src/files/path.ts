@@ -42,11 +42,17 @@ export function parentOf(path: string, root: string): string {
   return isRootPath(parent) ? windowsRootOf(`${parent}\\`) : parent
 }
 
-/** 目标自身或其任意后代（路径分隔符兼容本地与远端）。 */
-export function isAtOrUnder(path: string, parent: string): boolean {
+/**
+ * 目标自身或其任意后代。分隔符按根的类型取（Windows 根用 `\`，POSIX 根用 `/`）：
+ * 远端 POSIX 文件名里的反斜杠是普通字符，不能把同前缀的兄弟误当后代。
+ * 没传 root 时按 parent 的字面形态推断。
+ */
+export function isAtOrUnder(path: string, parent: string, root?: string): boolean {
   if (path === parent) return true
-  const base = parent.replace(/[/\\]+$/, '')
-  return path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)
+  const separator =
+    root !== undefined ? separatorOf(root) : /^[a-zA-Z]:/.test(parent) || parent.startsWith('\\\\') ? '\\' : '/'
+  const base = separator === '/' ? parent.replace(/\/+$/, '') : parent.replace(/\\+$/, '')
+  return path.startsWith(`${base}${separator}`)
 }
 
 /** 拼接子项：根与非根都只多一个分隔符。 */

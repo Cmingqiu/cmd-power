@@ -165,6 +165,19 @@ describe('normalizeDeleteTargets', () => {
     ])
   })
 
+  it('POSIX 文件名里的反斜杠是普通字符，不把兄弟当成后代', () => {
+    const dir = entry('/r/a', 'dir')
+    const sibling = entry('/r/a\\b')
+    expect(normalizeDeleteTargets([sibling, dir], [dir, sibling], '/').map((item) => item.path)).toEqual([
+      dir.path,
+      sibling.path,
+    ])
+    expect(normalizeDeleteTargets([sibling, dir], [dir, sibling]).map((item) => item.path)).toEqual([
+      dir.path,
+      sibling.path,
+    ])
+  })
+
   it('链接/特殊项只删自己，不覆盖路径上的后代', () => {
     const link = entry('/r/link', 'other')
     const child = entry('/r/link/child.txt')

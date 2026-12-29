@@ -96,6 +96,7 @@ export function renameSelected(selection: FileSelection, from: string, to: strin
 export function normalizeDeleteTargets(
   selected: Iterable<TreeEntry>,
   ordered: readonly TreeEntry[],
+  root?: string,
 ): TreeEntry[] {
   const byPath = new Map<string, TreeEntry>()
   for (const entry of selected) byPath.set(entry.path, entry)
@@ -114,6 +115,6 @@ export function normalizeDeleteTargets(
   }
   const selectedDirs = orderedSelected.filter((entry) => entry.type === 'dir')
   return orderedSelected.filter(
-    (entry) => !selectedDirs.some((dir) => dir.path !== entry.path && isAtOrUnder(entry.path, dir.path)),
+    (entry) => !selectedDirs.some((dir) => dir.path !== entry.path && isAtOrUnder(entry.path, dir.path, root)),
   )
 }
