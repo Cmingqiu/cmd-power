@@ -42,6 +42,13 @@ export function parentOf(path: string, root: string): string {
   return isRootPath(parent) ? windowsRootOf(`${parent}\\`) : parent
 }
 
+/** 目标自身或其任意后代（路径分隔符兼容本地与远端）。 */
+export function isAtOrUnder(path: string, parent: string): boolean {
+  if (path === parent) return true
+  const base = parent.replace(/[/\\]+$/, '')
+  return path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)
+}
+
 /** 拼接子项：根与非根都只多一个分隔符。 */
 export function joinPath(parent: string, name: string, root: string): string {
   const sep = separatorOf(root)
