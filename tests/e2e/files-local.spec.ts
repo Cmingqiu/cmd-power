@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -16,6 +16,7 @@ async function launchApp(userData: string): Promise<ElectronApplication> {
       CMDPOWER_NO_WEBGL: '1',
       USERPROFILE: userData,
       HOME: userData,
+      CMDPOWER_TEST_REMOVE_DELAY_MS: '600',
     },
   })
 }
@@ -32,6 +33,11 @@ test('本地会话显示本机目录树，右键只有重命名/删除且没有�
   // 目录要在启动前建好：面板首帧就读取根，之后新增的条目要手动刷新才会出现。
   await mkdir(join(projectDir, 'src'), { recursive: true })
   await writeFile(join(projectDir, 'readme.md'), '# alpha\n', 'utf8')
+  await writeFile(join(projectDir, '.hidden'), 'hidden', 'utf8')
+  const outside = join(userData, 'linked-target')
+  await mkdir(outside, { recursive: true })
+  await writeFile(join(outside, 'keep.txt'), 'must-survive', 'utf8')
+  await symlink(outside, join(projectDir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
   let app: ElectronApplication | undefined
   try {
     app = await launchApp(userData)
@@ -68,6 +74,28 @@ test('本地会话显示本机目录树，右键只有重命名/删除且没有�
       timeout: 10_000,
     })
     expect(await stat(join(projectDir, 'src', 'created.ts'))).toMatchObject({ size: 0 })
+
+    // —— 递归删除本地非空目录：删除深层与隐藏项，但不跟随目录联接 ——
+    const folderRow = activePanel(page).getByTestId(`tree-row-${projectDir}`)
+    await folderRow.click({ button: 'right' })
+    await page.getByTestId('menu-delete').click()
+    const removeDialog = page.getByRole('dialog', { name: '删除目录' })
+    await expect(removeDialog).toContainText(`将永久删除目录：${projectDir}`)
+    await expect(removeDialog).toContainText('所有内容（包括隐藏项）')
+    await expect(removeDialog).toContainText('此操作不可撤销')
+    await removeDialog.getByRole('button', { name: '删除' }).click()
+    await expect(activePanel(page).getByTestId('files-deleting')).toContainText(projectDir)
+    await expect(activePanel(page).getByTestId('files-new-file')).toBeDisabled()
+    await expect(activePanel(page).getByTestId('files-new-folder')).toBeDisabled()
+    await folderRow.click({ button: 'right' })
+    await expect(page.getByTestId('menu-delete')).toBeDisabled()
+    await expect(page.getByTestId('menu-rename')).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(activePanel(page).getByTestId(`tree-row-${projectDir}`)).toHaveCount(0, { timeout: 10_000 })
+    await expect(activePanel(page).getByTestId('files-action-notice')).toContainText(`已删除目录：${projectDir}`)
+    await expect(activePanel(page).getByTestId('files-deleting')).toHaveCount(0)
+    await expect(stat(projectDir)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('must-survive')
   } finally {
     await app?.close()
     await rm(userData, { recursive: true, force: true })

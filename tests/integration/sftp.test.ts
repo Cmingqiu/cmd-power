@@ -33,8 +33,10 @@ function createVfs(): VirtualFs {
   )
 }
 
-async function openRemoteFs(): Promise<{ server: TestServer; fs: RemoteFs; harness: HostHarness }> {
-  const server = await startTestSshServer({ sftp: createVfs() })
+async function openRemoteFs(
+  sftp = createVfs(),
+): Promise<{ server: TestServer; fs: RemoteFs; harness: HostHarness }> {
+  const server = await startTestSshServer({ sftp })
   servers.push(server)
   const harness = await createHostHarness()
   harnesses.push(harness)
@@ -112,6 +114,51 @@ describe('RemoteFs', () => {
 
     await fs.remove('/new/b.txt')
     expect(await fs.listDir('/new')).toEqual([])
+  })
+
+  it('removeTree 递归删除非空目录，包含隐藏文件与空目录', async () => {
+    const { fs } = await openRemoteFs()
+    await fs.mkdir('/tree')
+    await fs.mkdir('/tree/sub')
+    await fs.mkdir('/tree/sub/empty')
+    await fs.writeText('/tree/.hidden', 'hidden')
+    await fs.writeText('/tree/sub/deep.txt', 'deep')
+
+    await fs.removeTree('/tree')
+
+    expect((await fs.listDir('/')).map((entry) => entry.path)).not.toContain('/tree')
+    expect(await fs.readText('/etc/motd')).toBe('hello cmdpower\n')
+  })
+
+  it('removeTree 失败立即停止，并带出实际失败路径与 SFTP 错误码', async () => {
+    const vfs = new VirtualFs(
+      {
+        '/tree': 'dir',
+        '/tree/first.txt': 'first',
+        '/tree/locked.txt': 'locked',
+        '/tree/tail.txt': 'tail',
+      },
+      { readOnlyPrefixes: ['/tree/locked.txt'] },
+    )
+    const { fs } = await openRemoteFs(vfs)
+
+    await expect(fs.removeTree('/tree')).rejects.toMatchObject({
+      path: '/tree/locked.txt',
+      cause: { code: 'E_SFTP_PERMISSION' },
+    })
+    expect(vfs.get('/tree/first.txt')).toBeUndefined()
+    expect(vfs.get('/tree/locked.txt')).toBeDefined()
+    expect(vfs.get('/tree/tail.txt')).toBeDefined()
+    expect(vfs.isDir('/tree')).toBe(true)
+  })
+
+  it('removeTree 拒绝删除文件系统根目录', async () => {
+    const { fs } = await openRemoteFs()
+
+    await expect(fs.removeTree('/')).rejects.toMatchObject({
+      code: 'E_SFTP_FAILURE',
+      message: expect.stringMatching(/根目录/),
+    })
   })
 
   it('权限不足给出 E_SFTP_PERMISSION', async () => {

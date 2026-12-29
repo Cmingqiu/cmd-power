@@ -55,10 +55,17 @@ type SearchView =
 /** 一次进行中的搜索：取消只翻自己的标记并 abort，晚到的旧搜索靠引用比对丢弃。 */
 type SearchRun = { controller: AbortController; cancelled: boolean }
 
-/** 上传失败的结构化 path 拼到错误码文案后；界面文案仍只由 code 决定。 */
-function describeUploadFailure(caught: unknown): string {
+/** 带结构化 path 的失败在错误码文案后追加定位；界面文案仍只由 code 决定。 */
+function describePathFailure(caught: unknown): string {
   const base = describeFailure(caught)
   return caught instanceof ApiError && caught.path ? `${base}：${caught.path}` : base
+}
+
+/** 目标自身或其任意后代（路径分隔符兼容本地与远端）。 */
+function isAtOrUnder(path: string, parent: string): boolean {
+  if (path === parent) return true
+  const base = parent.replace(/[/\\]+$/, '')
+  return path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)
 }
 
 type Props = {
@@ -106,6 +113,7 @@ export default function FilesPane(props: Props) {
   const [selectedPath, setSelectedPath] = useState<string | undefined>(undefined)
   const [prompt, setPrompt] = useState<PromptState | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<TreeEntry | null>(null)
+  const [removing, setRemoving] = useState<TreeEntry | null>(null)
   const [conflict, setConflict] = useState<ConflictState | null>(null)
   const [transfer, setTransfer] = useState<TransferState | null>(null)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
@@ -114,6 +122,7 @@ export default function FilesPane(props: Props) {
   const [openFile, setOpenFile] = useState<TreeEntry | null>(null)
   const [menu, setMenu] = useState<{ entry?: TreeEntry; x: number; y: number } | null>(null)
   const [uploadMenu, setUploadMenu] = useState<{ x: number; y: number } | null>(null)
+  const removingRef = useRef(false)
 
   /**
    * 数据源令牌是唯一的「当前代」口径：换会话 / 重连后旧结果晚到时丢弃，避免串到新会话的树上。
@@ -126,6 +135,7 @@ export default function FilesPane(props: Props) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchView, setSearchView] = useState<SearchView | null>(null)
+  const [reloadNonce, setReloadNonce] = useState(0)
   const [searchToken, setSearchToken] = useState(token)
   const searchRunRef = useRef<SearchRun | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -226,14 +236,14 @@ export default function FilesPane(props: Props) {
     [recordVisits, guard, token],
   )
 
-  // 换数据源（首个连接、断线重连）时重读根与已展开链，恢复断开前正在看的路径。
+  // 换数据源（首个连接、断线重连）或旧删除完成时重读根与已展开链，恢复/校准当前视图。
   useEffect(() => {
     if (!sourceToken) return
     const targets = [root, ...expanded].filter((path, index, all) => all.indexOf(path) === index)
     void reloadTree(targets)
-    // 只在数据源换代时重读；展开链的变化由展开动作自己负责加载。
+    // 展开链的变化由展开动作自己负责加载；这里只响应数据源换代与删除后的显式校准。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceToken, root, reloadTree])
+  }, [sourceToken, root, reloadTree, reloadNonce])
 
   // 传输进度由主进程推送；按会话过滤，多主机的面板才不会互相串进度。
   useEffect(() => {
@@ -457,7 +467,7 @@ export default function FilesPane(props: Props) {
   }
 
   const startUpload = async (entry: TreeEntry | undefined, mode: 'files' | 'folders'): Promise<void> => {
-    if (!source || !props.sessionId) return
+    if (!source || !props.sessionId || removing !== null) return
     const sessionId = props.sessionId
     const remoteDir = uploadTarget(entry)
     try {
@@ -471,13 +481,13 @@ export default function FilesPane(props: Props) {
       })
     } catch (caught) {
       setActionNotice(null)
-      setActionError(describeUploadFailure(caught))
+      setActionError(describePathFailure(caught))
     }
   }
 
   /** 有真实磁盘路径的拖入项走路径上传；拿不到路径的内存 File 退回字节上传。 */
   const startDropUpload = async (remoteDir: string, files: File[]): Promise<void> => {
-    if (files.length === 0 || !props.sessionId) return
+    if (files.length === 0 || !props.sessionId || removing !== null) return
     const sessionId = props.sessionId
     try {
       const localPaths: string[] = []
@@ -508,7 +518,7 @@ export default function FilesPane(props: Props) {
       })
     } catch (caught) {
       setActionNotice(null)
-      setActionError(describeUploadFailure(caught))
+      setActionError(describePathFailure(caught))
     }
   }
 
@@ -538,8 +548,44 @@ export default function FilesPane(props: Props) {
     await runAction(async () => {
       await upload(conflictChoice)
       await load(remoteDir)
-    }, describeUploadFailure)
+    }, describePathFailure)
     settleTransfer()
+  }
+
+  const removeTarget = async (target: TreeEntry): Promise<void> => {
+    if (!source || removingRef.current) return
+    removingRef.current = true
+    setRemoving(target)
+    setActionError(null)
+    setActionNotice(null)
+    const label = target.type === 'dir' ? '目录' : '文件'
+    try {
+      await source.remove(target.path, target.type === 'dir' ? 'dir' : 'file')
+      setActionNotice(`已删除${label}：${target.path}`)
+    } catch (caught) {
+      setActionError(`删除失败：${describePathFailure(caught)}`)
+    } finally {
+      const inside = (path: string): boolean => isAtOrUnder(path, target.path)
+      setSelectedPath((current) => (current && inside(current) ? undefined : current))
+      setExpanded((current) => {
+        const next = new Set(current)
+        for (const path of current) if (inside(path)) next.delete(path)
+        return next
+      })
+      setDirs((current) => {
+        const next = { ...current }
+        for (const path of Object.keys(next)) if (inside(path)) delete next[path]
+        return next
+      })
+      removingRef.current = false
+      setRemoving(null)
+      if (guard.isCurrent(token)) {
+        await load(parentOf(target.path, root))
+        if (!guard.isCurrent(token)) setReloadNonce((current) => current + 1)
+      } else {
+        setReloadNonce((current) => current + 1)
+      }
+    }
   }
 
   const startDownload = async (entry: TreeEntry | undefined): Promise<void> => {
@@ -557,9 +603,15 @@ export default function FilesPane(props: Props) {
   const menuItems = (entry: TreeEntry | undefined): MenuItem[] => {
     const hiddenLabel = showHidden ? '不显示隐藏文件' : '显示隐藏文件'
     const toggleHidden: MenuItem = { label: hiddenLabel, testid: 'menu-hidden', onSelect: () => setShowHidden(!showHidden) }
+    const busy = removing !== null
     if (!entry) {
       return [
-        { label: '新建目录', testid: 'menu-new-folder', onSelect: () => setPrompt({ mode: 'mkdir', parent: root, value: '' }) },
+        {
+          label: '新建目录',
+          testid: 'menu-new-folder',
+          disabled: busy,
+          onSelect: () => setPrompt({ mode: 'mkdir', parent: root, value: '' }),
+        },
         toggleHidden,
       ]
     }
@@ -567,18 +619,30 @@ export default function FilesPane(props: Props) {
       {
         label: '新建目录',
         testid: 'menu-new-folder',
+        disabled: busy,
         onSelect: () => setPrompt({ mode: 'mkdir', parent: uploadTarget(entry), value: '' }),
       },
     ]
     if (entry.path !== root) {
-      items.push({ label: '重命名', testid: 'menu-rename', onSelect: () => setPrompt({ mode: 'rename', path: entry.path, value: entry.name }) })
-      items.push({ label: '删除', testid: 'menu-delete', onSelect: () => setConfirmRemove(entry) })
+      items.push({
+        label: '重命名',
+        testid: 'menu-rename',
+        disabled: busy,
+        onSelect: () => setPrompt({ mode: 'rename', path: entry.path, value: entry.name }),
+      })
+      items.push({ label: '删除', testid: 'menu-delete', disabled: busy, onSelect: () => setConfirmRemove(entry) })
     }
     if (source?.supportsTransfer) {
-      items.push({ label: '上传文件…', testid: 'menu-upload', onSelect: () => void startUpload(entry, 'files') })
+      items.push({
+        label: '上传文件…',
+        testid: 'menu-upload',
+        disabled: busy,
+        onSelect: () => void startUpload(entry, 'files'),
+      })
       items.push({
         label: '上传文件夹…',
         testid: 'menu-upload-folder',
+        disabled: busy,
         onSelect: () => void startUpload(entry, 'folders'),
       })
       if (entry.type !== 'dir') items.push({ label: '下载', testid: 'menu-download', onSelect: () => void startDownload(entry) })
@@ -625,6 +689,7 @@ export default function FilesPane(props: Props) {
             : searchView.entries.length === 0
               ? `没有匹配「${searchView.query}」的条目`
               : `找到 ${searchView.entries.length} 项`
+  const mutationsDisabled = removing !== null
 
   return (
     <div className="files">
@@ -645,7 +710,7 @@ export default function FilesPane(props: Props) {
           <HeadButton
             testid="files-new-file"
             label="新建文件"
-            disabled={!source}
+            disabled={!source || mutationsDisabled}
             onClick={() => setPrompt({ mode: 'newFile', parent: targetParent(), value: '' })}
           >
             <FilePlusIcon />
@@ -653,7 +718,7 @@ export default function FilesPane(props: Props) {
           <HeadButton
             testid="files-new-folder"
             label="新建目录"
-            disabled={!source}
+            disabled={!source || mutationsDisabled}
             onClick={() => setPrompt({ mode: 'mkdir', parent: targetParent(), value: '' })}
           >
             <FolderPlusIcon />
@@ -736,9 +801,14 @@ export default function FilesPane(props: Props) {
           </button>
         </div>
       )}
+      {removing && (
+        <div className="files__notice files__deleting" role="status" data-testid="files-deleting">
+          正在删除{removing.type === 'dir' ? '目录' : '文件'}：{removing.path}…
+        </div>
+      )}
       {actionError && <div className="files__error">{actionError}</div>}
       {actionNotice && (
-        <div className="files__notice" data-testid="files-upload-skipped">
+        <div className="files__notice" data-testid="files-action-notice">
           {actionNotice}
         </div>
       )}
@@ -778,7 +848,7 @@ export default function FilesPane(props: Props) {
           loadingPaths={loadingPaths}
           errorPaths={errorPaths}
           uiSize={props.uiSize}
-          acceptsDrop={Boolean(source?.supportsTransfer)}
+          acceptsDrop={Boolean(source?.supportsTransfer) && !mutationsDisabled}
           onSelect={(entry) => setSelectedPath(entry.path)}
           onActivate={(entry) => {
             // 手动浏览目录即视为接管面板，暂停自动跟随。
@@ -791,6 +861,7 @@ export default function FilesPane(props: Props) {
             setMenu({ entry, x, y })
           }}
           onDrop={(files, target) => {
+            if (mutationsDisabled) return
             void startDropUpload(uploadTarget(target), files)
           }}
         />
@@ -809,6 +880,7 @@ export default function FilesPane(props: Props) {
             <StatusButton
               testid="files-status-upload"
               label="上传"
+              disabled={mutationsDisabled}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
                 setUploadMenu({ x: rect.left, y: rect.top - 4 })
@@ -868,7 +940,7 @@ export default function FilesPane(props: Props) {
           onCancel={() => setPrompt(null)}
           onSubmit={(value) => {
             const name = value.trim()
-            if (!name || !source) return
+            if (!name || !source || mutationsDisabled) return
             const current = prompt
             setPrompt(null)
             void runAction(async () => {
@@ -903,19 +975,18 @@ export default function FilesPane(props: Props) {
 
       {confirmRemove && (
         <ConfirmDialog
-          title="删除远端文件"
-          message={`将删除 ${confirmRemove.type === 'dir' ? '目录' : '文件'}：${confirmRemove.path}。此操作不可撤销。`}
+          title={`删除${confirmRemove.type === 'dir' ? '目录' : '文件'}`}
+          message={
+            confirmRemove.type === 'dir'
+              ? `将永久删除目录：${confirmRemove.path}。该目录及其中的所有内容（包括隐藏项）将一并删除，此操作不可撤销。`
+              : `将永久删除文件：${confirmRemove.path}。此操作不可撤销。`
+          }
           confirmText="删除"
           onCancel={() => setConfirmRemove(null)}
           onConfirm={() => {
             const target = confirmRemove
             setConfirmRemove(null)
-            void runAction(async () => {
-              if (!source) return
-              await source.remove(target.path, target.type === 'dir' ? 'dir' : 'file')
-              setSelectedPath(undefined)
-              await load(parentOf(target.path, root))
-            })
+            void removeTarget(target)
           }}
         />
       )}

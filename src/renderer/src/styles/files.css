@@ -154,6 +154,10 @@
   overflow-wrap: anywhere;
 }
 
+.files__deleting {
+  color: var(--ink-3);
+}
+
 .files__transfer {
   flex: none;
   display: flex;

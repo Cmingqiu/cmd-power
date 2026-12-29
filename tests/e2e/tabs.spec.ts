@@ -78,7 +78,9 @@ test('多标签：各自独立、关闭一个不影响其它、同主机共享�
   await expect(sshGroup.getByTestId('tab-imported-box')).toBeVisible()
   await expect(page.getByTestId('group-imported-box')).toHaveCount(0)
 
-  const firstPanelHost = await page.locator('.file-pane__host').getAttribute('data-host-id')
+  const firstPanelHost = await page
+    .locator('.file-pane__host[aria-hidden="false"]')
+    .getAttribute('data-host-id')
 
   // —— 应用内自建主机（记住密码），后续标签都走它 ——
   await page.getByRole('button', { name: '主机' }).click()

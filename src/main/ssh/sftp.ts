@@ -1,7 +1,9 @@
 import { createReadStream, createWriteStream } from 'node:fs'
 import { stat as statLocal } from 'node:fs/promises'
+import { posix } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { SFTPWrapper } from 'ssh2'
+import { removeTree, type RemoveEntryType, type RemoveFs } from '../fs/remove'
 import type { SshConnection } from './connect'
 
 export type RemoteEntryType = 'dir' | 'file' | 'symlink' | 'other'
@@ -136,10 +138,19 @@ export class RemoteFs {
       })
   }
 
-  async stat(path: string): Promise<RemoteEntry> {
-    const attrs = await this.call<RawAttrs>('stat', path)
+  private async entryAt(path: string, method: 'stat' | 'lstat'): Promise<RemoteEntry> {
+    const attrs = await this.call<RawAttrs>(method, path)
     const name = path === '/' ? '/' : (path.split('/').pop() ?? path)
     return describeEntry(path.slice(0, Math.max(0, path.length - name.length)) || '/', name, attrs)
+  }
+
+  async stat(path: string): Promise<RemoteEntry> {
+    return this.entryAt(path, 'stat')
+  }
+
+  /** 不跟随链接的类型与属性；递归删除用它辨别真实目录与 symlink。 */
+  async lstat(path: string): Promise<RemoteEntry> {
+    return this.entryAt(path, 'lstat')
   }
 
   /** 远端家目录：`~` 路径候选要用，结果在连接生命周期内缓存。 */
@@ -176,8 +187,27 @@ export class RemoteFs {
     await this.call<void>('unlink', path)
   }
 
-  async removeDir(path: string): Promise<void> {
-    await this.call<void>('rmdir', path)
+  async removeTree(path: string): Promise<void> {
+    if (!path.startsWith('/')) throw new SftpError('E_SFTP_FAILURE', `不是绝对路径：${path}`)
+    if (posix.normalize(path) === '/') {
+      throw new SftpError('E_SFTP_FAILURE', '不能删除文件系统根目录')
+    }
+    if ((await this.lstat(path)).type !== 'dir') {
+      throw new SftpError('E_SFTP_FAILURE', `不是目录：${path}`)
+    }
+    if (posix.normalize(await this.call<string>('realpath', path)) === '/') {
+      throw new SftpError('E_SFTP_FAILURE', '不能删除文件系统根目录')
+    }
+    const typeOf = (type: RemoteEntry['type']): RemoveEntryType =>
+      type === 'dir' ? 'dir' : type === 'file' ? 'file' : 'other'
+    const fs: RemoveFs = {
+      lstat: async (target) => typeOf((await this.lstat(target)).type),
+      list: async (target) =>
+        (await this.listDir(target)).map((entry) => ({ path: entry.path, type: typeOf(entry.type) })),
+      unlink: (target) => this.remove(target),
+      rmdir: (target) => this.call<void>('rmdir', target),
+    }
+    await removeTree(fs, path)
   }
 
   /** 上传：本地文件 → 远端路径，边传边回报进度；signal 中止时抛 E_SFTP_CANCELLED。 */

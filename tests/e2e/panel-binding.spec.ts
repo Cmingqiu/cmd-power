@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
@@ -49,6 +49,8 @@ test.beforeAll(async () => {
     ['Host imported-box', '  HostName 127.0.0.1', `  Port ${server.port}`, '  User tester', ''].join('\n'),
     'utf8',
   )
+  await mkdir(join(userData, 'local-delete', 'nested'), { recursive: true })
+  await writeFile(join(userData, 'local-delete', 'nested', 'content.txt'), 'delete me', 'utf8')
 })
 
 test.afterAll(async () => {
@@ -66,6 +68,7 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
       CMDPOWER_NO_WEBGL: '1',
       USERPROFILE: userData,
       HOME: userData,
+      CMDPOWER_TEST_REMOVE_DELAY_MS: '2000',
     },
   })
 
@@ -131,6 +134,29 @@ test('文件面板只跟随活动标签，主机切换后保留各自的浏览�
 
     const hostBPanelId = await activePanel(page).getAttribute('data-host-id')
     expect(hostBPanelId).not.toBe(hostAPanelId)
+
+    // —— 本地面板切到 SSH 再切回：删除进行中的状态与禁用不能因卸载而丢失 ——
+    const localDelete = join(userData, 'local-delete')
+    await page.getByRole('tab', { name: '本地终端' }).click()
+    const localPanel = activePanel(page)
+    const localDeleteRow = localPanel.getByTestId(`tree-row-${localDelete}`)
+    await expect(localDeleteRow).toBeVisible()
+    await localDeleteRow.click({ button: 'right' })
+    await page.getByTestId('menu-delete').click()
+    await page.getByRole('dialog', { name: '删除目录' }).getByRole('button', { name: '删除' }).click()
+    await expect(localPanel.getByTestId('files-deleting')).toContainText(localDelete)
+
+    await page.getByRole('tab', { name: /imported-box$/ }).click()
+    await expect(activePanel(page)).toHaveAttribute('data-host-id', hostAPanelId ?? '')
+    await page.getByRole('tab', { name: '本地终端' }).click()
+    const localPanelAgain = activePanel(page)
+    await expect(localPanelAgain.getByTestId('files-deleting')).toContainText(localDelete)
+    await expect(localPanelAgain.getByTestId('files-new-file')).toBeDisabled()
+    await expect(localPanelAgain.getByTestId('files-new-folder')).toBeDisabled()
+    await expect(localPanelAgain.getByTestId(`tree-row-${localDelete}`)).toHaveCount(0, { timeout: 10_000 })
+    await expect(localPanelAgain.getByTestId('files-action-notice')).toContainText(`已删除目录：${localDelete}`)
+    await expect(localPanelAgain.getByTestId('files-deleting')).toHaveCount(0)
+    await expect(stat(localDelete)).rejects.toMatchObject({ code: 'ENOENT' })
 
     await page.getByRole('tab', { name: /imported-box$/ }).click()
     await expect(activePanel(page)).toHaveAttribute('data-host-id', hostAPanelId ?? '')

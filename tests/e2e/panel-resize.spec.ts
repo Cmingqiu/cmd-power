@@ -205,7 +205,7 @@ test('宽度夹在 220 ~ min(480, 工作区一半)；最窄时按钮整体换行
     await dragSplitter(page, 600)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeLessThanOrEqual(221)
     await expect.poll(() => panelWidth(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(219)
-    const ops = page.locator('.files__ops button')
+    const ops = activePanel(page).locator('.files__ops button')
     await expect(ops).toHaveCount(5)
     const buttons = await ops.evaluateAll((nodes) =>
       nodes.map((node) => {

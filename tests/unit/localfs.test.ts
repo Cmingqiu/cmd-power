@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   homeDir,
+  isFilesystemRoot,
   listDir,
   LocalFsError,
   mkdir as localMkdir,
@@ -139,6 +140,50 @@ describe('remove', () => {
     expect(await listDir(root)).toEqual([])
   })
 
+  it('递归删除非空目录，包括隐藏项、空子目录与深层内容', async () => {
+    const root = await makeTempTree({ 'keep.txt': 'keep' })
+    const tree = join(root, 'tree')
+    await mkdir(join(tree, 'sub', 'empty'), { recursive: true })
+    await writeFile(join(tree, '.hidden'), 'hidden')
+    await writeFile(join(tree, 'sub', 'deep.txt'), 'deep')
+
+    await remove(tree, 'dir')
+
+    expect(await listDir(root)).toMatchObject([{ name: 'keep.txt' }])
+    await expect(stat(tree)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('删除目录时只删目录联接或链接本身，不进入它指向的目标', async () => {
+    const root = await tempDir()
+    const tree = join(root, 'tree')
+    const outside = join(root, 'outside')
+    await mkdir(tree)
+    await mkdir(outside)
+    await writeFile(join(outside, 'keep.txt'), 'must-survive')
+    await symlink(outside, join(tree, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
+
+    await remove(tree, 'dir')
+
+    expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('must-survive')
+  })
+
+  it('拒绝删除文件系统根目录', async () => {
+    const driveRoot = parse(tmpdir()).root
+
+    await expect(remove(driveRoot, 'dir')).rejects.toMatchObject({
+      code: 'E_LOCALFS_PATH',
+      message: expect.stringMatching(/根目录/),
+    })
+  })
+
+  it('根路径判定覆盖 Windows 扩展 UNC 与盘符根，但不误判其子目录', () => {
+    if (process.platform !== 'win32') return
+
+    expect(isFilesystemRoot('\\\\?\\UNC\\server\\share\\')).toBe(true)
+    expect(isFilesystemRoot('\\\\?\\C:\\')).toBe(true)
+    expect(isFilesystemRoot('\\\\?\\UNC\\server\\share\\folder')).toBe(false)
+  })
+
   it('缺失路径报 E_LOCALFS_MISSING', async () => {
     const root = await tempDir()
 
@@ -191,4 +236,3 @@ describe('toLocalFsError', () => {
     expect(toLocalFsError(denied)).toBe(denied)
   })
 })
-

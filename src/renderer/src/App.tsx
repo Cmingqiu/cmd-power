@@ -462,8 +462,12 @@ export default function App() {
   })
 
   const hostIds = hostIdsOf(tabs)
+  const localActive = active?.kind === 'local' ? active : undefined
+  /** 本地标签退出活动态后仍保留面板实例，删除进行中的锁与浏览状态不能随切标签丢失。 */
+  const keepLocalPane =
+    localActive !== undefined || localRoot !== undefined || tabs.tabs.some((tab) => tab.kind === 'local')
   /** 有活动会话就有面板：SSH 主机按主机常挂载，本地标签一个实例（设计 D3）。 */
-  const hasFilePanel = hostIds.length > 0 || active?.kind === 'local'
+  const hasFilePanel = hostIds.length > 0 || keepLocalPane
   /** 面板跟随活动会话显示：SSH 看当前主机，本地看本机目录；没有活动会话时整块不渲染。 */
   const showFilePanel = active !== undefined
   /** 折叠时列宽收成 40px 窄条；面板实例不卸载，展开后浏览状态不丢。 */  const filePanelColumns = !showFilePanel
@@ -633,22 +637,27 @@ export default function App() {
                       </div>
                     )
                   })}
-                  {active?.kind === 'local' && (
+                  {keepLocalPane && (
                     // 本地标签一个实例就够：重开 shell 时 sessionId 变化会换代数据源，旧结果自然丢弃。
                     <div
                       className="file-pane__host"
                       data-testid="files-pane"
                       data-host-id={LOCAL_HOST_ID}
-                      aria-hidden={false}
+                      aria-hidden={localActive === undefined}
+                      style={{ display: localActive ? 'block' : 'none' }}
                     >
                       <FilesPane
-                        input={paneInputFor(active, active.sessionId, localRoot)}
-                        sessionId={active.sessionId}
-                        connectionState={active.status}
+                        input={
+                          localActive
+                            ? paneInputFor(localActive, localActive.sessionId, localRoot)
+                            : { kind: 'hidden', reason: 'no-session' }
+                        }
+                        sessionId={localActive?.sessionId}
+                        connectionState={localActive?.status ?? 'closed'}
                         uiSize={settings.uiSize}
                         followEnabled={settings.followEnabled}
-                        gitChanges={git.changes}
-                        onRefreshGit={git.refresh}
+                        gitChanges={localActive ? git.changes : null}
+                        onRefreshGit={localActive ? git.refresh : undefined}
                         onCollapse={toggleFilesCollapsed}
                         onPathsVisited={(visits) => pathHistoryRef.current.record(LOCAL_HOST_ID, visits)}
                         onDraftChange={(dirty) => reportDraft(LOCAL_HOST_ID, dirty)}

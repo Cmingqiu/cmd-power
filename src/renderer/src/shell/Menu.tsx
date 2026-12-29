@@ -6,6 +6,7 @@ export type MenuItem = {
   label: string
   /** 稳定的测试锚点：菜单项文字可能随状态变化（如隐藏文件开关），e2e 不应依赖它。 */
   testid?: string
+  disabled?: boolean
   onSelect: () => void
 }
 
@@ -66,7 +67,7 @@ export default function Menu({ x, y, items, onClose, placement = 'cursor' }: Pro
   const moveFocus = (event: ReactKeyboardEvent<HTMLButtonElement>): void => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
-    const buttons = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])]
+    const buttons = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])]
     const index = buttons.indexOf(event.currentTarget)
     const step = event.key === 'ArrowDown' ? 1 : -1
     buttons[(index + step + buttons.length) % buttons.length]?.focus()
@@ -81,7 +82,8 @@ export default function Menu({ x, y, items, onClose, placement = 'cursor' }: Pro
           role="menuitem"
           className="menu__item"
           data-testid={item.testid}
-          autoFocus={index === 0}
+          autoFocus={index === items.findIndex((candidate) => !candidate.disabled)}
+          disabled={item.disabled}
           onClick={() => {
             item.onSelect()
             onClose()

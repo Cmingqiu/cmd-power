@@ -504,7 +504,7 @@ test('右键菜单与通用输入、确认弹框：深色基线保留，浅色�
 
     await renamedRow.click({ button: 'right' })
     await page.getByTestId('menu-delete').click()
-    const removeDialog = page.getByRole('dialog', { name: '删除远端文件' })
+    const removeDialog = page.getByRole('dialog', { name: '删除文件' })
     await expect(removeDialog).toBeVisible()
     await expectLightDialog(removeDialog)
     expect(await css(removeDialog.locator('p').first(), 'color')).toBe('rgb(53, 71, 68)')

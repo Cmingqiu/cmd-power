@@ -51,6 +51,7 @@ import {
   type UpdateState,
 } from '../shared/ipc'
 import { decodeDocument, encodeTextDocument, FILE_DOCUMENT_LIMIT, FileDocumentError } from './fs/document'
+import { RemovePathError } from './fs/remove'
 import { checkUploadConflicts, uploadLocalPaths, UploadError } from './fs/upload'
 import { uniqueName } from './fs/unique-name'
 import { gitStatusOf } from './git/status'
@@ -240,6 +241,14 @@ function localFsFailure(error: unknown): IpcResult<never> {
   return failure('E_LOCALFS_PATH', error instanceof Error ? error.message : String(error))
 }
 
+/** 递归删除保留底层错误码，并把实际出错的条目路径交给界面。 */
+function removalFailure(error: unknown, targetPath: string, local: boolean): IpcResult<never> {
+  const path = error instanceof RemovePathError ? error.path : targetPath
+  const cause = error instanceof RemovePathError ? error.cause : error
+  const result = local ? localFsFailure(cause) : fsFailure(cause)
+  return result.ok ? failure('E_UNKNOWN', '删除失败', path) : { ...result, path }
+}
+
 function documentFailure(error: unknown): IpcResult<never> {
   if (error instanceof FileDocumentError) return failure(error.code, error.message)
   if (error instanceof LocalFsError) return localFsFailure(error)
@@ -252,6 +261,13 @@ const CREDENTIAL_MISSING = failure('E_AUTH_REQUIRED', '该主机没有保存凭�
 /** 端到端测试用：给传输一个可观测的进行中窗口，用来验证「关标签前确认」。 */
 async function delayForTestTransfer(): Promise<void> {
   const delayMs = Number(process.env['CMDPOWER_TEST_TRANSFER_DELAY_MS'] ?? 0)
+  if (!Number.isFinite(delayMs) || delayMs <= 0) return
+  await new Promise((resolve) => setTimeout(resolve, delayMs))
+}
+
+/** 端到端测试用：给递归删除一个可观察的进行中窗口。 */
+async function delayForTestRemoval(): Promise<void> {
+  const delayMs = Number(process.env['CMDPOWER_TEST_REMOVE_DELAY_MS'] ?? 0)
   if (!Number.isFinite(delayMs) || delayMs <= 0) return
   await new Promise((resolve) => setTimeout(resolve, delayMs))
 }
@@ -702,14 +718,15 @@ export function registerIpc(deps: IpcDependencies): {
   ipcMain.handle(IPC.fsRemove, async (_event, raw: unknown): Promise<IpcResult<null>> => {
     const parsed = fsRemoveSchema.safeParse(raw)
     if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
+    const input = parsed.data as FsRemoveInput
     try {
-      const fs = await sessions.remoteFs((parsed.data as FsRemoveInput).sessionId)
-      const input = parsed.data as FsRemoveInput
-      if (input.kind === 'dir') await fs.removeDir(input.path)
+      const fs = await sessions.remoteFs(input.sessionId)
+      await delayForTestRemoval()
+      if (input.kind === 'dir') await fs.removeTree(input.path)
       else await fs.remove(input.path)
       return ok(null)
     } catch (error) {
-      return fsFailure(error)
+      return removalFailure(error, input.path, false)
     }
   })
 
@@ -934,10 +951,11 @@ export function registerIpc(deps: IpcDependencies): {
     if (!parsed.success) return failure('E_BAD_INPUT', '参数不合法')
     const input = parsed.data as LocalFsRemoveInput
     try {
+      await delayForTestRemoval()
       await localRemove(input.path, input.kind)
       return ok(null)
     } catch (error) {
-      return localFsFailure(error)
+      return removalFailure(error, input.path, true)
     }
   })
 

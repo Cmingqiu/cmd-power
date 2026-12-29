@@ -3,6 +3,7 @@ import {
   mkdir as makeDirectory,
   readFile as readFileBytes,
   readdir,
+  realpath,
   rename as renamePath,
   rmdir,
   stat,
@@ -11,9 +12,10 @@ import {
   writeFile as overwriteFileBytes,
 } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, parse, resolve } from 'node:path'
 import type { LocalEntryDto } from '../../shared/ipc'
 import { FileDocumentError, FILE_DOCUMENT_LIMIT } from '../fs/document'
+import { removeTree, type RemoveEntryType, type RemoveFs } from '../fs/remove'
 
 export type LocalFsErrorCode =
   | 'E_LOCALFS_PATH'
@@ -70,6 +72,40 @@ async function run<T>(operation: () => Promise<T>): Promise<T> {
   } catch (error) {
     throw toLocalFsError(error)
   }
+}
+
+function entryType(stats: { isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }): RemoveEntryType {
+  if (stats.isSymbolicLink()) return 'other'
+  return stats.isDirectory() ? 'dir' : stats.isFile() ? 'file' : 'other'
+}
+
+function localRemoveFs(): RemoveFs {
+  return {
+    lstat: (path) => run(async () => entryType(await lstat(path))),
+    list: (path) =>
+      run(async () =>
+        (await readdir(path, { withFileTypes: true })).map((entry) => ({
+          path: join(path, entry.name),
+          type: entryType(entry),
+        })),
+      ),
+    unlink: (path) => run(() => unlink(path)),
+    rmdir: (path) => run(() => rmdir(path)),
+  }
+}
+
+function stripExtendedPrefix(path: string): string {
+  if (/^\\\\\?\\UNC\\/i.test(path)) return `\\\\${path.slice(8)}`
+  if (/^\\\\\?\\[a-zA-Z]:/.test(path)) return path.slice(4)
+  return path
+}
+
+/** 纯路径词法判定，导出供单测覆盖 Windows 扩展前缀；调用方对真实目录还会核对 realpath。 */
+export function isFilesystemRoot(path: string): boolean {
+  return [path, stripExtendedPrefix(path)].some((candidate) => {
+    const resolved = resolve(candidate)
+    return resolved.toLowerCase() === parse(resolved).root.toLowerCase()
+  })
 }
 
 export async function listDir(path: string): Promise<LocalEntryDto[]> {
@@ -147,16 +183,22 @@ export async function rename(from: string, to: string): Promise<void> {
 
 export async function remove(path: string, kind: 'dir' | 'file'): Promise<void> {
   assertAbsolutePath(path)
-  return run(async () => {
+  if (isFilesystemRoot(path)) throw new LocalFsError('E_LOCALFS_PATH', '不能删除文件系统根目录')
+  await run(async () => {
     const stats = await lstat(path)
-    const actual = stats.isDirectory() ? 'dir' : 'file'
+    const actual = entryType(stats) === 'dir' ? 'dir' : 'file'
     if (actual !== kind) {
       throw new LocalFsError('E_LOCALFS_TYPE', `${path} 是${actual === 'dir' ? '目录' : '文件'}，不是${kind === 'dir' ? '目录' : '文件'}`)
     }
-    // 与远端 rmdir 语义一致：只删空目录，非空目录先由面板逐个删。
-    if (kind === 'dir') await rmdir(path)
-    else await unlink(path)
+    if (actual === 'dir' && isFilesystemRoot(await realpath(path))) {
+      throw new LocalFsError('E_LOCALFS_PATH', '不能删除文件系统根目录')
+    }
   })
+  if (kind === 'file') {
+    await run(() => unlink(path))
+    return
+  }
+  await removeTree(localRemoveFs(), path)
 }
 
 export function homeDir(): string {

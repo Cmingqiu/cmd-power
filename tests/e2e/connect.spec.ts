@@ -10,6 +10,7 @@ let userData: string
 let uploadSource: string
 let uploadFolder: string
 let downloadDir: string
+let serverSftp: VirtualFs
 
 test.beforeAll(async () => {
   userData = await mkdtemp(join(tmpdir(), 'cmdpower-e2e-'))
@@ -26,15 +27,26 @@ test.beforeAll(async () => {
   downloadDir = join(userData, 'downloads')
   await mkdir(downloadDir, { recursive: true })
 
-  server = await startTestSshServer({
-    sftp: new VirtualFs({
+  serverSftp = new VirtualFs(
+    {
       '/etc': 'dir',
       '/etc/motd': 'hello cmdpower\n',
       '/var': 'dir',
       '/var/log': 'dir',
       '/var/log/syslog': 'line\n',
-    }),
-  })
+      '/remove-tree': 'dir',
+      '/remove-tree/.hidden': 'hidden',
+      '/remove-tree/deep': 'dir',
+      '/remove-tree/deep/content.txt': 'content',
+      '/remove-tree/empty': 'dir',
+      '/locked-tree': 'dir',
+      '/locked-tree/a-first.txt': 'first',
+      '/locked-tree/locked.txt': 'locked',
+      '/locked-tree/tail.txt': 'tail',
+    },
+    { readOnlyPrefixes: ['/locked-tree/locked.txt'] },
+  )
+  server = await startTestSshServer({ sftp: serverSftp })
 
   // 隔离的 HOME：让应用只看到这台测试机写下的 ~/.ssh/config。
   await mkdir(join(userData, '.ssh'), { recursive: true })
@@ -63,6 +75,7 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
       CMDPOWER_TEST_UPLOAD_PATH: uploadSource,
       CMDPOWER_TEST_UPLOAD_FOLDER_PATH: uploadFolder,
       CMDPOWER_TEST_DOWNLOAD_DIR: downloadDir,
+      CMDPOWER_TEST_REMOVE_DELAY_MS: '600',
     },
   })
 
@@ -145,10 +158,55 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
 
   await filePanel.getByTestId('tree-row-/etc/e2e-renamed').click({ button: 'right' })
   await page.getByTestId('menu-delete').click()
-  const removeDialog = page.getByRole('dialog', { name: '删除远端文件' })
-  await expect(removeDialog).toContainText('/etc/e2e-renamed')
+  const removeDialog = page.getByRole('dialog', { name: '删除目录' })
+  await expect(removeDialog).toContainText(`将永久删除目录：/etc/e2e-renamed`)
+  await expect(removeDialog).toContainText('所有内容（包括隐藏项）')
+  await expect(removeDialog).toContainText('此操作不可撤销')
   await removeDialog.getByRole('button', { name: '删除' }).click()
+  await expect(filePanel.getByTestId('files-deleting')).toContainText('/etc/e2e-renamed')
+  await expect(filePanel.getByTestId('files-new-file')).toBeDisabled()
+  await expect(filePanel.getByTestId('files-new-folder')).toBeDisabled()
+  await expect(filePanel.getByTestId('files-status-upload')).toBeDisabled()
   await expect(filePanel.getByTestId('tree-row-/etc/e2e-renamed')).toHaveCount(0, { timeout: 10_000 })
+  await expect(filePanel.getByTestId('files-action-notice')).toContainText('已删除目录：/etc/e2e-renamed')
+  await expect(filePanel.getByTestId('files-deleting')).toHaveCount(0)
+
+  // —— 递归删除远端非空目录：确认后删除内容，过程中锁定修改入口 ——
+  const removeTreeRow = filePanel.getByTestId('tree-row-/remove-tree')
+  await expect(removeTreeRow).toBeVisible()
+  await removeTreeRow.click({ button: 'right' })
+  await page.getByTestId('menu-delete').click()
+  const removeTreeDialog = page.getByRole('dialog', { name: '删除目录' })
+  await expect(removeTreeDialog).toContainText('将永久删除目录：/remove-tree')
+  await expect(removeTreeDialog).toContainText('所有内容（包括隐藏项）')
+  await removeTreeDialog.getByRole('button', { name: '删除' }).click()
+  await expect(filePanel.getByTestId('files-deleting')).toContainText('/remove-tree')
+  await expect(filePanel.getByTestId('files-new-file')).toBeDisabled()
+  await expect(filePanel.getByTestId('files-new-folder')).toBeDisabled()
+  await expect(filePanel.getByTestId('files-status-upload')).toBeDisabled()
+  await removeTreeRow.click({ button: 'right' })
+  await expect(page.getByTestId('menu-delete')).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(filePanel.getByTestId('tree-row-/remove-tree')).toHaveCount(0, { timeout: 10_000 })
+  await expect(filePanel.getByTestId('files-action-notice')).toContainText('已删除目录：/remove-tree')
+  await expect(serverSftp.get('/remove-tree')).toBeUndefined()
+  await expect(serverSftp.get('/var/log/syslog')).toBeDefined()
+
+  // —— 递归删除失败：保留目标和剩余项，并带出实际失败的深层路径 ——
+  const lockedRow = filePanel.getByTestId('tree-row-/locked-tree')
+  await lockedRow.click({ button: 'right' })
+  await page.getByTestId('menu-delete').click()
+  const lockedDialog = page.getByRole('dialog', { name: '删除目录' })
+  await lockedDialog.getByRole('button', { name: '删除' }).click()
+  await expect(filePanel.locator('.files__error')).toContainText(
+    '删除失败：远端权限不足 · E_SFTP_PERMISSION：/locked-tree/locked.txt',
+  )
+  await expect(lockedRow).toBeVisible()
+  await expect(lockedRow).toContainText('locked-tree')
+  await expect.poll(() => serverSftp.get('/locked-tree/a-first.txt')).toBeUndefined()
+  await expect.poll(() => serverSftp.get('/locked-tree/locked.txt')).toBeDefined()
+  await expect.poll(() => serverSftp.get('/locked-tree/tail.txt')).toBeDefined()
+  await expect(page.getByTestId('files-deleting')).toHaveCount(0)
 
   // —— 上传 → 同名冲突（跳过）→ 下载：底部状态条入口 ——
   // 用 /etc 的右键「上传」而不是左键先点一下：左键会触发 onActivate 把已展开的 /etc 折叠，
@@ -189,7 +247,7 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await page.getByTestId('menu-upload-folder').click()
   const uploadedFolderRow = filePanel.getByTestId('tree-row-/var/incoming.txt')
   await expect(uploadedFolderRow).toBeVisible({ timeout: 10_000 })
-  await expect(filePanel.getByTestId('files-upload-skipped')).toContainText('incoming.txt/linked')
+  await expect(filePanel.getByTestId('files-action-notice')).toContainText('incoming.txt/linked')
   await expect(filePanel.getByTestId('tree-row-/var/incoming.txt/linked')).toHaveCount(0)
   await uploadedFolderRow.click()
   await expect(filePanel.getByTestId('tree-row-/var/incoming.txt/top.txt')).toBeVisible({ timeout: 10_000 })
@@ -213,7 +271,7 @@ test('~/.ssh/config 导入主机与应用内自建主机都能连上', async () 
   await mismatchDialog.getByRole('button', { name: '重命名' }).click()
   await expect(filePanel.getByTestId('tree-row-/etc/incoming-1.txt')).toBeVisible({ timeout: 10_000 })
   await expect(filePanel.getByTestId('tree-row-/etc/incoming.txt')).toHaveCount(1)
-  await expect(filePanel.getByTestId('files-upload-skipped')).toContainText('incoming-1.txt/linked')
+  await expect(filePanel.getByTestId('files-action-notice')).toContainText('incoming-1.txt/linked')
 
   // —— 隐藏文件开关：从右键菜单切换（头部不再有开关按钮）——
   await filePanel.getByTestId('tree-row-/etc').click({ button: 'right' })

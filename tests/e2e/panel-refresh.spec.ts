@@ -74,14 +74,14 @@ test('工具栏按钮单行不折行；刷新整树重读并保留展开与选�
     const panel = activePanel(page)
     await expect(panel).toBeVisible({ timeout: 15_000 })
     // —— 头部恰好五个操作：搜索 / 新建文件 / 新建目录 / 刷新 / 全部折叠 ——
-    const ops = page.locator('.files__ops button')
+    const ops = panel.locator('.files__ops button')
     await expect(ops).toHaveCount(5)
-    await expect(page.getByTestId('files-search')).toBeVisible()
-    await expect(page.getByTestId('files-new-file')).toBeVisible()
-    await expect(page.getByTestId('files-new-folder')).toBeVisible()
-    await expect(page.getByTestId('files-refresh')).toBeVisible()
-    await expect(page.getByTestId('files-collapse-all')).toBeVisible()
-    const refresh = page.getByTestId('files-refresh')
+    await expect(panel.getByTestId('files-search')).toBeVisible()
+    await expect(panel.getByTestId('files-new-file')).toBeVisible()
+    await expect(panel.getByTestId('files-new-folder')).toBeVisible()
+    await expect(panel.getByTestId('files-refresh')).toBeVisible()
+    await expect(panel.getByTestId('files-collapse-all')).toBeVisible()
+    const refresh = panel.getByTestId('files-refresh')
 
     // —— 展开两级目录后记录行数 ——
     await panel.getByTestId('tree-row-/var').click()
@@ -128,7 +128,7 @@ test('工具栏按钮单行不折行；刷新整树重读并保留展开与选�
     for (const box of boxes) expect(box.height).toBeLessThan(30)
 
     // —— 全部折叠：只剩根层级（/etc 与 /var 两行）——
-    await page.getByTestId('files-collapse-all').click()
+    await panel.getByTestId('files-collapse-all').click()
     await expect(panel.locator('.file-row')).toHaveCount(2)
     await expect(panel.getByTestId('tree-row-/var')).toBeVisible()
     await expect(panel.getByTestId('tree-row-/var/log')).toHaveCount(0)  } finally {
