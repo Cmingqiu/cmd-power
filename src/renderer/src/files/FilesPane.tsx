@@ -16,6 +16,7 @@ import { SEARCH_MAX_RESULTS } from './search'
 import {
   applySelectGesture,
   EMPTY_SELECTION,
+  normalizeDeleteTargets,
   pruneMissingSelected,
   renameSelected,
   selectionFromEntries,
@@ -34,6 +35,13 @@ type PromptState =
   | { mode: 'mkdir'; parent: string; value: string }
   | { mode: 'newFile'; parent: string; value: string }
   | { mode: 'rename'; path: string; value: string }
+
+/** 删除确认所携带的口径：单选沿用旧行为；选择集合多于 1 项时按归一后的目标批量删。 */
+type RemoveRequest =
+  | { kind: 'single'; target: TreeEntry }
+  | { kind: 'batch'; targets: readonly TreeEntry[] }
+
+type RemovingState = { current: TreeEntry; index?: number; total?: number }
 
 type ConflictableUpload = (conflictChoice: 'overwrite' | 'skip' | 'rename') => Promise<void>
 
@@ -114,8 +122,8 @@ export default function FilesPane(props: Props) {
   const [showHidden, setShowHidden] = useState(false)
   const [selection, setSelection] = useState<FileSelection>(EMPTY_SELECTION)
   const [prompt, setPrompt] = useState<PromptState | null>(null)
-  const [confirmRemove, setConfirmRemove] = useState<TreeEntry | null>(null)
-  const [removing, setRemoving] = useState<TreeEntry | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<RemoveRequest | null>(null)
+  const [removing, setRemoving] = useState<RemovingState | null>(null)
   const [conflict, setConflict] = useState<ConflictState | null>(null)
   const [transfer, setTransfer] = useState<TransferState | null>(null)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
@@ -357,6 +365,30 @@ export default function FilesPane(props: Props) {
     () => new Map(visibleEntries.map((entry) => [entry.path, entry])),
     [visibleEntries],
   )
+  /**
+   * 已加载树的先序（含隐藏与折叠条目），用于删除目标排序与归一；
+   * 不按 expanded/showHidden 过滤，否则藏在折叠目录与隐藏开关下的已选项会被漏掉。
+   */
+  const loadedEntries = useMemo(() => {
+    const result: TreeEntry[] = []
+    const seen = new Set<string>()
+    const walk = (path: string): void => {
+      const state = dirs[path]
+      if (!state || state.status !== 'ready') return
+      for (const entry of state.entries) {
+        if (seen.has(entry.path)) continue
+        seen.add(entry.path)
+        result.push(entry)
+        if (entry.type === 'dir' && dirs[entry.path]) walk(entry.path)
+      }
+    }
+    walk(root)
+    return result
+  }, [dirs, root])
+  const deleteTargets = useMemo(
+    () => normalizeDeleteTargets(selection.entries.values(), loadedEntries),
+    [selection, loadedEntries],
+  )
   const selectedPaths = useMemo(() => new Set(selection.entries.keys()), [selection])
   const soleSelectedPath = selection.entries.size === 1 ? selection.entries.keys().next().value : undefined
   const singleSelected = soleSelectedPath === undefined ? undefined : visibleByPath.get(soleSelectedPath)
@@ -570,38 +602,97 @@ export default function FilesPane(props: Props) {
     settleTransfer()
   }
 
-  const removeTarget = async (target: TreeEntry): Promise<void> => {
+  const removeSelection = async (request: RemoveRequest): Promise<void> => {
     if (!source || removingRef.current) return
+    const targets: readonly TreeEntry[] = request.kind === 'batch' ? request.targets : [request.target]
+    const activeToken = token
     removingRef.current = true
-    setRemoving(target)
+    setRemoving(
+      request.kind === 'batch'
+        ? { current: targets[0]!, index: 1, total: targets.length }
+        : { current: request.target },
+    )
     setActionError(null)
     setActionNotice(null)
-    const label = target.type === 'dir' ? '目录' : '文件'
+    const failures: { target: TreeEntry; message: string }[] = []
+    let removed = 0
     try {
-      await source.remove(target.path, target.type === 'dir' ? 'dir' : 'file')
-      setActionNotice(`已删除${label}：${target.path}`)
-    } catch (caught) {
-      setActionError(`删除失败：${describePathFailure(caught)}`)
+      if (request.kind === 'batch') {
+        for (let index = 0; index < targets.length; index += 1) {
+          const target = targets[index]!
+          setRemoving({ current: target, index: index + 1, total: targets.length })
+          try {
+            await source.remove(target.path, target.type === 'dir' ? 'dir' : 'file')
+            removed += 1
+          } catch (caught) {
+            // 目标彼此独立：一个失败只停它自己，继续后面的目标，最后统一汇报。
+            failures.push({ target, message: describePathFailure(caught) })
+          }
+        }
+        if (failures.length === 0) {
+          setActionNotice(`已删除 ${removed} 项`)
+        } else {
+          setActionNotice(`已删除 ${removed} 项，${failures.length} 项删除失败`)
+          setActionError(
+            failures.map((failure) => `删除失败：${failure.target.path}：${failure.message}`).join('\n'),
+          )
+        }
+      } else {
+        const target = request.target
+        try {
+          await source.remove(target.path, target.type === 'dir' ? 'dir' : 'file')
+          removed = 1
+          setActionNotice(`已删除${target.type === 'dir' ? '目录' : '文件'}：${target.path}`)
+        } catch (caught) {
+          const message = describePathFailure(caught)
+          failures.push({ target, message })
+          setActionError(`删除失败：${message}`)
+        }
+      }
     } finally {
-      const inside = (path: string): boolean => isAtOrUnder(path, target.path)
-      setSelection((current) => withoutSelected(current, inside))
+      const insideAny = (path: string): boolean => targets.some((target) => isAtOrUnder(path, target.path))
+      setSelection((current) => withoutSelected(current, insideAny))
       setExpanded((current) => {
         const next = new Set(current)
-        for (const path of current) if (inside(path)) next.delete(path)
+        for (const path of current) if (insideAny(path)) next.delete(path)
         return next
       })
       setDirs((current) => {
         const next = { ...current }
-        for (const path of Object.keys(next)) if (inside(path)) delete next[path]
+        for (const path of Object.keys(next)) if (insideAny(path)) delete next[path]
         return next
       })
       removingRef.current = false
       setRemoving(null)
-      if (guard.isCurrent(token)) {
-        await load(parentOf(target.path, root))
-        if (!guard.isCurrent(token)) setReloadNonce((current) => current + 1)
-      } else {
+      if (!guard.isCurrent(activeToken)) {
         setReloadNonce((current) => current + 1)
+      } else if (request.kind === 'batch') {
+        // 只移除确认已不存在的失败目标；父目录读失败时不能断定它消失，仍保留为选中。
+        const parents = [...new Set(targets.map((target) => parentOf(target.path, root)))]
+        const result = await reloadTree(parents)
+        if (!result || !guard.isCurrent(activeToken)) {
+          setReloadNonce((current) => current + 1)
+        } else {
+          const survivors = failures
+            .filter(({ target }) => {
+              const parent = parentOf(target.path, root)
+              return !result.read.has(parent) || result.present.has(target.path)
+            })
+            .map(({ target }) => target)
+          if (survivors.length > 0) {
+            setSelection((current) => {
+              const next = withoutSelected(current, insideAny)
+              const entries = new Map(next.entries)
+              for (const survivor of survivors) {
+                if (!entries.has(survivor.path)) entries.set(survivor.path, survivor)
+              }
+              return { entries, anchor: next.anchor }
+            })
+          }
+        }
+      } else {
+        await load(parentOf(request.target.path, root))
+        if (!guard.isCurrent(activeToken)) setReloadNonce((current) => current + 1)
       }
     }
   }
@@ -622,6 +713,7 @@ export default function FilesPane(props: Props) {
     const hiddenLabel = showHidden ? '不显示隐藏文件' : '显示隐藏文件'
     const toggleHidden: MenuItem = { label: hiddenLabel, testid: 'menu-hidden', onSelect: () => setShowHidden(!showHidden) }
     const busy = removing !== null
+    const count = selection.entries.size
     if (!entry) {
       return [
         {
@@ -645,10 +737,18 @@ export default function FilesPane(props: Props) {
       items.push({
         label: '重命名',
         testid: 'menu-rename',
-        disabled: busy,
+        disabled: busy || count > 1,
         onSelect: () => setPrompt({ mode: 'rename', path: entry.path, value: entry.name }),
       })
-      items.push({ label: '删除', testid: 'menu-delete', disabled: busy, onSelect: () => setConfirmRemove(entry) })
+      items.push({
+        label: count > 1 ? `删除 ${deleteTargets.length} 项` : '删除',
+        testid: 'menu-delete',
+        disabled: busy,
+        onSelect: () =>
+          setConfirmRemove(
+            count > 1 ? { kind: 'batch', targets: deleteTargets } : { kind: 'single', target: entry },
+          ),
+      })
     }
     if (source?.supportsTransfer) {
       items.push({
@@ -663,7 +763,14 @@ export default function FilesPane(props: Props) {
         disabled: busy,
         onSelect: () => void startUpload(entry, 'folders'),
       })
-      if (entry.type !== 'dir') items.push({ label: '下载', testid: 'menu-download', onSelect: () => void startDownload(entry) })
+      if (entry.type !== 'dir') {
+        items.push({
+          label: '下载',
+          testid: 'menu-download',
+          disabled: count > 1,
+          onSelect: () => void startDownload(entry),
+        })
+      }
     }
     items.push(toggleHidden)
     return items
@@ -821,7 +928,9 @@ export default function FilesPane(props: Props) {
       )}
       {removing && (
         <div className="files__notice files__deleting" role="status" data-testid="files-deleting">
-          正在删除{removing.type === 'dir' ? '目录' : '文件'}：{removing.path}…
+          {removing.total !== undefined && removing.index !== undefined
+            ? `正在删除 ${removing.index}/${removing.total}：${removing.current.path}…`
+            : `正在删除${removing.current.type === 'dir' ? '目录' : '文件'}：${removing.current.path}…`}
         </div>
       )}
       {actionError && <div className="files__error">{actionError}</div>}
@@ -1013,20 +1122,37 @@ export default function FilesPane(props: Props) {
 
       {confirmRemove && (
         <ConfirmDialog
-          title={`删除${confirmRemove.type === 'dir' ? '目录' : '文件'}`}
+          title={
+            confirmRemove.kind === 'single'
+              ? `删除${confirmRemove.target.type === 'dir' ? '目录' : '文件'}`
+              : `删除 ${confirmRemove.targets.length} 项`
+          }
           message={
-            confirmRemove.type === 'dir'
-              ? `将永久删除目录：${confirmRemove.path}。该目录及其中的所有内容（包括隐藏项）将一并删除，此操作不可撤销。`
-              : `将永久删除文件：${confirmRemove.path}。此操作不可撤销。`
+            confirmRemove.kind === 'single'
+              ? confirmRemove.target.type === 'dir'
+                ? `将永久删除目录：${confirmRemove.target.path}。该目录及其中的所有内容（包括隐藏项）将一并删除，此操作不可撤销。`
+                : `将永久删除文件：${confirmRemove.target.path}。此操作不可撤销。`
+              : `将永久删除以下 ${confirmRemove.targets.length} 项：`
           }
           confirmText="删除"
           onCancel={() => setConfirmRemove(null)}
           onConfirm={() => {
-            const target = confirmRemove
+            const request = confirmRemove
             setConfirmRemove(null)
-            void removeTarget(target)
+            void removeSelection(request)
           }}
-        />
+        >
+          {confirmRemove.kind === 'batch' && (
+            <>
+              <ul className="files__delete-paths" data-testid="files-delete-paths">
+                {confirmRemove.targets.map((target) => (
+                  <li key={target.path}>{target.path}</li>
+                ))}
+              </ul>
+              <p>其中目录及其中的所有内容（包括隐藏项）将一并永久删除，此操作不可撤销。</p>
+            </>
+          )}
+        </ConfirmDialog>
       )}
 
       {openFile && (

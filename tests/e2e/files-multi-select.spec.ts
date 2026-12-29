@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -167,3 +167,133 @@ test('多选交互、选择保留与生命周期', async () => {
   }
 })
 
+test('多选右键批量删除：目标归一、确认、进度与成功收尾', async () => {
+  test.setTimeout(180_000)
+  const ws = await createWorkspace()
+  const { projectDir, userData } = ws
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchApp(userData)
+    const page = await app.firstWindow()
+    await expect(page.getByRole('tab', { name: '本地终端', exact: true })).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-status="connected"]')).toBeVisible({ timeout: 20_000 })
+    const panel = activePanel(page)
+    const row = (name: string) => panel.getByTestId(`tree-row-${name === 'project' ? projectDir : ws.path(name)}`)
+    const selectedNames = panel.locator('.file-tree .file-row--selected .file-row__name')
+    const count = panel.getByTestId('files-selection-count')
+    const deleting = panel.getByTestId('files-deleting')
+
+    await expect(row('project')).toBeVisible({ timeout: 20_000 })
+    await row('project').click()
+    await expect(row('pair')).toBeVisible({ timeout: 10_000 })
+
+    // 目录与后代同选 → 归一成一个删除目标；确认框只列目录本身。
+    await row('pair').click()
+    await expect(row('pair/child.txt')).toBeVisible({ timeout: 10_000 })
+    await row('pair/child.txt').click({ modifiers: ['Control'] })
+    await expect(count).toHaveText('已选择 2 项')
+    await row('pair').click({ button: 'right' })
+    await expect(page.getByTestId('menu-delete')).toHaveText('删除 1 项')
+    await expect(page.getByTestId('menu-rename')).toBeDisabled()
+    await page.getByTestId('menu-delete').click()
+    const oneDialog = page.getByRole('dialog', { name: '删除 1 项' })
+    await expect(oneDialog).toBeVisible()
+    await expect(oneDialog.getByTestId('files-delete-paths').locator('li')).toHaveText([ws.path('pair')])
+    await expect(oneDialog).toContainText('其中目录及其中的所有内容（包括隐藏项）将一并永久删除，此操作不可撤销')
+    await oneDialog.getByRole('button', { name: '取消' }).click()
+    await expect(oneDialog).toHaveCount(0)
+    await expect(count).toHaveText('已选择 2 项')
+    expect((await stat(ws.path('pair'))).isDirectory()).toBe(true)
+
+    await row('pair').click({ button: 'right' })
+    await expect(page.getByTestId('menu-delete')).toHaveText('删除 1 项')
+    await page.getByTestId('menu-delete').click()
+    const oneAgain = page.getByRole('dialog', { name: '删除 1 项' })
+    await oneAgain.getByRole('button', { name: '删除' }).click()
+    await expect(deleting).toContainText(`正在删除 1/1：${ws.path('pair')}…`)
+    await expect(panel.getByTestId('files-new-file')).toBeDisabled()
+    await expect(panel.getByTestId('files-new-folder')).toBeDisabled()
+    await expect(row('pair')).toHaveCount(0, { timeout: 10_000 })
+    await expect(row('pair/child.txt')).toHaveCount(0)
+    await expect(deleting).toHaveCount(0)
+    await expect(panel.getByTestId('files-action-notice')).toHaveText('已删除 1 项')
+    await expect(panel.locator('.file-tree .file-row--selected')).toHaveCount(0)
+    await expect(count).toHaveCount(0)
+    await expect(stat(ws.path('pair'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(panel.getByTestId('files-new-file')).toBeEnabled()
+    await expect(panel.getByTestId('files-new-folder')).toBeEnabled()
+
+    // 三个目标（目录 + 两个文件）按树序删除；进行中显示 i/N 且锁住修改入口。
+    await row('a.txt').click()
+    await row('b.txt').click({ modifiers: ['Control'] })
+    await row('nested').click({ modifiers: ['Control'] })
+    await expect(count).toHaveText('已选择 3 项')
+    await expect(row('nested/inner.txt')).toHaveCount(0)
+    await row('b.txt').click({ button: 'right' })
+    await expect(selectedNames).toHaveText(['nested', 'a.txt', 'b.txt'])
+    await expect(page.getByTestId('menu-delete')).toHaveText('删除 3 项')
+    await expect(page.getByTestId('menu-rename')).toBeDisabled()
+    await expect(page.getByTestId('menu-new-folder')).toBeEnabled()
+    await expect(panel.getByTestId('files-new-file')).toBeEnabled()
+    await expect(panel.getByTestId('files-new-folder')).toBeEnabled()
+    await page.getByTestId('menu-delete').click()
+    const threeDialog = page.getByRole('dialog', { name: '删除 3 项' })
+    await expect(threeDialog).toBeVisible()
+    await expect(threeDialog.getByTestId('files-delete-paths').locator('li')).toHaveText([
+      ws.path('nested'),
+      ws.path('a.txt'),
+      ws.path('b.txt'),
+    ])
+    await expect(threeDialog).toContainText('此操作不可撤销')
+    await threeDialog.getByRole('button', { name: '删除' }).click()
+    await expect(deleting).toContainText(`正在删除 1/3：${ws.path('nested')}…`)
+    await expect(panel.getByTestId('files-new-file')).toBeDisabled()
+    await expect(panel.getByTestId('files-new-folder')).toBeDisabled()
+    await expect(deleting).toContainText(`正在删除 2/3：${ws.path('a.txt')}…`, { timeout: 10_000 })
+    await expect(deleting).toContainText(`正在删除 3/3：${ws.path('b.txt')}…`, { timeout: 10_000 })
+    await expect(row('nested')).toHaveCount(0, { timeout: 10_000 })
+    await expect(row('a.txt')).toHaveCount(0)
+    await expect(row('b.txt')).toHaveCount(0)
+    await expect(deleting).toHaveCount(0)
+    await expect(panel.getByTestId('files-action-notice')).toHaveText('已删除 3 项')
+    await expect(panel.locator('.file-tree .file-row--selected')).toHaveCount(0)
+    await expect(count).toHaveCount(0)
+    await expect(stat(ws.path('nested'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(row('c.txt')).toBeVisible()
+    await expect(row('keep.txt')).toBeVisible()
+    await expect(panel.getByTestId('files-new-file')).toBeEnabled()
+
+    // 右键未选中的行先把选择收起为它；已选状态/数量随之消失。
+    await row('c.txt').click()
+    await row('keep.txt').click({ modifiers: ['Control'] })
+    await expect(count).toHaveText('已选择 2 项')
+    await row('z.txt').click({ button: 'right' })
+    await expect(selectedNames).toHaveText(['z.txt'])
+    await expect(count).toHaveCount(0)
+    await expect(page.getByTestId('menu-delete')).toHaveText('删除')
+    await expect(page.getByTestId('menu-rename')).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('menu-delete')).toHaveCount(0)
+
+    // 右键空白不改选择且没有删除项；左键空白清空选择。
+    await row('c.txt').click()
+    await row('keep.txt').click({ modifiers: ['Control'] })
+    await expect(count).toHaveText('已选择 2 项')
+    const box = await panel.getByTestId('files-tree').boundingBox()
+    if (!box) throw new Error('找不到文件树边界')
+    const blankX = Math.round(box.x + box.width - 12)
+    const blankY = Math.round(box.y + box.height - 8)
+    await page.mouse.click(blankX, blankY, { button: 'right' })
+    await expect(page.getByTestId('menu-hidden')).toBeVisible()
+    await expect(page.getByTestId('menu-delete')).toHaveCount(0)
+    await expect(count).toHaveText('已选择 2 项')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('menu-hidden')).toHaveCount(0)
+    await page.mouse.click(blankX, blankY)
+    await expect(panel.locator('.file-tree .file-row--selected')).toHaveCount(0)
+    await expect(count).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await rm(userData, { recursive: true, force: true })
+  }
+})

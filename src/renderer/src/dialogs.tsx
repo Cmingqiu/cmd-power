@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { AddHostInput, HostKeyPromptPayload, HostSummary } from '../../shared/ipc'
 import DialogShell from './DialogShell'
 import { describeFailure } from './error-text'
@@ -366,6 +366,8 @@ export function ConfirmDialog(props: {
   title: string
   message: string
   confirmText: string
+  /** 确认正文之后的补充内容（例如批量删除的目标清单）。 */
+  children?: ReactNode
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -386,6 +388,7 @@ export function ConfirmDialog(props: {
       }
     >
       <p>{props.message}</p>
+      {props.children}
     </DialogShell>
   )
 }
