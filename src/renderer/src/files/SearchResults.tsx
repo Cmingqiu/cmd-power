@@ -6,7 +6,8 @@ type Props = {
   /** 面板根：命中行显示相对根的路径，同名文件才分得清。 */
   root: string
   entries: readonly TreeEntry[]
-  selectedPath?: string
+  /** 树里保留的选择集合；命中行与其中路径相同时仍显示选中样式。 */
+  selectedPaths: ReadonlySet<string>
   onSelect(entry: TreeEntry): void
   /** 单击即「打开」：目录进入它、文件展开父链并选中，由 FilesPane 决定。 */
   onActivate(entry: TreeEntry): void
@@ -20,7 +21,7 @@ export default function SearchResults(props: Props) {
         <button
           key={entry.path}
           type="button"
-          className={`file-row file-row--${entry.type}${props.selectedPath === entry.path ? ' file-row--selected' : ''}`}
+          className={`file-row file-row--${entry.type}${props.selectedPaths.has(entry.path) ? ' file-row--selected' : ''}`}
           data-testid={`search-row-${entry.path}`}
           title={entry.path}
           onClick={() => {

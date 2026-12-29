@@ -10,9 +10,18 @@ import { createSourceGuard } from './guard'
 import FileDialog from './FileDialog'
 import { useDerivedState } from './use-derived-state'
 import { gitMarkOf, type PaneInput } from './pane-input'
-import { cwdChain, joinPath, parentOf } from './path'
+import { cwdChain, isAtOrUnder, joinPath, parentOf } from './path'
 import SearchResults from './SearchResults'
 import { SEARCH_MAX_RESULTS } from './search'
+import {
+  applySelectGesture,
+  EMPTY_SELECTION,
+  pruneMissingSelected,
+  renameSelected,
+  selectionFromEntries,
+  withoutSelected,
+  type FileSelection,
+} from './selection'
 import type { GitMark, TreeEntry } from './source'
 import TreeView, { type TreeRow } from './TreeView'
 
@@ -61,13 +70,6 @@ function describePathFailure(caught: unknown): string {
   return caught instanceof ApiError && caught.path ? `${base}：${caught.path}` : base
 }
 
-/** 目标自身或其任意后代（路径分隔符兼容本地与远端）。 */
-function isAtOrUnder(path: string, parent: string): boolean {
-  if (path === parent) return true
-  const base = parent.replace(/[/\\]+$/, '')
-  return path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)
-}
-
 type Props = {
   /** 由 paneInputFor 决定的活动会话：远端数据源或「挂载但隐藏」。 */
   input: PaneInput
@@ -110,7 +112,7 @@ export default function FilesPane(props: Props) {
   const [dirs, setDirs] = useState<Record<string, DirState>>({})
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([root]))
   const [showHidden, setShowHidden] = useState(false)
-  const [selectedPath, setSelectedPath] = useState<string | undefined>(undefined)
+  const [selection, setSelection] = useState<FileSelection>(EMPTY_SELECTION)
   const [prompt, setPrompt] = useState<PromptState | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<TreeEntry | null>(null)
   const [removing, setRemoving] = useState<TreeEntry | null>(null)
@@ -149,9 +151,17 @@ export default function FilesPane(props: Props) {
     setSearchQuery('')
     setSearchView(null)
   }
+  const [selectionToken, setSelectionToken] = useState(token)
+  /**
+   * 数据源换代（换标签根目录 / 换会话 / 重连 / 切走再回来）时清空选择与锚点；
+   * 旧源上的路径不能漂到新一代树上。与搜索一样在渲染期调整，避免多显示一帧旧选择。
+   */
+  if (selectionToken !== token) {
+    setSelectionToken(token)
+    setSelection(EMPTY_SELECTION)
+  }
   const sourceRef = useRef(source)
   const rootRef = useRef(root)
-  const selectedRef = useRef(selectedPath)
   const dirsRef = useRef(dirs)
   /** 浏览过的目录/文件是路径候选的来源，回调放 ref 里避免 effect 依赖抖动。 */
   const visitedRef = useRef(props.onPathsVisited)
@@ -160,9 +170,6 @@ export default function FilesPane(props: Props) {
     sourceRef.current = source
     rootRef.current = root
   }, [source, root])
-  useEffect(() => {
-    selectedRef.current = selectedPath
-  }, [selectedPath])
   useEffect(() => {
     dirsRef.current = dirs
   }, [dirs])
@@ -296,6 +303,12 @@ export default function FilesPane(props: Props) {
     })
   }
 
+  /** 手动浏览目录即视为接管面板，暂停自动跟随。普通单击目录与 Shift 退化单击目录共用。 */
+  const activateEntry = (entry: TreeEntry): void => {
+    setPausedFollow(true)
+    toggle(entry)
+  }
+
   /** 全部折叠：清空展开集合，只留根（根永远展开，否则面板会空成一片）。 */
   const collapseAll = (): void => {
     setExpanded(new Set([root]))
@@ -339,7 +352,15 @@ export default function FilesPane(props: Props) {
     [dirs],
   )
 
-  const selected = selectedPath ? markedRows.find((row) => row.entry.path === selectedPath)?.entry : undefined
+  const visibleEntries = useMemo(() => markedRows.map((row) => row.entry), [markedRows])
+  const visibleByPath = useMemo(
+    () => new Map(visibleEntries.map((entry) => [entry.path, entry])),
+    [visibleEntries],
+  )
+  const selectedPaths = useMemo(() => new Set(selection.entries.keys()), [selection])
+  const soleSelectedPath = selection.entries.size === 1 ? selection.entries.keys().next().value : undefined
+  const singleSelected = soleSelectedPath === undefined ? undefined : visibleByPath.get(soleSelectedPath)
+  const anchorEntry = selection.anchor === undefined ? undefined : visibleByPath.get(selection.anchor)
   const rootState = dirs[root]
 
   const refreshTree = async (): Promise<void> => {
@@ -348,11 +369,8 @@ export default function FilesPane(props: Props) {
     const targets = [root, ...expanded].filter((path, index, all) => all.indexOf(path) === index)
     const result = await reloadTree(targets)
     if (!result) return
-    const current = selectedRef.current
-    if (!current) return
-    // 只有选中项所在目录这次读成功了，才能断定它「已不存在」；父目录读失败时不动选中。
-    if (!result.read.has(parentOf(current, root)) || result.present.has(current)) return
-    setSelectedPath(undefined)
+    // 每个已选项单独校准：父目录读成功且条目确实不在才移除；读失败不动它。
+    setSelection((current) => pruneMissingSelected(current, result.read, result.present, root))
   }
 
   /** 搜索入口：展开内联输入框；再点一次收起，进行中的搜索随之取消。 */
@@ -430,7 +448,7 @@ export default function FilesPane(props: Props) {
     const target = entry.type === 'dir' ? entry.path : parentOf(entry.path, root)
     closeSearch()
     followTo(target)
-    setSelectedPath(entry.path)
+    setSelection(selectionFromEntries([entry], entry.path))
   }
 
   const runAction = async (
@@ -448,8 +466,8 @@ export default function FilesPane(props: Props) {
 
   /** 新建目录的落点：选中的目录，选中文件时取其父目录，都没有就用根。 */
   const targetParent = (): string => {
-    if (!selected) return root
-    return selected.type === 'dir' ? selected.path : parentOf(selected.path, root)
+    if (!anchorEntry) return root
+    return anchorEntry.type === 'dir' ? anchorEntry.path : parentOf(anchorEntry.path, root)
   }
 
   /** 上传落点：右键的那一项优先，否则沿用「选中目录优先」的既有规则。 */
@@ -566,7 +584,7 @@ export default function FilesPane(props: Props) {
       setActionError(`删除失败：${describePathFailure(caught)}`)
     } finally {
       const inside = (path: string): boolean => isAtOrUnder(path, target.path)
-      setSelectedPath((current) => (current && inside(current) ? undefined : current))
+      setSelection((current) => withoutSelected(current, inside))
       setExpanded((current) => {
         const next = new Set(current)
         for (const path of current) if (inside(path)) next.delete(path)
@@ -589,7 +607,7 @@ export default function FilesPane(props: Props) {
   }
 
   const startDownload = async (entry: TreeEntry | undefined): Promise<void> => {
-    const target = entry ?? selected
+    const target = entry ?? singleSelected
     if (!props.sessionId || !target || target.type === 'dir') return
     const { path } = await transferApi.pickDownloadDir()
     if (!path) return
@@ -833,8 +851,8 @@ export default function FilesPane(props: Props) {
             <SearchResults
               root={root}
               entries={searchResults}
-              selectedPath={selectedPath}
-              onSelect={(entry) => setSelectedPath(entry.path)}
+              selectedPaths={selectedPaths}
+              onSelect={(entry) => setSelection(selectionFromEntries([entry], entry.path))}
               onActivate={revealHit}
             />
           )}
@@ -843,21 +861,29 @@ export default function FilesPane(props: Props) {
         <TreeView
           rows={markedRows}
           expanded={expanded}
-          selectedPath={selectedPath}
+          selectedPaths={selectedPaths}
           cwdPath={followCwd}
           loadingPaths={loadingPaths}
           errorPaths={errorPaths}
           uiSize={props.uiSize}
           acceptsDrop={Boolean(source?.supportsTransfer) && !mutationsDisabled}
-          onSelect={(entry) => setSelectedPath(entry.path)}
-          onActivate={(entry) => {
-            // 手动浏览目录即视为接管面板，暂停自动跟随。
-            setPausedFollow(true)
-            toggle(entry)
+          onSelect={(entry, gesture) => {
+            // Shift 的锚点不可见时退化为普通单击：也要像普通单击目录那样展开/折叠。
+            const degraded = gesture === 'range' && anchorEntry === undefined
+            setSelection((current) =>
+              applySelectGesture(current, entry, degraded ? 'single' : gesture, visibleEntries),
+            )
+            if (degraded && entry.type === 'dir') activateEntry(entry)
           }}
+          onClearSelection={() => setSelection(EMPTY_SELECTION)}
+          onActivate={activateEntry}
           onOpenFile={(entry) => setOpenFile(entry)}
           onContextMenu={(entry, x, y) => {
-            if (entry) setSelectedPath(entry.path)
+            if (entry) {
+              setSelection((current) =>
+                current.entries.has(entry.path) ? current : selectionFromEntries([entry], entry.path),
+              )
+            }
             setMenu({ entry, x, y })
           }}
           onDrop={(files, target) => {
@@ -891,7 +917,7 @@ export default function FilesPane(props: Props) {
             <StatusButton
               testid="files-status-download"
               label="下载"
-              disabled={!selected || selected.type === 'dir'}
+              disabled={!singleSelected || singleSelected.type === 'dir'}
               onClick={() => void startDownload(undefined)}
             >
               <DownloadIcon />
@@ -901,6 +927,11 @@ export default function FilesPane(props: Props) {
         <StatusButton testid="files-status-collapse" label="收起文件面板" onClick={() => props.onCollapse?.()}>
           <CollapsePanelIcon />
         </StatusButton>
+        {selection.entries.size > 1 && (
+          <span className="files__selection-count" data-testid="files-selection-count">
+            已选择 {selection.entries.size} 项
+          </span>
+        )}
         <span className="files__root" title={root}>
           {root}
         </span>
@@ -952,7 +983,14 @@ export default function FilesPane(props: Props) {
                 await load(current.parent)
               } else {
                 const from = current.path
-                await source.rename(from, joinPath(parentOf(from, root), name, root))
+                const to = joinPath(parentOf(from, root), name, root)
+                await source.rename(from, to)
+                if (guard.isCurrent(token)) {
+                  setSelection((previous) => {
+                    const existing = previous.entries.get(from)
+                    return existing ? renameSelected(previous, from, to, { ...existing, name, path: to }) : previous
+                  })
+                }
                 await load(parentOf(from, root))
               }
             })

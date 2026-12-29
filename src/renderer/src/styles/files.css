@@ -408,6 +408,15 @@
   cursor: default;
 }
 
+/* 多选数量：只读信息位，不新增按钮；只有选中多于 1 项时出现。 */
+.files__selection-count {
+  flex: none;
+  margin-left: 6px;
+  color: var(--ink-3);
+  font-size: var(--ui-text-11);
+  white-space: nowrap;
+}
+
 /* 根路径靠右、等宽、单行省略：它是状态条里唯一的信息位。 */
 .files__root {
   margin-left: auto;

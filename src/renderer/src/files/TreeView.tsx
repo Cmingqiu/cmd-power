@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { UiSize } from '../../../shared/ipc'
 import { computeWindow } from '../virtual-window'
+import type { SelectGesture } from './selection'
 import type { TreeEntry } from './source'
 import {
   TREE_INDENT,
@@ -26,7 +27,8 @@ type Props = {
   rows: readonly TreeRow[]
   /** 已展开的目录绝对路径；只用于决定图标朝向与 aria-expanded。 */
   expanded: ReadonlySet<string>
-  selectedPath?: string
+  /** 已选条目路径集合：每行据此决定是否高亮与 aria-selected。 */
+  selectedPaths: ReadonlySet<string>
   /** 终端 cwd：行上额外给一个定位态，不改变选中。 */
   cwdPath?: string
   loadingPaths: ReadonlySet<string>
@@ -36,7 +38,10 @@ type Props = {
   acceptsDrop: boolean
   onActivate(entry: TreeEntry): void
   onOpenFile(entry: TreeEntry): void
-  onSelect(entry: TreeEntry): void
+  /** 修饰键已归类：普通单击回到单选，Ctrl 切换，Shift 用可见行序扩展（替换）范围。 */
+  onSelect(entry: TreeEntry, gesture: SelectGesture): void
+  /** 左键点树内空白处：清空选择集合与锚点。 */
+  onClearSelection(): void
   onContextMenu(entry: TreeEntry | undefined, x: number, y: number): void
   onDrop(files: File[], target: TreeEntry | undefined): void
 }
@@ -77,9 +82,15 @@ export default function TreeView(props: Props) {
     <div
       className="file-tree"
       role="tree"
+      aria-multiselectable="true"
       data-testid="files-tree"
       ref={listRef}
       onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+      onClick={(event) => {
+        // 行内的点击有自己的处理；只有落在空白处的点击才清空选择。
+        if (event.target instanceof Element && event.target.closest('[role="treeitem"]')) return
+        props.onClearSelection()
+      }}
       onContextMenu={(event) => {
         event.preventDefault()
         props.onContextMenu(undefined, event.clientX, event.clientY)
@@ -99,14 +110,14 @@ export default function TreeView(props: Props) {
               key={entry.path}
               role="treeitem"
               aria-expanded={entry.type === 'dir' ? props.expanded.has(entry.path) : undefined}
-              aria-selected={props.selectedPath === entry.path}
+              aria-selected={props.selectedPaths.has(entry.path)}
               style={{ position: 'absolute', top: absoluteIndex * rowHeight, left: 0, right: 0, height: rowHeight }}
             >
               <TreeRowButton
                 entry={entry}
                 depth={depth}
                 expanded={props.expanded.has(entry.path)}
-                selected={props.selectedPath === entry.path}
+                selected={props.selectedPaths.has(entry.path)}
                 isCwd={props.cwdPath === entry.path}
                 loading={props.loadingPaths.has(entry.path)}
                 error={props.errorPaths.get(entry.path)}
@@ -142,7 +153,7 @@ type RowProps = {
   acceptsDrop: boolean
   onActivate(entry: TreeEntry): void
   onOpenFile(entry: TreeEntry): void
-  onSelect(entry: TreeEntry): void
+  onSelect(entry: TreeEntry, gesture: SelectGesture): void
   onContextMenu(entry: TreeEntry | undefined, x: number, y: number): void
   onDrop(files: File[], target: TreeEntry | undefined): void
 }
@@ -162,10 +173,11 @@ function TreeRowButton(props: RowProps) {
       data-testid={`tree-row-${entry.path}`}
       style={{ paddingLeft: TREE_PADDING_LEFT + depth * TREE_INDENT }}
       title={entry.path}
-      onClick={() => {
-        props.onSelect(entry)
-        // 单击目录即展开/收起（与改造前一致）；文件只选中。
-        if (isDir) props.onActivate(entry)
+      onClick={(event) => {
+        const gesture: SelectGesture = event.ctrlKey ? 'toggle' : event.shiftKey ? 'range' : 'single'
+        props.onSelect(entry, gesture)
+        // 普通单击目录仍展开/收起；Ctrl/Shift 只参与选择，不改展开态。
+        if (isDir && gesture === 'single') props.onActivate(entry)
       }}
       onContextMenu={(event: ReactMouseEvent<HTMLButtonElement>) => {
         event.preventDefault()
