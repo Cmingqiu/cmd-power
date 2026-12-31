@@ -1,6 +1,6 @@
 {
   "name": "cmdpower",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "SSH 终端工作台：终端 + 远程文件面板 + 输入提示",
   "main": "./out/main/index.js",
