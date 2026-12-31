@@ -1012,6 +1012,7 @@ export default function FilesPane(props: Props) {
         <StatusButton
           testid="files-status-hidden"
           label={showHidden ? '显示隐藏文件' : '不显示隐藏文件'}
+          pressed={showHidden}
           onClick={() => setShowHidden(!showHidden)}
         >
           <EyeIcon open={showHidden} />
@@ -1207,6 +1208,7 @@ function HeadButton(props: {
 function StatusButton(props: {
   testid: string
   label: string
+  pressed?: boolean
   disabled?: boolean
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
   children: React.ReactNode
@@ -1217,6 +1219,7 @@ function StatusButton(props: {
       className="files__status-btn"
       data-testid={props.testid}
       aria-label={props.label}
+      aria-pressed={props.pressed}
       title={props.label}
       disabled={props.disabled}
       onClick={props.onClick}
@@ -1286,7 +1289,11 @@ function EyeIcon({ open }: { open: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" />
-      {open && <circle cx="12" cy="12" r="2.6" />}
+      {open ? (
+        <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+      ) : (
+        <path d="M4 4l16 16" />
+      )}
     </svg>
   )
 }

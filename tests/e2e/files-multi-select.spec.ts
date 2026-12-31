@@ -58,6 +58,7 @@ test('多选交互、选择保留与生命周期', async () => {
     const selectedNames = panel.locator('.file-tree .file-row--selected .file-row__name')
     const count = panel.getByTestId('files-selection-count')
     const tree = panel.getByTestId('files-tree')
+    const hiddenToggle = panel.getByTestId('files-status-hidden')
 
     await expect(row('project')).toBeVisible({ timeout: 20_000 })
     await expect(tree).toHaveAttribute('aria-multiselectable', 'true')
@@ -108,14 +109,17 @@ test('多选交互、选择保留与生命周期', async () => {
     await expect(count).toHaveText('已选择 2 项')
 
     // 隐藏文件切换保留选择，重新显示后高亮仍在。
-    await panel.getByTestId('files-status-hidden').click()
+    await expect(hiddenToggle).toHaveAttribute('aria-pressed', 'false')
+    await hiddenToggle.click()
+    await expect(hiddenToggle).toHaveAttribute('aria-pressed', 'true')
     await expect(row('.hidden.txt')).toBeVisible()
     await row('.hidden.txt').click({ modifiers: ['Control'] })
     await expect(count).toHaveText('已选择 3 项')
-    await panel.getByTestId('files-status-hidden').click()
+    await hiddenToggle.click()
+    await expect(hiddenToggle).toHaveAttribute('aria-pressed', 'false')
     await expect(row('.hidden.txt')).toHaveCount(0)
     await expect(count).toHaveText('已选择 3 项')
-    await panel.getByTestId('files-status-hidden').click()
+    await hiddenToggle.click()
     await expect(row('.hidden.txt')).toBeVisible()
     await expect(row('.hidden.txt')).toHaveClass(/file-row--selected/)
 
@@ -166,7 +170,7 @@ test('多选交互、选择保留与生命周期', async () => {
     await row('a.txt').click()
     await row('.hidden.txt').click({ modifiers: ['Control'] })
     await expect(count).toHaveText('已选择 2 项')
-    await panel.getByTestId('files-status-hidden').click()
+    await hiddenToggle.click()
     await expect(row('.hidden.txt')).toHaveCount(0)
     await expect(count).toHaveText('已选择 2 项')
     await panel.getByTestId('files-new-file').click()

@@ -399,6 +399,16 @@
   background: var(--overlay-hover);
 }
 
+.files__status-btn[aria-pressed='true'] {
+  color: var(--accent-l);
+  background: var(--accent-wash);
+}
+
+.files__status-btn[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--accent-l);
+  background: var(--accent-wash-strong);
+}
+
 .files__status-btn:focus-visible {
   outline: 1.5px solid var(--accent);
   outline-offset: -1px;
