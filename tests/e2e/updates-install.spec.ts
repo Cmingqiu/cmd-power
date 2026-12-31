@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { contrastRatio } from '../helpers/theme-harness'
+import { chooseOption } from '../helpers/select'
 
 type UpdateLogEntry = {
   op: string
@@ -448,7 +449,7 @@ test('倒计时 UI 在深浅主题与三档尺寸下不溢出不遮挡，可键�
       for (let index = 0; index < sizes.length; index++) {
         const { dialog, panel } = await openAbout(page)
         await dialog.getByRole('tab', { name: '外观' }).click()
-        await dialog.getByLabel('应用主题').selectOption(theme)
+        await chooseOption(page, dialog.getByLabel('应用主题'), theme === 'dark' ? '深色' : '浅色')
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
         const slider = dialog.getByRole('slider', { name: '尺寸大小' })
         await slider.focus()

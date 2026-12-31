@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { chooseOption } from '../helpers/select'
 
 async function launch(userData: string): Promise<ElectronApplication> {
   return await electron.launch({
@@ -51,9 +52,10 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
     await expect(panel.getByText('当前版本', { exact: true })).toBeVisible()
     await expect(panel.getByTestId('about-app-name')).toHaveText(info.name)
     await expect(panel.getByTestId('about-version')).toHaveText(info.version)
-    const toggle = panel.getByLabel('自动更新')
+    const toggle = panel.getByRole('switch', { name: '自动更新' })
     await expect(toggle).toBeVisible()
     await expect(toggle).toBeChecked()
+    await expect(panel.getByRole('checkbox')).toHaveCount(0)
 
     // 本页只放应用信息、自动更新开关、更新状态与手动检查；没有外链、反馈、第三方许可或不可用的确认按钮。
     await expect(panel.getByRole('button')).toHaveCount(1)
@@ -66,7 +68,7 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
       expect(panelText, `关于面板不应包含「${forbidden}」`).not.toContain(forbidden)
     }
 
-    // 受控 checkbox 要等 IPC 写完并回流；与 hints.spec 的现有写法一致用 click 再断言状态。
+    // 受控开关要等 IPC 写完并回流，所以用 click 再断言状态。
     await toggle.click()
     await expect(toggle).not.toBeChecked()
     await expect.poll(async () => await readAutoUpdate(userData)).toBe(false)
@@ -76,7 +78,7 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
     await expect(dialog).toBeHidden()
     dialog = await openAbout(page)
     panel = dialog.getByRole('tabpanel', { name: '关于CmdPower' })
-    await expect(panel.getByLabel('自动更新')).not.toBeChecked()
+    await expect(panel.getByRole('switch', { name: '自动更新' })).not.toBeChecked()
     await expect(panel.getByTestId('about-app-name')).toHaveText(info.name)
     await expect(panel.getByTestId('about-version')).toHaveText(info.version)
     await dialog.getByRole('button', { name: '关闭' }).click()
@@ -90,12 +92,12 @@ test('关于CmdPower：名称、当前版本与自动更新开关；默认开启
     await expect(page.getByTestId('rail')).toBeVisible({ timeout: 20_000 })
     dialog = await openAbout(page)
     panel = dialog.getByRole('tabpanel', { name: '关于CmdPower' })
-    await expect(panel.getByLabel('自动更新')).not.toBeChecked()
+    await expect(panel.getByRole('switch', { name: '自动更新' })).not.toBeChecked()
     expect(await readAutoUpdate(userData)).toBe(false)
 
     // 重新开启同样立即写入。
-    await panel.getByLabel('自动更新').click()
-    await expect(panel.getByLabel('自动更新')).toBeChecked()
+    await panel.getByRole('switch', { name: '自动更新' }).click()
+    await expect(panel.getByRole('switch', { name: '自动更新' })).toBeChecked()
     await expect.poll(async () => await readAutoUpdate(userData)).toBe(true)
   } finally {
     await app?.close()
@@ -120,7 +122,7 @@ test('关于CmdPower：深浅主题与三档尺寸下不溢出且名称、版本
 
     for (const theme of ['dark', 'light'] as const) {
       await appearanceTab.click()
-      await themeSelect.selectOption(theme)
+      await chooseOption(page, themeSelect, theme === 'dark' ? '深色' : '浅色')
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
 
       for (let index = 0; index < sizes.length; index++) {
@@ -139,7 +141,7 @@ test('关于CmdPower：深浅主题与三档尺寸下不溢出且名称、版本
         await expect(panel.getByTestId('about-version')).toHaveText(/^\d+\.\d+\.\d+/)
         await expect(panel.getByTestId('about-app-name')).toBeInViewport()
         await expect(panel.getByTestId('about-version')).toBeInViewport()
-        await expect(panel.getByLabel('自动更新')).toBeInViewport()
+        await expect(panel.getByRole('switch', { name: '自动更新' })).toBeInViewport()
         await expect(panel.getByTestId('about-update-status')).toBeInViewport()
         await expect(panel.getByRole('button', { name: '检查更新' })).toBeInViewport()
         await expect(panel.getByText('应用名称', { exact: true })).toBeInViewport()

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchThemeApp } from '../helpers/theme-harness'
+import { chooseOption } from '../helpers/select'
 
 const PANEL = '[data-testid="files-pane"][aria-hidden="false"]'
 const GUIDE_COLORS = {
@@ -471,7 +472,7 @@ test('引导线在三档尺寸与深浅主题下保持对齐，虚拟步进与�
     await expect(page.locator('html')).toHaveAttribute('data-ui-size', 'medium')
     await expectTierGeometry(panel, paths, 'medium', 'dark')
 
-    await dialog.getByLabel('应用主题').selectOption('light')
+    await chooseOption(page, dialog.getByLabel('应用主题'), '浅色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await expectTierGeometry(panel, paths, 'medium', 'light')
 
@@ -480,7 +481,7 @@ test('引导线在三档尺寸与深浅主题下保持对齐，虚拟步进与�
     await expect(page.locator('html')).toHaveAttribute('data-ui-size', 'large')
     await expectTierGeometry(panel, paths, 'large', 'light')
 
-    await dialog.getByLabel('应用主题').selectOption('dark')
+    await chooseOption(page, dialog.getByLabel('应用主题'), '深色')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expectTierGeometry(panel, paths, 'large', 'dark')
   } finally {

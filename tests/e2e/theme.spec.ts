@@ -70,7 +70,7 @@ test('设置中选择「应用主题」浅色后，根主题与终端区域即�
     await settings.getByRole('tab', { name: '外观' }).click()
     await expect(settings.getByLabel('配色主题')).toHaveCount(0)
     const theme = settings.getByLabel('应用主题')
-    await expect(theme).toHaveValue('dark')
+    await expect(theme).toHaveAttribute('data-value', 'dark')
     await selectTheme(page, 'light')
     // 设置弹框仍开着时根主题就必须已经切换；无需刷新、无需重开会话。
     await expect.poll(() => readSurfaces(page), { timeout: 10_000 }).toEqual(LIGHT_SURFACES)
@@ -252,7 +252,7 @@ test('浅色写入原有 theme 字段，重启与新标签继续使用浅色', a
     await expect.poll(() => readSurfaces(page), { timeout: 10_000 }).toEqual(LIGHT_SURFACES)
     const settings = await openSettings(page)
     await settings.getByRole('tab', { name: '外观' }).click()
-    await expect(settings.getByLabel('应用主题')).toHaveValue('light')
+    await expect(settings.getByLabel('应用主题')).toHaveAttribute('data-value', 'light')
     await settings.getByRole('button', { name: '关闭' }).click()
 
     await page.getByRole('button', { name: '新建会话' }).click()
@@ -278,7 +278,7 @@ test('settings.theme 缺失或非法时回落深色', async () => {
         await expect.poll(() => readSurfaces(page), { timeout: 10_000 }).toEqual(DARK_SURFACES)
         const settings = await openSettings(page)
         await settings.getByRole('tab', { name: '外观' }).click()
-        await expect(settings.getByLabel('应用主题')).toHaveValue('dark')
+        await expect(settings.getByLabel('应用主题')).toHaveAttribute('data-value', 'dark')
         await settings.getByRole('button', { name: '关闭' }).click()
       } finally {
         await app.close()

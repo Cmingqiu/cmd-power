@@ -1,4 +1,5 @@
 import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { chooseOption } from './select'
 
 export type ThemeName = 'dark' | 'light'
 
@@ -54,7 +55,7 @@ export async function selectTheme(
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
   }
-  await dialog.getByLabel('应用主题').selectOption(theme)
+  await chooseOption(page, dialog.getByLabel('应用主题'), theme === 'dark' ? '深色' : '浅色')
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
   if (options.close) await closeSettings(dialog)
   return dialog

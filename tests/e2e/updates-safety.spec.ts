@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { chooseOption } from '../helpers/select'
 
 type UpdateLogEntry = {
   op: string
@@ -336,7 +337,7 @@ test('安全确认框在深浅主题与三档尺寸下不溢出不遮挡，默�
       for (let index = 0; index < sizes.length; index++) {
         const { dialog, panel } = await openAbout(page)
         await dialog.getByRole('tab', { name: '外观' }).click()
-        await dialog.getByLabel('应用主题').selectOption(theme)
+        await chooseOption(page, dialog.getByLabel('应用主题'), theme === 'dark' ? '深色' : '浅色')
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
         const slider = dialog.getByRole('slider', { name: '尺寸大小' })
         await slider.focus()

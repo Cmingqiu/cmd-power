@@ -185,7 +185,7 @@ test('已保存浅色重启后首帧即浅色，窗口初始底色一致且无 C
     await reloadAndProbe(page, 'light')
     const dialog = await openSettings(page)
     await dialog.getByRole('tab', { name: '外观' }).click()
-    await expect(dialog.getByLabel('应用主题')).toHaveValue('light')
+    await expect(dialog.getByLabel('应用主题')).toHaveAttribute('data-value', 'light')
     await dialog.getByRole('button', { name: '关闭' }).click()
     expect(cspIssues).toEqual([])
 

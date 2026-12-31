@@ -12,6 +12,8 @@ import './styles/statusbar.css'
 import './styles/terminal.css'
 import './styles/completion.css'
 import './styles/dialogs.css'
+import './styles/switch.css'
+import './styles/select.css'
 import './styles/file-dialog.css'
 import './styles/updates.css'
 

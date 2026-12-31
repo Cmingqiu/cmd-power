@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { chooseOption } from '../helpers/select'
 
 // 反馈闭环：添加主机时任何「点了没反应」的输入（缺字段 / 主进程拒绝）都必须在弹窗内可见。
 test('添加主机：缺地址或私钥路径时当场提示，不会静默什么都不发生', async () => {
@@ -34,13 +35,13 @@ test('添加主机：缺地址或私钥路径时当场提示，不会静默什�
 
     // 2) 地址已填，但切到私钥认证却没填路径：以前会走到主进程校验，错误条被遮罩盖住 ⇒ 看起来毫无反应
     await dialog.getByLabel('地址').fill('only-address.example')
-    await dialog.getByLabel('认证').selectOption('privateKey')
+    await chooseOption(page, dialog.getByLabel('认证'), '私钥')
     await dialog.getByRole('button', { name: '添加主机' }).click()
     await expect(alert).toContainText('请填写私钥路径')
     await expect(items).toHaveCount(0)
 
     // 3) 给全必填项（用户继续留空走默认 root）后成功入列，提示随之消失
-    await dialog.getByLabel('认证').selectOption('password')
+    await chooseOption(page, dialog.getByLabel('认证'), '密码')
     await dialog.getByLabel('地址').fill('full-input.example')
     await dialog.getByLabel('密码', { exact: true }).fill('pw')
     await dialog.getByRole('button', { name: '添加主机' }).click()

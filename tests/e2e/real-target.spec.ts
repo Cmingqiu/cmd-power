@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { chooseOption } from '../helpers/select'
 
 /**
  * 真实 Linux 目标上的验收（tasks 2.2 / 2.6 / 7.3 的一部分）。
@@ -231,7 +232,7 @@ test('真实 Linux：中文、vim/htop 全屏、OSC 7 跟随、大目录', async
     await page.getByRole('button', { name: '设置' }).click()
     const settings = page.getByRole('dialog', { name: '设置' })
     await settings.getByRole('tab', { name: '初始化命令' }).click()
-    await settings.getByLabel('初始化命令主机').selectOption({ label: 'real-target' })
+    await chooseOption(page, settings.getByLabel('初始化命令主机'), 'real-target')
     await settings.getByRole('button', { name: '填入 OSC 7 钩子模板' }).click()
     const initBox = settings.getByRole('textbox', { name: '初始化命令' })
     await initBox.click()

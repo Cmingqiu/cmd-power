@@ -244,7 +244,6 @@
 /* ---- 弹框内表单控件 ---- */
 
 .dialog input:not([type='checkbox']),
-.dialog select,
 .dialog textarea {
   width: 100%;
   min-height: round(nearest, 34px * var(--ui-scale), 1px);
@@ -275,13 +274,11 @@
 }
 
 .dialog input:not([type='checkbox']):hover,
-.dialog select:hover,
 .dialog textarea:hover {
   border-color: var(--control-border-hover);
 }
 
 .dialog input:not([type='checkbox']):focus,
-.dialog select:focus,
 .dialog textarea:focus {
   border-color: var(--accent);
   outline: none;
@@ -297,7 +294,7 @@
   accent-color: var(--accent);
 }
 
-.dialog button:not(.wincontrols__btn) {
+.dialog button:where(:not(.wincontrols__btn):not(.switch):not(.select__trigger)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -318,22 +315,22 @@
     color 0.14s ease;
 }
 
-.dialog button:not(.wincontrols__btn):hover:not(:disabled) {
+.dialog button:where(:not(.wincontrols__btn):not(.switch):not(.select__trigger)):hover:not(:disabled) {
   border-color: var(--accent-border);
   background: var(--accent-wash);
   color: var(--ink);
 }
 
-.dialog button:not(.wincontrols__btn):active:not(:disabled) {
+.dialog button:where(:not(.wincontrols__btn):not(.switch):not(.select__trigger)):active:not(:disabled) {
   background: var(--accent-wash-strong);
 }
 
-.dialog button:not(.wincontrols__btn):focus-visible {
+.dialog button:where(:not(.wincontrols__btn):not(.switch):not(.select__trigger)):focus-visible {
   outline: 1.5px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
-.dialog button:not(.wincontrols__btn):disabled {
+.dialog button:where(:not(.wincontrols__btn):not(.switch):not(.select__trigger)):disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -654,12 +651,6 @@
   margin-top: 0;
 }
 
-.dialog .settings-row select {
-  flex: 0 1 180px;
-  width: auto;
-  min-width: 120px;
-}
-
 .dialog .settings-row .dialog__hint {
   margin: 0;
 }
@@ -795,7 +786,6 @@
   }
 
   .dialog input:not([type='checkbox']),
-  .dialog select,
   .dialog textarea,
   .dialog button:not(.wincontrols__btn) {
     transition: none;

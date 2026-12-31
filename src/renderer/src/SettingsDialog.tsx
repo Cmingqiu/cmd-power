@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppSettings, HostSummary, SettingsPatch, UiSize, UpdateState } from '../../shared/ipc'
 import DialogShell from './DialogShell'
 import { api } from './api'
+import Select, { type SelectOption } from './components/Select'
+import Switch from './components/Switch'
 import { updateErrorText } from './error-text'
 import { LOCAL_HOST_ID } from './tabs'
 import { updateActionVisibility } from './updates/actions'
@@ -24,6 +26,29 @@ const UI_SIZE_OPTIONS: readonly { value: UiSize; label: string }[] = [
   { value: 'small', label: '小' },
   { value: 'medium', label: '中' },
   { value: 'large', label: '大' },
+]
+
+const ACCEPT_KEY_OPTIONS: readonly SelectOption<AppSettings['acceptKey']>[] = [
+  { value: 'tab', label: 'Tab' },
+  { value: 'right-arrow', label: '右方向键' },
+  { value: 'ctrl-space', label: 'Ctrl+Space' },
+  { value: 'off', label: '关闭（只提示不补全）' },
+]
+
+const CURSOR_STYLE_OPTIONS: readonly SelectOption<AppSettings['cursorStyle']>[] = [
+  { value: 'block', label: '方块' },
+  { value: 'underline', label: '下划线' },
+  { value: 'bar', label: '竖线' },
+]
+
+const THEME_OPTIONS: readonly SelectOption<AppSettings['theme']>[] = [
+  { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' },
+]
+
+const PASTE_NEWLINE_OPTIONS: readonly SelectOption<AppSettings['pasteNewline']>[] = [
+  { value: 'keep', label: '保留' },
+  { value: 'strip', label: '去除末尾换行' },
 ]
 
 type Props = {
@@ -161,18 +186,12 @@ export default function SettingsDialog(props: Props) {
           />
           启用输入提示
         </label>
-        <label>
-          接受键
-          <select
-            value={settings.acceptKey}
-            onChange={(event) => props.onChange({ acceptKey: event.target.value as AppSettings['acceptKey'] })}
-          >
-            <option value="tab">Tab</option>
-            <option value="right-arrow">右方向键</option>
-            <option value="ctrl-space">Ctrl+Space</option>
-            <option value="off">关闭（只提示不补全）</option>
-          </select>
-        </label>
+        <Select
+          label="接受键"
+          value={settings.acceptKey}
+          options={ACCEPT_KEY_OPTIONS}
+          onChange={(acceptKey) => props.onChange({ acceptKey })}
+        />
         <label>
           候选数量上限
           <input
@@ -207,15 +226,16 @@ export default function SettingsDialog(props: Props) {
         <button type="button" onClick={props.onClearHistory}>
           清空全部历史
         </button>
-        <select value={clearHostId} onChange={(event) => setClearHostId(event.target.value)} aria-label="按主机清空">
-          {props.hosts.map((host) => (
-            <option key={host.id} value={host.id}>
-              {host.name}
-            </option>
-          ))}
-          {/* 本地终端的命令历史也挂在伪主机 id 上，保留它的清空入口。 */}
-          <option value={LOCAL_HOST_ID}>本地终端</option>
-        </select>
+        <Select
+          ariaLabel="按主机清空"
+          value={clearHostId}
+          options={[
+            ...props.hosts.map((host) => ({ value: host.id, label: host.name })),
+            // 本地终端的命令历史也挂在伪主机 id 上，保留它的清空入口。
+            { value: LOCAL_HOST_ID, label: '本地终端' },
+          ]}
+          onChange={setClearHostId}
+        />
         <button type="button" onClick={() => props.onClearHostHistory(clearHostId)}>
           清空该主机历史
         </button>
@@ -272,27 +292,18 @@ export default function SettingsDialog(props: Props) {
             onChange={(event) => props.onChange({ lineHeight: Number(event.target.value) || 1.2 })}
           />
         </label>
-        <label>
-          光标样式
-          <select
-            value={settings.cursorStyle}
-            onChange={(event) => props.onChange({ cursorStyle: event.target.value as AppSettings['cursorStyle'] })}
-          >
-            <option value="block">方块</option>
-            <option value="underline">下划线</option>
-            <option value="bar">竖线</option>
-          </select>
-        </label>
-        <label>
-          应用主题
-          <select
-            value={settings.theme}
-            onChange={(event) => props.onChange({ theme: event.target.value as AppSettings['theme'] })}
-          >
-            <option value="dark">深色</option>
-            <option value="light">浅色</option>
-          </select>
-        </label>
+        <Select
+          label="光标样式"
+          value={settings.cursorStyle}
+          options={CURSOR_STYLE_OPTIONS}
+          onChange={(cursorStyle) => props.onChange({ cursorStyle })}
+        />
+        <Select
+          label="应用主题"
+          value={settings.theme}
+          options={THEME_OPTIONS}
+          onChange={(theme) => props.onChange({ theme })}
+        />
         <div className="settings-wide ui-size">
           <div className="ui-size__head">
             <span id="ui-size-label">尺寸大小</span>
@@ -331,18 +342,12 @@ export default function SettingsDialog(props: Props) {
             onChange={(event) => props.onChange({ scrollback: Number(event.target.value) || 5000 })}
           />
         </label>
-        <label>
-          粘贴换行策略
-          <select
-            value={settings.pasteNewline}
-            onChange={(event) =>
-              props.onChange({ pasteNewline: event.target.value as AppSettings['pasteNewline'] })
-            }
-          >
-            <option value="keep">保留</option>
-            <option value="strip">去除末尾换行</option>
-          </select>
-        </label>
+        <Select
+          label="粘贴换行策略"
+          value={settings.pasteNewline}
+          options={PASTE_NEWLINE_OPTIONS}
+          onChange={(pasteNewline) => props.onChange({ pasteNewline })}
+        />
         <label className="settings-check">
           <input
             type="checkbox"
@@ -393,20 +398,15 @@ export default function SettingsDialog(props: Props) {
     <section className="settings-section" aria-label="每主机初始化命令">
       <h3>每主机初始化命令（下次连接生效）</h3>
       <div className="settings-row">
-        <select
+        <Select
+          ariaLabel="初始化命令主机"
           value={initHostId}
-          onChange={(event) => {
-            setInitHostId(event.target.value)
-            setInitDraft(settings.initCommands[event.target.value] ?? '')
+          options={props.hosts.map((host) => ({ value: host.id, label: host.name }))}
+          onChange={(hostId) => {
+            setInitHostId(hostId)
+            setInitDraft(settings.initCommands[hostId] ?? '')
           }}
-          aria-label="初始化命令主机"
-        >
-          {props.hosts.map((host) => (
-            <option key={host.id} value={host.id}>
-              {host.name}
-            </option>
-          ))}
-        </select>
+        />
         <button
           type="button"
           onClick={() => {
@@ -485,14 +485,11 @@ export default function SettingsDialog(props: Props) {
         </div>
       )}
       <div className="settings-grid">
-        <label className="settings-check">
-          <input
-            type="checkbox"
-            checked={settings.autoUpdate}
-            onChange={(event) => props.onChange({ autoUpdate: event.target.checked })}
-          />
-          自动更新
-        </label>
+        <Switch
+          label="自动更新"
+          checked={settings.autoUpdate}
+          onChange={(autoUpdate) => props.onChange({ autoUpdate })}
+        />
       </div>
       <div className="settings-row about-update-actions">
         <button type="button" onClick={props.onCheckUpdate} disabled={updateAction.busy}>

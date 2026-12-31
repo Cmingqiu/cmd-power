@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "language": "zh",
   "mapId": "cmdpower-system",
-  "revision": 1,
+  "revision": 3,
   "project": {
     "id": "cmdpower",
     "name": "cmdpower SSH 终端工作台"
@@ -114,13 +114,17 @@
     {
       "id": "visual-system",
       "role": "frontend",
-      "name": "视觉令牌与样式",
+      "name": "视觉令牌、通用控件与样式",
       "kind": "local",
-      "responsibility": "集中维护颜色、圆角、间距、字体与组件样式，驱动渲染层各区域的视觉呈现。",
+      "responsibility": "集中维护颜色、圆角、间距、字体、通用 UI 控件与组件样式，驱动渲染层各区域的视觉呈现。",
       "ownership": [
         {
           "kind": "directory",
           "path": "src/renderer/src/styles"
+        },
+        {
+          "kind": "directory",
+          "path": "src/renderer/src/components"
         },
         {
           "kind": "file",
@@ -147,6 +151,14 @@
         {
           "path": "src/renderer/src/styles/dialogs.css",
           "note": "弹框与设置面板样式。"
+        },
+        {
+          "path": "src/renderer/src/components/Switch.tsx",
+          "note": "统一开关控件：role=switch、受控 checked/onChange，不绑定具体业务设置。"
+        },
+        {
+          "path": "src/renderer/src/components/Select.tsx",
+          "note": "统一下拉选择控件：role=combobox + portal listbox、受控 value/onChange，不绑定具体业务设置。"
         }
       ],
       "status": "supported",

@@ -119,7 +119,7 @@ test('设置弹框：外观与输入提示控件在浅色下使用浅色表面�
     expect(await page.locator('html').evaluate((element) => getComputedStyle(element).colorScheme)).toBe('light')
     expect(await themeSelect.evaluate((element) => getComputedStyle(element).colorScheme)).toBe('light')
     await expect(settings).toBeVisible()
-    await expect(themeSelect).toHaveValue('light')
+    await expect(themeSelect).toHaveAttribute('data-value', 'light')
     await expect(selectedTab).toHaveAttribute('aria-selected', 'true')
     // 主题切换会触发弹框内输入/按钮的 0.14s 颜色过渡；等过渡结束再采样浅色计算值。
     await panel.evaluate(async (element) => {

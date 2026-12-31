@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { AddHostInput, HostKeyPromptPayload, HostSummary } from '../../shared/ipc'
 import DialogShell from './DialogShell'
+import Select from './components/Select'
 import { describeFailure } from './error-text'
 
 const DEFAULT_SSH_USERNAME = 'root'
@@ -191,13 +192,15 @@ export function HostsDialog(props: {
           </div>
 
           <div className="host-form__row">
-            <label>
-              认证
-              <select value={authKind} onChange={(event) => setAuthKind(event.target.value as 'password' | 'privateKey')}>
-                <option value="password">密码</option>
-                <option value="privateKey">私钥</option>
-              </select>
-            </label>
+            <Select
+              label="认证"
+              value={authKind}
+              options={[
+                { value: 'password', label: '密码' },
+                { value: 'privateKey', label: '私钥' },
+              ]}
+              onChange={setAuthKind}
+            />
             {authKind === 'password' ? (
               <label className="host-form__grow">
                 密码
